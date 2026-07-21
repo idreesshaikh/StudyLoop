@@ -1,0 +1,186 @@
+/* Design tokens — the single source of truth for colour, motion, radius,
+ * type, and the lifted-card signature.
+ *
+ * THE STUDY DESK — a warm-peach identity for a tool researchers trust with
+ * real studies. Earlier passes tried a full retro-tech "Skip Labs" treatment
+ * (condensed display type, pill buttons, hard offset shadows); it read as a
+ * dev-tool marketing site, not a research instrument, so only the palette
+ * survived. Headings are a restrained literary serif (credible, editorial);
+ * body copy and UI are a clean grotesk (legible at data-table sizes); mono is
+ * reserved for the same machine artifacts as before (the compiled YAML
+ * draft, data, code, structural labels). Cards are quiet rectangles with a
+ * soft lift, not a costume.
+ *
+ * This is the only place raw hex / ms / px values live. Components consume
+ * them via Tailwind's @theme mapping (index.css) or var(--token); a lint
+ * script (scripts/lint-no-raw-literals.mjs) keeps it that way.
+ *
+ * Every text/background pairing below meets WCAG AA contrast (>= 4.5:1) in
+ * both light and dark; UI/border pairings meet >= 3:1. */
+
+:root {
+  /* Motion — gentle and unfussy. Things settle into place rather than snap. */
+  --motion-fast: 120ms; /* hover, focus rings, chip highlights */
+  --motion-standard: 200ms; /* card state changes, panel reveals */
+  --motion-entrance: 280ms; /* new elements arriving */
+  --motion-settle: 440ms; /* design-move fold-into-draft — the one watchable move */
+  --motion-press: 110ms; /* button settle on press — soft, not mechanical */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-key: cubic-bezier(0.3, 0.9, 0.4, 1); /* the gentle lift + settle */
+
+  /* Radii — modest and consistent. Chips are a small rounded tag shape, not
+   * a pill; cards/inputs match it so nothing reads as a differently-designed
+   * layer. */
+  --radius-card: 10px;
+  --radius-chip: 6px;
+  --radius-input: 8px;
+
+  /* Type — three clear roles. A restrained serif carries headings only
+   * (credible, editorial, never a full paragraph); a clean grotesk carries
+   * body copy and UI so data-dense screens stay legible; mono is the
+   * machine's voice (draft, data, code, labels). */
+  --font-display: "Newsreader Variable", "Newsreader", Georgia,
+    "Iowan Old Style", "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", "SFMono-Regular", Menlo,
+    "Cascadia Code", Consolas, monospace;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", "Helvetica Neue", sans-serif;
+  --font-text: var(--font-sans); /* body prose reads in the clean grotesk */
+  --font-serif: var(--font-display); /* alias — some components still write
+    font-serif for headings; both resolve to the one display face */
+
+  /* Light theme — "Daylight desk": warm peach paper + near-black ink. */
+  --ink: #221a12; /* the one near-black ink: primary text, frames, wordmark */
+  --bg: #fbe4ce; /* warm peach paper — the station surface */
+  --surface: #fdeedf; /* a clean sheet laid on the paper */
+  --surface-raised: #fff8ef; /* menus, tooltips, the topmost plane */
+  --border: #e7c7a2; /* soft tan rule — incidental dividers */
+  --border-strong: #221a12; /* near-black keyline — framed-object stroke */
+  --text: #221a12; /* 13.96:1 on --bg */
+  --text-muted: #6e5a44; /* 5.33:1 on --bg */
+  --accent: #b93a14; /* burnt ember — brand ink, mostly text/strokes (4.65:1 on --bg) */
+  --accent-contrast: #fbe4ce; /* peach on the rare solid ember fill */
+  --accent-soft: #f3cba8; /* pale ember wash — active nav, quiet fills */
+  --grounded: #3e6b30; /* moss green — cited into the corpus (5.10:1) */
+  --unsourced: #93540a; /* warm ochre — "your call", honest not shameful (4.86:1) */
+  --unsourced-soft: #f3deb9;
+  --focus-ring: #221a12; /* near-black ring, always high-contrast, drawn offset */
+  --thread: #9c6a1f; /* the kite-string / tether line — brand mark only, never text */
+
+  /* Soft lifted-card shadow — warm, low, gently blurred. Reads as a sheet
+   * resting slightly above the desk. (Legacy utility name kept as
+   * shadow-brutal* to avoid churn across ~30 call sites.) */
+  --shadow-brutal-sm: 0 1px 2px rgba(34, 26, 18, 0.1);
+  --shadow-brutal: 0 3px 10px -2px rgba(34, 26, 18, 0.14),
+    0 1px 3px rgba(34, 26, 18, 0.08);
+  --shadow-brutal-lg: 0 12px 28px -6px rgba(34, 26, 18, 0.18),
+    0 2px 6px rgba(34, 26, 18, 0.07);
+
+  /* Chart palette — the dataviz skill's validated categorical order (8 slots),
+   * light column. Assign hues in fixed order, never cycled; a colored mark
+   * carries identity, never the text. Grid/axis recede. (Validated: worst
+   * adjacent CVD ΔE 9.1, normal-vision ΔE 19.6.) */
+  --series-1: #2a78d6; /* blue */
+  --series-2: #008300; /* green */
+  --series-3: #e87ba4; /* magenta */
+  --series-4: #eda100; /* yellow */
+  --series-5: #1baf7a; /* aqua */
+  --series-6: #eb6834; /* orange */
+  --series-7: #4a3aa7; /* violet */
+  --series-8: #e34948; /* red */
+  --viz-grid: #ddd0b3; /* recessive gridlines on oat paper */
+  --viz-axis: #a99a78; /* baseline / axis rule */
+  --status-critical: #b4241f;
+}
+
+:root[data-theme="dark"] {
+  /* Dark theme — "Lamplit desk": the same desk after dark. Warm cream ink on
+   * near-black; the ember brightens to hold its own against the dark. */
+  --ink: #f0dec4;
+  --bg: #17120d;
+  --surface: #201810;
+  --surface-raised: #2a2015;
+  --border: #3c2e1e; /* soft warm keyline */
+  --border-strong: #f0dec4; /* pale cream — frames read light on dark */
+  --text: #f0dec4; /* 14.13:1 on --bg */
+  --text-muted: #b9a588; /* 7.80:1 on --bg */
+  --accent: #ff7a45; /* ember, brightened for dark (7.20:1 on --bg) */
+  --accent-contrast: #17120d;
+  --accent-soft: #3a2413;
+  --grounded: #7fbd5e; /* moss green, lifted for dark */
+  --unsourced: #e3a83e; /* ochre, lifted for dark */
+  --unsourced-soft: #3a2a12;
+  --focus-ring: #f0dec4; /* cream ring on dark */
+  --thread: #e0a94f; /* the kite-string / tether line, lifted for dark */
+
+  --shadow-brutal-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-brutal: 0 3px 12px -2px rgba(0, 0, 0, 0.5),
+    0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-brutal-lg: 0 14px 32px -6px rgba(0, 0, 0, 0.6),
+    0 2px 6px rgba(0, 0, 0, 0.4);
+
+  /* Chart palette — the dataviz skill's dark column: the same eight hues
+   * stepped for the dark surface (not an auto-flip), validated as a set. */
+  --series-1: #3987e5;
+  --series-2: #008300;
+  --series-3: #d55181;
+  --series-4: #c98500;
+  --series-5: #199e70;
+  --series-6: #d95926;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+  --viz-grid: #2c2e22;
+  --viz-axis: #47493a;
+  --status-critical: #ff6b5e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --ink: #f0dec4;
+    --bg: #17120d;
+    --surface: #201810;
+    --surface-raised: #2a2015;
+    --border: #3c2e1e;
+    --border-strong: #f0dec4;
+    --text: #f0dec4;
+    --text-muted: #b9a588;
+    --accent: #ff7a45;
+    --accent-contrast: #17120d;
+    --accent-soft: #3a2413;
+    --grounded: #7fbd5e;
+    --unsourced: #e3a83e;
+    --unsourced-soft: #3a2a12;
+    --focus-ring: #f0dec4;
+    --thread: #e0a94f;
+    --shadow-brutal-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-brutal: 0 3px 12px -2px rgba(0, 0, 0, 0.5),
+      0 1px 3px rgba(0, 0, 0, 0.35);
+    --shadow-brutal-lg: 0 14px 32px -6px rgba(0, 0, 0, 0.6),
+      0 2px 6px rgba(0, 0, 0, 0.4);
+    --series-1: #3987e5;
+    --series-2: #008300;
+    --series-3: #d55181;
+    --series-4: #c98500;
+    --series-5: #199e70;
+    --series-6: #d95926;
+    --series-7: #9085e9;
+    --series-8: #e66767;
+    --viz-grid: #2c2e22;
+    --viz-axis: #47493a;
+    --status-critical: #ff6b5e;
+  }
+}
+
+/* Respect the OS "reduce motion" setting — every surface stays fully usable
+ * with animation off; the lift and settle simply happen instantly. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

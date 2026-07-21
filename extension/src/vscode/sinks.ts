@@ -93,7 +93,7 @@ export class JsonlSink implements EventSink {
  *  - requests time out (a hung server cannot pile up pending promises),
  *  - non-2xx responses count as failures and the batch is retried,
  *  - the retry buffer is capped, dropping the OLDEST events beyond the cap
- *    (the newest events are the ones a live dashboard cares about; the old
+ *    (the newest events are the ones a live platform cares about; the old
  *    ones are already safe in the JSONL file).
  */
 export class HttpSink implements EventSink {
@@ -107,6 +107,7 @@ export class HttpSink implements EventSink {
   constructor(
     private readonly endpoint: string,
     flushIntervalMs = 5_000,
+    private readonly credential?: string,
   ) {
     this.timer = setInterval(() => void this.flush(), flushIntervalMs);
   }
@@ -134,9 +135,14 @@ export class HttpSink implements EventSink {
         HttpSink.REQUEST_TIMEOUT_MS,
       );
       try {
+        const headers: Record<string, string> = {
+          'content-type': 'application/json',
+        };
+        if (this.credential)
+          headers['authorization'] = `Bearer ${this.credential}`;
         const res = await fetch(this.endpoint, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers,
           body: JSON.stringify({ source: 'cognitive-overlay', events: batch }),
           signal: ctrl.signal,
         });

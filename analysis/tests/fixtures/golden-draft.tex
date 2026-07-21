@@ -58,12 +58,12 @@ arxiv:2205.06537 motivates RQ-P4. \citep{arxiv_2205_06537} \todo{summarise contr
 We plan 6 participants in a within-subjects, counterbalanced design across the conditions ai-assisted, unassisted.
 
 %% trace: FR-PROT-1 / session
-Each session lasts 45 minutes. Two matched Python maintenance tasks (one per condition, order counterbalanced with condition pairing per the runbook's Latin square): Task A "expenses" and Task B "logbook" (study/pilot/tasks/), each a small existing codebase with two seeded defects and one feature request, shipped with acceptance tests providing outcome ground truth (FR-INST-16, harness lands with MP-12). In ai-assisted sessions the participant uses Claude Code in the integrated terminal; in unassisted sessions AI tooling is disabled.
+Each session lasts 45 minutes. Two matched Python maintenance tasks (one per condition, order counterbalanced with condition pairing per the runbook's Latin square): Task A "expenses" and Task B "logbook", each a small existing codebase with two seeded defects and one feature request, shipped with acceptance tests providing outcome ground truth (FR-INST-16, via the task harness). In ai-assisted sessions the participant uses Claude Code in the integrated terminal; in unassisted sessions AI tooling is disabled.
 
 \subsection{Instruments}
 
-%% trace: FR-INST-1 / FR-INST-2 / cognitiveOverlay
-The Cognitive Overlay samples fatigue every 15 minutes (after a 4-second typing pause) and detects stuck episodes after 90 seconds of inactivity (FR-INST-1/2).
+%% trace: FR-INST-1 / FR-INST-2 / tern
+TERN samples fatigue every 15 minutes (after a 4-second typing pause) and detects stuck episodes after 90 seconds of inactivity (FR-INST-1/2).
 
 %% trace: FR-AGENT-2 / FR-AGENT-5 / agentCapture
 In the AI condition the agent interaction is captured via claude-code under a metadata-only content policy (FR-AGENT-2/5).

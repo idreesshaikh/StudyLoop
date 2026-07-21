@@ -1,5 +1,6 @@
 """Knowledge assistant - grounded Q&A over papers + protocol + dataset
-*aggregates* (FR-LIT-4), powered by the Claude API with tool use (D10/D22).
+*aggregates* (FR-LIT-4), powered by Mistral with tool use (D32 rev 2,
+superseding D10/D22).
 
 **FR-ETH-4 is enforced here, in code, not in the prompt.** The model is
 given exactly three tools, and none can return a row-level participant
@@ -17,14 +18,19 @@ grep-the-output test asserts exactly this.
 
 The system prompt requires a source tag on every claim (``[paper-ref
 §chunk]``, ``[protocol:field]``, or ``[dataset-summary]``); an answer with
-no source must say so. Without ``ANTHROPIC_API_KEY`` the endpoint degrades
-gracefully — every other feature works offline.
+no source must say so. Without ``MISTRAL_API_KEY`` the endpoint degrades
+gracefully — every other feature works offline. The platform picks the
+*model tier* per question (``MISTRAL_MODELS``); requests never carry keys.
 
-Model + API usage verified against the ``claude-api`` skill at build time
-(2026-07-12): ``claude-sonnet-5`` (the current Sonnet-class model, D10), no
-``temperature``/``top_p`` (rejected with a 400 on current models — steer by
-prompting instead), a hand-rolled tool-use loop (no beta dependency, and the
-tool boundary is the whole point).
+Mistral is called over plain REST via stdlib ``urllib`` (D32: no vendor
+SDK - same zero-bloat call shape as the Semantic Scholar client), with a
+hand-rolled tool-use loop, because the tool boundary is the whole point.
+
+``make_client()`` is the one provider-resolution seam every LLM-consuming
+feature in this codebase calls through (this module, ``design_llm.py``,
+``matching.rerank_with_llm``): set ``LLM_BASE_URL``/``LLM_API_KEY``
+(+ optional ``LLM_MODEL``) to point everything at any OpenAI-compatible
+host instead, with no code change (FR-CONV-1.4).
 """
 
 from __future__ import annotations
@@ -32,8 +38,10 @@ from __future__ import annotations
 import json
 import os
 import statistics
+import urllib.request
 from collections import defaultdict
 from collections.abc import Callable
+from typing import Protocol
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -41,7 +49,24 @@ from sqlalchemy.orm import Session
 from middleware import paper_index
 from middleware.db import Event, MetricRow
 
-MODEL = "claude-sonnet-5"
+MISTRAL_MODEL = "mistral-small-latest"
+#: The design conversation's own default (FR-CONV-1.4) — the best Mistral
+#: tier, distinct from the knowledge assistant's own per-question tier
+#: picker above, which keeps its existing default unchanged.
+MISTRAL_BEST_MODEL = "mistral-large-latest"
+#: Model tiers the platform may select per question (validated server-side).
+MISTRAL_MODELS = (
+    "mistral-small-latest",
+    "mistral-medium-latest",
+    "mistral-large-latest",
+)
+#: A generic OpenAI-compatible override (FR-CONV-1.4): set LLM_BASE_URL +
+#: LLM_API_KEY (+ optionally LLM_MODEL) to point every LLM-consuming
+#: feature in this module at any host that speaks the OpenAI
+#: chat-completions shape - OpenAI itself, or a compatible gateway in
+#: front of another model - with no code change. Takes priority over
+#: MISTRAL_API_KEY when both are set.
+DEFAULT_OPENAI_COMPATIBLE_MODEL = "gpt-4o-mini"
 MAX_TOKENS = 2048
 MAX_TOOL_ROUNDS = 6
 
@@ -67,9 +92,7 @@ TOOL_SCHEMAS = [
         ),
         "input_schema": {
             "type": "object",
-            "properties": {
-                "query": {"type": "string", "description": "search terms"}
-            },
+            "properties": {"query": {"type": "string", "description": "search terms"}},
             "required": ["query"],
         },
     },
@@ -174,9 +197,7 @@ def get_dataset_summary_tool(s: Session) -> str:
     return json.dumps(dataset_summary(s), indent=2)
 
 
-def build_tools(
-    s: Session, protocol: dict | None
-) -> dict[str, Callable[[dict], str]]:
+def build_tools(s: Session, protocol: dict | None) -> dict[str, Callable[[dict], str]]:
     """The tool name → implementation map. Each returns a string result; none
     can reach a row-level participant event (FR-ETH-4)."""
     return {
@@ -186,24 +207,175 @@ def build_tools(
     }
 
 
-# ---------------------------------------------------------------- the loop
+# ------------------------------------------------------------- providers
 
 
-def make_client():
-    """The Anthropic client, or ``None`` when no key is configured (the
-    endpoint then degrades gracefully). Never raises."""
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+def _post_json(url: str, body: dict, headers: dict[str, str]) -> dict:
+    """POST JSON, return parsed JSON. The one network seam - tests inject a
+    scripted ``post`` into the providers instead."""
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", **headers},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as res:
+        return json.loads(res.read())
+
+
+class LLMClient(Protocol):
+    """The shape every LLM-consuming feature in this module calls against
+    (the knowledge assistant, the design conversation's ``design_llm.py``,
+    and ``matching.rerank_with_llm``) - formalized now that a second
+    provider (``OpenAICompatibleProvider``) is real, not just a duck-typed
+    convention."""
+
+    model: str
+
+    def run(
+        self, question: str, history: list[dict], tools: dict[str, Callable]
+    ) -> tuple[str, list[dict]]: ...
+
+
+class _ChatCompletionsProvider:
+    """A tool-use loop over any host that speaks the OpenAI
+    chat-completions shape - Mistral's REST API already speaks this exact
+    shape (D32), so an OpenAI-compatible override is the same loop pointed
+    at a different ``base_url``/``model``, not a second implementation."""
+
+    name = "chat-completions"
+
+    def __init__(self, base_url: str, api_key: str, model: str, post=_post_json):
+        self.base_url = base_url
+        self.api_key = api_key
+        self.model = model
+        self.post = post
+
+    @staticmethod
+    def _tool_config() -> list[dict]:
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": t["description"],
+                    "parameters": t["input_schema"],
+                },
+            }
+            for t in TOOL_SCHEMAS
+        ]
+
+    def run(
+        self, question: str, history: list[dict], tools: dict[str, Callable]
+    ) -> tuple[str, list[dict]]:
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            *history,
+            {"role": "user", "content": question},
+        ]
+        tool_calls: list[dict] = []
+        for _ in range(MAX_TOOL_ROUNDS):
+            res = self.post(
+                self.base_url,
+                {
+                    "model": self.model,
+                    "messages": messages,
+                    "tools": self._tool_config(),
+                    "max_tokens": MAX_TOKENS,
+                },
+                {"Authorization": f"Bearer {self.api_key}"},
+            )
+            msg = (res.get("choices") or [{}])[0].get("message", {})
+            messages.append(msg)
+            calls = msg.get("tool_calls") or []
+            if not calls:
+                return str(msg.get("content") or ""), tool_calls
+            for call in calls:
+                fn = call.get("function", {})
+                name = fn.get("name", "")
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                impl = tools.get(name)
+                output = impl(args) if impl else f"Unknown tool {name}"
+                tool_calls.append({"tool": name, "input": args})
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call.get("id", ""),
+                        "name": name,
+                        "content": output,
+                    }
+                )
+        return "", tool_calls
+
+
+class MistralProvider(_ChatCompletionsProvider):
+    """Mistral chat-completions tool-use loop over the REST API (D32)."""
+
+    name = "mistral"
+
+    def __init__(self, api_key: str, model: str = MISTRAL_MODEL, post=_post_json):
+        super().__init__(
+            "https://api.mistral.ai/v1/chat/completions", api_key, model, post
+        )
+
+
+class OpenAICompatibleProvider(_ChatCompletionsProvider):
+    """Any OpenAI-compatible host (OpenAI itself, or a compatible gateway
+    in front of another model), configured entirely via env vars
+    (``LLM_BASE_URL``/``LLM_API_KEY``/``LLM_MODEL``) - drop in a better
+    model's API key and it works immediately, no code change (FR-CONV-1.4).
+    """
+
+    name = "openai-compatible"
+
+    def __init__(self, base_url: str, api_key: str, model: str, post=_post_json):
+        root = base_url.rstrip("/")
+        endpoint = (
+            root if root.endswith("/chat/completions") else f"{root}/chat/completions"
+        )
+        super().__init__(endpoint, api_key, model, post)
+
+
+def configured() -> bool:
+    """Whether an LLM client can be built - the OpenAI-compatible override
+    or a Mistral key (D32 rev 2). Without either, LLM-dependent endpoints
+    degrade gracefully - every other feature works offline."""
+    if os.environ.get("LLM_BASE_URL") and os.environ.get("LLM_API_KEY"):
+        return True
+    return bool(os.environ.get("MISTRAL_API_KEY"))
+
+
+def make_client(model: str | None = None) -> LLMClient | None:
+    """Resolve the configured LLM client, or ``None`` when nothing is
+    configured (callers then degrade gracefully - never raises).
+
+    Resolution order: an OpenAI-compatible override (``LLM_BASE_URL`` +
+    ``LLM_API_KEY``, optionally ``LLM_MODEL``) takes priority when set -
+    any OpenAI-compatible host works with no code change. Otherwise, a
+    Mistral client on the requested tier (``model``, validated against
+    ``MISTRAL_MODELS``; unset/invalid falls back to ``MISTRAL_MODEL``, the
+    knowledge assistant's own default - pass ``MISTRAL_BEST_MODEL``
+    explicitly for the design conversation's "best tier by default"
+    behavior, FR-CONV-1.4).
+    """
+    base_url = os.environ.get("LLM_BASE_URL")
+    override_key = os.environ.get("LLM_API_KEY")
+    if base_url and override_key:
+        override_model = os.environ.get("LLM_MODEL") or DEFAULT_OPENAI_COMPATIBLE_MODEL
+        return OpenAICompatibleProvider(base_url, override_key, override_model)
+    key = os.environ.get("MISTRAL_API_KEY")
+    if not key:
         return None
-    try:
-        import anthropic
-    except ImportError:
-        return None
-    return anthropic.Anthropic()
+    chosen = model if model in MISTRAL_MODELS else MISTRAL_MODEL
+    return MistralProvider(key, model=chosen)
 
 
 def _extract_citations(text: str) -> list[str]:
     """Pull the ``[...]`` source tags the system prompt requires, in order,
-    de-duplicated - the dashboard renders them as clickable chips."""
+    de-duplicated - the platform renders them as clickable chips."""
     import re
 
     seen: dict[str, None] = {}
@@ -218,46 +390,11 @@ def answer_question(
     *,
     tools: dict[str, Callable[[dict], str]],
     client,
-    model: str = MODEL,
 ) -> dict:
     """Run the grounded tool-use loop and return ``{answer, citations,
     toolCalls}``. ``client`` and ``tools`` are injected so tests drive a
-    mocked Claude and in-memory tool impls."""
-    messages: list[dict] = [*history, {"role": "user", "content": question}]
-    tool_calls: list[dict] = []
-
-    for _ in range(MAX_TOOL_ROUNDS):
-        response = client.messages.create(
-            model=model,
-            max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
-            tools=TOOL_SCHEMAS,
-            messages=messages,
-        )
-        messages.append({"role": "assistant", "content": response.content})
-        if response.stop_reason != "tool_use":
-            break
-        results = []
-        for block in response.content:
-            if getattr(block, "type", None) != "tool_use":
-                continue
-            impl = tools.get(block.name)
-            output = impl(dict(block.input)) if impl else f"Unknown tool {block.name}"
-            tool_calls.append({"tool": block.name, "input": dict(block.input)})
-            results.append(
-                {
-                    "type": "tool_result",
-                    "tool_use_id": block.id,
-                    "content": output,
-                }
-            )
-        messages.append({"role": "user", "content": results})
-
-    answer = "".join(
-        getattr(b, "text", "")
-        for b in messages[-1]["content"]
-        if getattr(b, "type", None) == "text"
-    ) if isinstance(messages[-1]["content"], list) else ""
+    scripted provider and in-memory tool impls."""
+    answer, tool_calls = client.run(question, history, tools)
     return {
         "answer": answer,
         "citations": _extract_citations(answer),

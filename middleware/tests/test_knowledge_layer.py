@@ -1,5 +1,5 @@
 """Knowledge layer: paper ingest, graph assembly, FTS, protocol links, and
-the assistant's aggregates-only tool boundary (FR-LIT-1..4, FR-ETH-4, MP-10).
+the assistant's aggregates-only tool boundary (FR-LIT-1..4, FR-ETH-4).
 
 Semantic Scholar is mocked with recorded-shape fixtures; the assistant runs
 against a scripted fake Claude client - no network, no API key.
@@ -76,7 +76,7 @@ def client(tmp_path, monkeypatch) -> TestClient:
         db_path=tmp_path / "k.sqlite3",
         data_dir=tmp_path / "data",
         protocol_path=PILOT,
-        dashboard_dist=tmp_path / "no-dist",
+        spa_dist=tmp_path / "no-dist",
     )
     tc = TestClient(create_app(settings, clock=lambda: FROZEN))
     from protocol.loader import load_protocol
@@ -106,9 +106,7 @@ def test_ingest_by_arxiv_id_stores_metadata_and_seeds_links(client):
 
 
 def test_ingest_by_doi(client):
-    res = client.post(
-        "/studies/pilot-2026/papers", json={"doi": "10.1000/neighbour"}
-    )
+    res = client.post("/studies/pilot-2026/papers", json={"doi": "10.1000/neighbour"})
     # No paper fixture for this DOI -> S2 error surfaces as 502 (graceful).
     assert res.status_code == 502
 
@@ -131,9 +129,7 @@ def test_adding_a_suggested_node_regrows_the_graph(client):
     # The suggestion Ziegler is a stub; ingesting it promotes the node.
     client.post("/studies/pilot-2026/papers", json={"arxivId": "2205.06537"})
     graph = client.get("/studies/pilot-2026/papers/graph").json()
-    ziegler = next(
-        n for n in graph["nodes"] if n["paperRef"] == "arxiv:2205.06537"
-    )
+    ziegler = next(n for n in graph["nodes"] if n["paperRef"] == "arxiv:2205.06537")
     assert ziegler["ingested"] is True
 
 
@@ -150,7 +146,8 @@ def test_s2_responses_are_cached_offline(client, monkeypatch):
     client.post("/studies/pilot-2026/papers", json={"arxivId": "2302.06590"})
     # Break the network: a cached graph must still render (NFR-7).
     monkeypatch.setattr(
-        semantic_scholar, "get_json",
+        semantic_scholar,
+        "get_json",
         lambda url: (_ for _ in ()).throw(
             semantic_scholar.SemanticScholarError("offline")
         ),
@@ -199,21 +196,45 @@ def test_full_text_search_finds_ingested_paper(client):
 def _seed_events_and_metrics(client):
     client.post(
         "/ingest/events",
-        json={"source": "cognitive-overlay", "events": [
-            {"v": 3, "ts": "2026-07-11T10:00:00.000Z", "sessionId": "S1", "seq": 0,
-             "participantId": "P01", "condition": "ai-assisted",
-             "type": "fatigue_response", "payload": {"score": 3}},
-            {"v": 3, "ts": "2026-07-11T10:00:10.000Z", "sessionId": "S1", "seq": 1,
-             "participantId": "P01", "condition": "ai-assisted",
-             "type": "clipboard_paste", "payload": {"charCount": 212}},
-        ]},
+        json={
+            "source": "cognitive-overlay",
+            "events": [
+                {
+                    "v": 3,
+                    "ts": "2026-07-11T10:00:00.000Z",
+                    "sessionId": "S1",
+                    "seq": 0,
+                    "participantId": "P01",
+                    "condition": "ai-assisted",
+                    "type": "fatigue_response",
+                    "payload": {"score": 3},
+                },
+                {
+                    "v": 3,
+                    "ts": "2026-07-11T10:00:10.000Z",
+                    "sessionId": "S1",
+                    "seq": 1,
+                    "participantId": "P01",
+                    "condition": "ai-assisted",
+                    "type": "clipboard_paste",
+                    "payload": {"charCount": 212},
+                },
+            ],
+        },
     )
     client.post(
         "/ingest/metrics",
-        json=[{"file": "d.py", "cognitive_complexity": 9,
-               "participantId": "P01", "condition": "ai-assisted",
-               "sessionId": "S1", "timestamp": "2026-07-11T10:00:05+00:00",
-               "schemaVersion": 1}],
+        json=[
+            {
+                "file": "d.py",
+                "cognitive_complexity": 9,
+                "participantId": "P01",
+                "condition": "ai-assisted",
+                "sessionId": "S1",
+                "timestamp": "2026-07-11T10:00:05+00:00",
+                "schemaVersion": 1,
+            }
+        ],
     )
 
 
@@ -235,45 +256,49 @@ def test_dataset_summary_is_aggregates_only(client):
     assert "212" not in summary  # raw payload value never surfaces
 
 
-# --- one recorded assistant exchange (mocked Claude) -----------------------
+# --- one recorded assistant exchange per provider (scripted REST) ----------
+
+_CITED_ANSWER = (
+    "The ai-assisted condition recorded 2 events [dataset-summary], and "
+    "accept-rate is Ziegler's measure [arxiv:2205.06537 §0]."
+)
 
 
-class _Block:
-    def __init__(self, **kw):
-        self.__dict__.update(kw)
+def _scripted_post(responses):
+    """A ``post`` seam that replays recorded-shape provider responses."""
+
+    def post(url, body, headers):
+        return responses.pop(0)
+
+    return post
 
 
-class _Resp:
-    def __init__(self, content, stop_reason):
-        self.content = content
-        self.stop_reason = stop_reason
-
-
-class FakeClaude:
-    """Scripts a two-round tool-use exchange: call get_dataset_summary, then
-    answer with a cited claim."""
-
-    def __init__(self):
-        self.messages = self
-        self._round = 0
-
-    def create(self, **kw):
-        self._round += 1
-        if self._round == 1:
-            return _Resp(
-                [_Block(type="tool_use", name="get_dataset_summary", input={},
-                        id="t1")],
-                "tool_use",
-            )
-        return _Resp(
-            [_Block(
-                type="text",
-                text="The ai-assisted condition recorded 2 events "
-                "[dataset-summary], and accept-rate is Ziegler's measure "
-                "[arxiv:2205.06537 §0].",
-            )],
-            "end_turn",
-        )
+def _mistral_two_rounds():
+    """Round 1: call get_dataset_summary; round 2: cited answer."""
+    return _scripted_post(
+        [
+            {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "t1",
+                                    "function": {
+                                        "name": "get_dataset_summary",
+                                        "arguments": "{}",
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            },
+            {"choices": [{"message": {"role": "assistant", "content": _CITED_ANSWER}}]},
+        ]
+    )
 
 
 def test_assistant_answers_with_citations_and_uses_aggregates(client):
@@ -287,7 +312,7 @@ def test_assistant_answers_with_citations_and_uses_aggregates(client):
             "How many events did the ai-assisted condition record?",
             [],
             tools=tools,
-            client=FakeClaude(),
+            client=assistant.MistralProvider("test-key", post=_mistral_two_rounds()),
         )
     assert "[dataset-summary]" in result["answer"]
     assert "dataset-summary" in result["citations"]
@@ -295,10 +320,69 @@ def test_assistant_answers_with_citations_and_uses_aggregates(client):
     assert result["toolCalls"][0]["tool"] == "get_dataset_summary"
 
 
+def test_assistant_config_reports_models_only_when_keyed(client, monkeypatch):
+    monkeypatch.setenv("MISTRAL_API_KEY", "k")
+    body = client.get("/studies/pilot-2026/assistant/config").json()
+    assert body["configured"] is True
+    assert body["defaultModel"] in body["models"]
+
+    monkeypatch.delenv("MISTRAL_API_KEY")
+    body = client.get("/studies/pilot-2026/assistant/config").json()
+    assert body == {
+        "configured": False,
+        "models": [],
+        "defaultModel": assistant.MISTRAL_MODEL,
+    }
+
+
+def test_make_client_validates_the_model_tier(monkeypatch):
+    monkeypatch.setenv("MISTRAL_API_KEY", "m")
+    assert assistant.make_client().model == assistant.MISTRAL_MODEL
+    assert assistant.make_client("mistral-large-latest").model == "mistral-large-latest"
+    # Unknown tiers fall back rather than reaching the API verbatim.
+    assert assistant.make_client("gpt-99").model == assistant.MISTRAL_MODEL
+    monkeypatch.delenv("MISTRAL_API_KEY")
+    assert assistant.make_client() is None
+
+
+def test_make_client_prefers_the_openai_compatible_override(monkeypatch):
+    # Both configured -> the override wins, regardless of the requested
+    # Mistral tier (FR-CONV-1.4: "any better model's key just works").
+    monkeypatch.setenv("MISTRAL_API_KEY", "m")
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o")
+    client = assistant.make_client("mistral-large-latest")
+    assert isinstance(client, assistant.OpenAICompatibleProvider)
+    assert client.model == "gpt-4o"
+    assert client.base_url == "https://api.openai.com/v1/chat/completions"
+    assert assistant.configured() is True
+
+
+def test_make_client_openai_compatible_defaults_model_when_unset(monkeypatch):
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    monkeypatch.setenv("LLM_BASE_URL", "https://my-gateway.example/v1/")
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    client = assistant.make_client()
+    assert client.model == assistant.DEFAULT_OPENAI_COMPATIBLE_MODEL
+    # A trailing slash on the base URL doesn't produce a double slash.
+    assert client.base_url == "https://my-gateway.example/v1/chat/completions"
+
+
+def test_make_client_falls_back_to_mistral_without_the_override(monkeypatch):
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setenv("MISTRAL_API_KEY", "m")
+    client = assistant.make_client()
+    assert isinstance(client, assistant.MistralProvider)
+    assert client.model == assistant.MISTRAL_MODEL
+    monkeypatch.delenv("MISTRAL_API_KEY")
+    assert assistant.configured() is False
+
+
 def test_assistant_endpoint_503_without_api_key(client, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    res = client.post(
-        "/studies/pilot-2026/assistant", json={"question": "hi"}
-    )
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    res = client.post("/studies/pilot-2026/assistant", json={"question": "hi"})
     assert res.status_code == 503
-    assert "ANTHROPIC_API_KEY" in res.json()["detail"]
+    assert "MISTRAL_API_KEY" in res.json()["detail"]
