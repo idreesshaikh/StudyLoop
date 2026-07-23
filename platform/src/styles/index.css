@@ -1,3 +1,13 @@
+/* Cascade layer order: Tailwind v4's own utilities live in a layer, so any
+ * unlayered CSS a third-party widget injects (Clerk's hosted sign-in UI)
+ * automatically wins over our utility classes regardless of specificity —
+ * that's what was leaving Clerk's default card chrome (background,
+ * shadow, padding) showing through the `bg-transparent`/`shadow-none`
+ * classes passed via CLERK_APPEARANCE.elements (auth.tsx). Naming a `clerk`
+ * layer here, matched by `cssLayerName: "clerk"` in CLERK_APPEARANCE, makes
+ * Clerk inject into that layer instead — placed before `utilities` in this
+ * order, so our utility classes now cascade after Clerk's and win. */
+@layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
 @import "tw-animate-css";
 
@@ -72,6 +82,14 @@
   --ease-out: var(--ease-out);
   --ease-in-out: var(--ease-in-out);
   --ease-key: var(--ease-key);
+}
+
+html {
+  /* Reserve the scrollbar's width on every page, scrollable or not — without
+   * this, centered (mx-auto) content shifts sideways by the scrollbar's
+   * width whenever navigation moves from a taller page (scrollbar showing)
+   * to a shorter one (scrollbar gone), e.g. Hero → the sign-in gate. */
+  scrollbar-gutter: stable;
 }
 
 html,
@@ -210,6 +228,16 @@ body::before {
   background: transparent !important;
   padding-top: 0.75rem !important;
 }
+/* .cl-scrollBox wraps the step content with a viewport-fit max-height +
+ * overflow: auto, meant for Clerk's modal/popover use case. In this
+ * full-page card that budget doesn't match our layout, and the scrollbar
+ * Clerk hides by default leaves the excess reading as clipped content
+ * rather than a scrollable one. The appearance prop targets this too
+ * (auth.tsx); this is the hard-override backstop (see .cl-card above). */
+.clerk-embed .cl-scrollBox {
+  overflow: visible !important;
+  max-height: none !important;
+}
 .clerk-embed .cl-formButtonPrimary {
   background: var(--accent) !important;
   color: var(--accent-contrast) !important;
@@ -217,4 +245,76 @@ body::before {
 }
 .clerk-embed .cl-formButtonPrimary:disabled {
   opacity: 0.5 !important;
+}
+
+/* ---- Hero: the living literature constellation + core-loop showcase ----
+ * All timing is a motion token; every colour is a token (set in the SVG/JSX
+ * via var()). Under prefers-reduced-motion the global rule in tokens.css jumps
+ * each of these to its end frame, so the hero simply arrives already settled. */
+
+/* The constellation breathes: a slow, low-amplitude drift so the field feels
+ * alive without ever pulling the eye off the headline. */
+@keyframes constellation-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-1.2%, 1%, 0) scale(1.03);
+  }
+}
+.constellation-drift {
+  transform-origin: center;
+  animation: constellation-drift 26s var(--ease-in-out) infinite alternate;
+}
+
+/* A few nodes glow "grounded" — as if freshly cited — on staggered cycles. */
+@keyframes constellation-glow {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+.constellation-glow {
+  animation: constellation-glow 5.5s var(--ease-in-out) infinite;
+}
+.constellation-glow.glow-2 {
+  animation-delay: 1.8s;
+}
+.constellation-glow.glow-3 {
+  animation-delay: 3.4s;
+}
+
+/* The one watchable move: a proposed design-move card settling into place —
+ * the same fold-into-draft gesture the real conversation spends (--motion-settle,
+ * --ease-key). */
+@keyframes hero-fold {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.hero-fold-in {
+  animation: hero-fold var(--motion-settle) var(--ease-key) both;
+}
+
+/* Grounding chips light after the move lands. */
+@keyframes hero-glow-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.hero-glow-in {
+  animation: hero-glow-in var(--motion-entrance) var(--ease-out) both;
 }
