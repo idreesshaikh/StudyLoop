@@ -3,9 +3,13 @@ import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StreamingTurn } from "./StreamingTurn";
 import { DraftRail } from "./DraftRail";
+import { RecommenderRail } from "./RecommenderRail";
 import { FinishReview } from "./FinishReview";
+import { UnderstandingLine } from "./UnderstandingLine";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { compileAll } from "@/lib/compiler";
 import { openingTurn, respondTo } from "@/lib/designStub";
+import type { Recommendation } from "@/lib/types";
 import {
   conversationApi,
   loadConversation,
@@ -13,8 +17,10 @@ import {
 } from "@/lib/conversationApi";
 import { evolutionStore } from "@/lib/evolutionStub";
 import { studyApi } from "@/lib/studyApi";
+import type { StudyChange } from "@/lib/presence";
+import type { Understanding } from "@/lib/types";
 import { cn } from "@/lib/cn";
-import type { DesignMove, Turn } from "@/lib/types";
+import type { DesignMove, MoveStatus, Turn } from "@/lib/types";
 
 const FEEDBACK_CUES = [
   "it would be better",
@@ -39,9 +45,13 @@ export function ConversationView({
   studyId = "study",
   /** Static previews stay on the deterministic stub only. */
   stubOnly = false,
+  /** The last change another viewer made to this study (FR-PLAT
+   *  collaboration). Carries only what changed; the thread re-reads. */
+  remoteChange = null,
 }: {
   studyId?: string;
   stubOnly?: boolean;
+  remoteChange?: StudyChange | null;
 }) {
   const [turns, setTurns] = useState<Turn[]>(() => [openingTurn()]);
   const [input, setInput] = useState("");
@@ -49,12 +59,21 @@ export function ConversationView({
   const [markedTurns, setMarkedTurns] = useState<Set<string>>(new Set());
   const [live, setLive] = useState(!stubOnly);
   const [busy, setBusy] = useState(false);
+  /* The reply's prose while it streams; null once the real turn lands. */
+  const [streamingText, setStreamingText] = useState<string | null>(null);
+  /* What the platform understands about the study so far (FR-CONV-10) — used
+   * to explain why it hasn't proposed a design yet. */
+  const [understanding, setUnderstanding] = useState<Understanding | undefined>();
   const [compileResult, setCompileResult] = useState<CompileResult | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
   const [showDraft, setShowDraft] = useState(false);
+  // Right rail toggles between the protocol draft (primary) and the surfaced
+  // literature (secondary). The draft is the study's document of record, so it
+  // leads; the recommender is one toggle away.
+  const [rail, setRail] = useState<"papers" | "draft">("draft");
   const threadEnd = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
 
@@ -72,11 +91,42 @@ export function ConversationView({
     growComposer();
   }, [input, growComposer]);
 
+  /* A colleague changed this study: re-read the thread instead of trusting
+   * the event, and skip a change this client just made itself (our own turn
+   * is already on screen). */
+  const knownTurnIds = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    knownTurnIds.current = new Set(turns.map((t) => t.turnId));
+  }, [turns]);
+
+  useEffect(() => {
+    if (!remoteChange || !live || stubOnly) return;
+    if (remoteChange.turnId && knownTurnIds.current.has(remoteChange.turnId)) return;
+    let cancelled = false;
+    loadConversation(studyId, stubOnly)
+      .then(({ turns: t, understanding: u }) => {
+        if (!cancelled) {
+          setTurns(t);
+          setUnderstanding(u);
+        }
+      })
+      .catch(() => {
+        /* A failed catch-up leaves the thread as it was — never blanked. */
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Re-runs per pushed change. `turns` is deliberately not a dependency:
+    // the already-known ids are read from a ref, so a re-read can't retrigger
+    // itself.
+  }, [remoteChange, studyId, stubOnly, live]);
+
   useEffect(() => {
     let cancelled = false;
-    loadConversation(studyId, stubOnly).then((t) => {
+    loadConversation(studyId, stubOnly).then(({ turns: t, understanding: u }) => {
       if (!cancelled) {
         setTurns(t);
+        setUnderstanding(u);
         setLive(!stubOnly);
       }
     }).catch(() => {
@@ -95,6 +145,22 @@ export function ConversationView({
     [turns],
   );
   const clientDraft = useMemo(() => compileAll(allMoves), [allMoves]);
+
+  // The literature the conversation has surfaced, de-duplicated by ref, newest
+  // turns first — the recommender rail's source. Refreshes as turns arrive.
+  const recommendations = useMemo<Recommendation[]>(() => {
+    const seen = new Set<string>();
+    const out: Recommendation[] = [];
+    for (const t of [...turns].reverse()) {
+      for (const r of t.recommendations) {
+        if (!seen.has(r.ref)) {
+          seen.add(r.ref);
+          out.push(r);
+        }
+      }
+    }
+    return out;
+  }, [turns]);
 
   const refreshCompile = useCallback(async () => {
     if (!live || stubOnly) return;
@@ -150,7 +216,19 @@ export function ConversationView({
         // sendTurn returns [researcher(server id), platform]; replace our
         // optimistic turn with the server pair so ids reconcile without a
         // duplicated message.
-        const appended = await conversationApi.sendTurn(studyId, text);
+        // Streamed: the reply's prose appears as the model writes it, so the
+        // thread is alive instead of blank for the whole round-trip. The
+        // streamed text is presentation only — the resolved turns are the
+        // same ones the blocking call returns, and replace it wholesale.
+        setStreamingText("");
+        const appended = await conversationApi.sendTurnStreaming(
+          studyId,
+          text,
+          "You",
+          (fragment) => setStreamingText((prev) => prev + fragment),
+        );
+        setStreamingText(null);
+        setUnderstanding(appended.understanding);
         setTurns((prev) => [
           ...prev.filter((t) => t.turnId !== pendingId),
           ...appended.turns,
@@ -167,21 +245,43 @@ export function ConversationView({
       setNote("You're offline — replies are coming from the built-in assistant until the connection returns.");
       scrollDown();
     } finally {
+      setStreamingText(null);
       setBusy(false);
     }
   }
 
-  function decide(moveId: string, status: "accepted" | "rejected") {
+  function decide(moveId: string, status: MoveStatus) {
+    let previousStatus: MoveStatus | undefined;
     setTurns((prev) =>
       prev.map((t) => ({
         ...t,
-        moves: t.moves.map((m) =>
-          m.moveId === moveId ? { ...m, status } : m,
-        ),
+        moves: t.moves.map((m) => {
+          if (m.moveId !== moveId) return m;
+          previousStatus = m.status;
+          return { ...m, status };
+        }),
       })),
     );
     if (live && !stubOnly) {
-      conversationApi.decide(studyId, moveId, status).catch(() => {});
+      // A rejected decision used to be swallowed, so the card showed a
+      // decision the draft never received — the researcher would compile and
+      // find the move missing with no explanation. Rolling back only this
+      // one move (not the whole thread) matters once Undo exists: another
+      // request can be in flight when this one fails, and a whole-thread
+      // snapshot would wipe that unrelated activity too.
+      conversationApi.decide(studyId, moveId, status).catch(() => {
+        setTurns((prev) =>
+          prev.map((t) => ({
+            ...t,
+            moves: t.moves.map((m) =>
+              m.moveId === moveId && previousStatus !== undefined
+                ? { ...m, status: previousStatus }
+                : m,
+            ),
+          })),
+        );
+        setNote("That decision didn't reach the server — try it again.");
+      });
     }
   }
 
@@ -237,42 +337,61 @@ export function ConversationView({
   return (
     <div
       data-agent="conversation"
-      className="grid h-full grid-cols-1 lg:grid-cols-[1fr_380px]"
+      className="split-rail h-full"
     >
       <section className="flex h-full min-h-0 flex-col">
-        <div className="min-h-0 flex-1 space-y-6 overflow-auto p-4 sm:p-6">
-          {turns.map((t, i) => (
-            <StreamingTurn
-              key={t.turnId}
-              turn={t}
-              addedRefs={addedRefs}
-              onDecide={decide}
-              onAddPaper={addPaper}
-              feedback={
-                t.role === "researcher"
-                  ? {
-                      suggested: readsAsFeedback(t.text),
-                      marked: markedTurns.has(t.turnId),
-                      onMark: (note, kind) => markFeedback(t, i, note, kind),
-                    }
-                  : undefined
-              }
-            />
-          ))}
-          {busy && live && !stubOnly && (
-            <div className="flex flex-col items-start gap-3" data-agent="conversation-thinking">
-              <div className="max-w-[46ch] animate-in fade-in rounded-card border border-border bg-surface px-4 py-3 text-sm text-text-muted duration-entrance">
-                <span className="mb-1 block text-xs opacity-70">Platform</span>
-                <span className="inline-flex items-center gap-1 animate-pulse">
-                  <span className="size-1.5 rounded-full bg-text-muted" />
-                  <span className="size-1.5 rounded-full bg-text-muted" />
-                  <span className="size-1.5 rounded-full bg-text-muted" />
-                </span>
+        <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
+          {/* The rail only looked slim because this column was unbounded —
+           * centring the thread at the reading measure is what actually
+           * fixed it, not the rail's own width. */}
+          <div className="mx-auto flex w-full max-w-reading flex-col space-y-6">
+            {turns.map((t, i) => (
+              <StreamingTurn
+                key={t.turnId}
+                turn={t}
+                onDecide={decide}
+                feedback={
+                  t.role === "researcher"
+                    ? {
+                        suggested: readsAsFeedback(t.text),
+                        marked: markedTurns.has(t.turnId),
+                        onMark: (note, kind) => markFeedback(t, i, note, kind),
+                      }
+                    : undefined
+                }
+              />
+            ))}
+            {busy && live && !stubOnly && (
+              <div className="flex flex-col items-start gap-3" data-agent="conversation-thinking">
+                <div className="max-w-bubble animate-in fade-in rounded-card border border-border bg-surface px-4 py-3 text-sm duration-entrance">
+                  <span className="mb-1 block text-xs text-text-muted opacity-70">
+                    Platform
+                  </span>
+                  {streamingText ? (
+                    /* The reply as it is being written. Live for a screen
+                     * reader too, but polite — it must not interrupt. */
+                    <span
+                      className="whitespace-pre-wrap text-text"
+                      aria-live="polite"
+                      data-agent="conversation-streaming"
+                    >
+                      {streamingText}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 animate-pulse text-text-muted">
+                      <span className="size-1.5 rounded-full bg-text-muted" />
+                      <span className="size-1.5 rounded-full bg-text-muted" />
+                      <span className="size-1.5 rounded-full bg-text-muted" />
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-          <div ref={threadEnd} />
+            )}
+            <div ref={threadEnd} />
+          </div>
         </div>
+
+        <UnderstandingLine understanding={understanding} />
 
         {note && (
           <p className="border-t border-border bg-surface px-4 py-2 text-xs text-text-muted sm:px-6">
@@ -331,15 +450,45 @@ export function ConversationView({
         </form>
       </section>
 
-      <div className={cn("lg:block", showDraft ? "block" : "hidden")}>
-        <DraftRail
-          draft={clientDraft}
-          serverYaml={compileResult?.yaml}
-          compileValid={compileResult?.valid}
-          onApply={live && !stubOnly ? applyDraft : undefined}
-          applying={applying}
-          onFinish={live && !stubOnly ? () => { void refreshCompile(); setShowFinish(true); } : undefined}
-        />
+      {/* Right rail: toggle between the surfaced literature and the protocol
+          draft. On mobile it's hidden until the composer's toggle opens it.
+          The one left hairline lives here, on the container — DraftRail and
+          RecommenderRail used to each draw their own, redundantly. */}
+      <div
+        className={cn(
+          "flex min-h-0 flex-col border-l border-border-strong lg:flex",
+          showDraft ? "flex" : "hidden",
+        )}
+      >
+        <div className="border-b border-border-strong bg-surface p-2">
+          <SegmentedControl
+            value={rail}
+            onChange={setRail}
+            aria-label="Right panel: literature or protocol draft"
+            options={[
+              { value: "draft", label: "Protocol draft" },
+              { value: "papers", label: "Literature" },
+            ]}
+          />
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden">
+          {rail === "papers" ? (
+            <RecommenderRail
+              recommendations={recommendations}
+              addedRefs={addedRefs}
+              onAdd={addPaper}
+            />
+          ) : (
+            <DraftRail
+              draft={clientDraft}
+              serverYaml={compileResult?.yaml}
+              compileValid={compileResult?.valid}
+              onApply={live && !stubOnly ? applyDraft : undefined}
+              applying={applying}
+              onFinish={live && !stubOnly ? () => { void refreshCompile(); setShowFinish(true); } : undefined}
+            />
+          )}
+        </div>
       </div>
 
       <FinishReview

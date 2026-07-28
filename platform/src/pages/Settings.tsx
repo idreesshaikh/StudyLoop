@@ -8,8 +8,9 @@ import { RoleGate } from "@/components/shell/RoleGate";
 import { useApi, useSession } from "@/lib/session";
 import { useAsync } from "@/lib/useAsync";
 import { ApiError } from "@/lib/api.ts";
-import type { Role } from "@/lib/capabilities.ts";
+import { resolveRole, roleOrNull } from "@/lib/role";
 import type { Theme } from "@/lib/theme";
+import { FALLBACK_RESEARCHER_PROFILES, type ResearcherProfile } from "@/lib/api";
 
 /* Project settings: rename, and an owner-only danger zone whose delete
  * requires typing the slug to confirm. Plus the signed-in identity's own
@@ -17,18 +18,34 @@ import type { Theme } from "@/lib/theme";
  * server-side so they follow the person across devices. */
 export function Settings() {
   const api = useApi();
-  const { me, refresh, updatePreferences } = useSession();
+  const { me, loading: meLoading, refresh, updatePreferences } = useSession();
   const navigate = useNavigate();
   const { slug = "" } = useParams();
   const { data } = useAsync(() => api.projectHome(slug), [api, slug]);
   const models = useAsync(() => api.assistantModels(), [api]);
+  // The server's own `elicitation.PROFILES` is the source of truth — this
+  // used to be four hardcoded options here that had already drifted from it
+  // (e.g. "Industry" vs the server's "Industry practitioner"). Falls back to
+  // the same catalogue offline rather than an empty select.
+  const researcherProfiles = useAsync(() => api.researcherProfiles(), [api]);
+  const profileOptions = researcherProfiles.data?.profiles ?? FALLBACK_RESEARCHER_PROFILES;
   const [name, setName] = useState("");
   const [confirm, setConfirm] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  const mine = (me?.memberships.find((m) => m.projectSlug === slug)?.role ??
-    "viewer") as Role;
+  // My role here, with "not known yet" kept distinct from "viewer" — see
+  // lib/role.ts. Defaulting to viewer while the session loaded is what made
+  // the owner-only danger zone flicker in and out.
+  const roleState = resolveRole({
+    projectMembers: data?.members,
+    meSub: me?.sub,
+    memberships: me?.memberships,
+    meLoading,
+    slug,
+  });
+  const mine = roleOrNull(roleState);
+  const rolePending = roleState.status === "loading";
 
   const prefs = me?.preferences ?? {};
   const modelOptions = models.data?.models ?? [];
@@ -49,11 +66,15 @@ export function Settings() {
     setErr("");
     try {
       await api.deleteProject(slug, confirm);
-      await refresh();
-      navigate("/home");
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Could not delete.");
+      return;
     }
+    // The project is gone. Refreshing the session is housekeeping after the
+    // fact — if it fails, that must not be reported as a failed delete, which
+    // is what happened while this sat inside the try above.
+    await refresh().catch(() => {});
+    navigate("/home");
   };
 
   const saveModel = async (value: string) => {
@@ -66,13 +87,13 @@ export function Settings() {
   };
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6 p-6">
-      <h1 className="font-serif text-3xl font-medium tracking-tight text-text">Settings</h1>
+    <div className="mx-auto flex max-w-reading flex-col gap-section p-gutter">
+      <h1 className="type-title text-text">Settings</h1>
 
       <Card>
         <CardContent className="flex flex-col gap-4 p-4">
           <div>
-            <h2 className="font-medium text-text">Your profile</h2>
+            <h2 className="type-subhead text-text">Your profile</h2>
             <p className="text-sm text-text-muted">
               Preferences are saved to your account and follow you across devices.
             </p>
@@ -91,6 +112,32 @@ export function Settings() {
               <option value="light">Light</option>
               <option value="dark">Dark</option>
             </select>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="researcher-profile">Your research experience</Label>
+            <select
+              id="researcher-profile"
+              className="rounded-input border border-border-strong bg-surface px-2 py-1.5 text-sm text-text"
+              value={prefs.researcherProfile ?? ""}
+              onChange={(e) =>
+                void updatePreferences({
+                  researcherProfile:
+                    (e.target.value || undefined) as ResearcherProfile | undefined,
+                })
+              }
+            >
+              <option value="">Not saying</option>
+              {profileOptions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label} — {p.description}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-text-muted">
+              The design conversation adapts how it talks to you: how much it
+              explains, how fast it moves, and which trade-offs it raises. What
+              counts as a sound design never changes.
+            </p>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="model">Default assistant model</Label>
@@ -122,6 +169,7 @@ export function Settings() {
       <RoleGate
         role={mine}
         capability="manage_members"
+        pending={rolePending}
         fallback={<p className="text-sm text-text-muted">Only owners can change settings.</p>}
       >
         <Card>
@@ -143,11 +191,11 @@ export function Settings() {
           </CardContent>
         </Card>
 
-        <RoleGate role={mine} capability="delete">
+        <RoleGate role={mine} capability="delete" pending={rolePending}>
           <Card className="border-unsourced">
             <CardContent className="flex flex-col gap-3 p-4">
               <div>
-                <h2 className="font-medium text-text">Danger zone</h2>
+                <h2 className="type-subhead text-text">Danger zone</h2>
                 <p className="text-sm text-text-muted">
                   Deleting a project removes its memberships and invitations.
                   Type <span className="font-mono">{slug}</span> to confirm.

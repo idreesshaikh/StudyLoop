@@ -1,14 +1,12 @@
 /* The conversation domain model. These shapes match the server interfaces
  * so wiring the backend later is a transport swap, not a redesign. */
 
-export type Tier = "A" | "B" | "study";
-
 /** Citations attached to a design move. A move with no grounding is shown
- * as "unsourced". */
+ * as "unsourced". Quality is the continuous `confidence` (0..1) — there is no
+ * provenance tier. */
 export interface Grounding {
   ref: string; // corpus ref, e.g. "arxiv:2506.xxxxx", or template id
-  tier: Tier;
-  confidence?: number; // 0..1 continuous quality signal — the primary rank, not the tier
+  confidence?: number; // 0..1 continuous quality signal — the sole quality rank
   title: string;
   year?: number;
   venue?: string;
@@ -54,11 +52,24 @@ export interface Turn {
   source?: "llm" | "scripted";
 }
 
+/** What the platform understands about the study so far (FR-CONV-10), and
+ *  therefore whether it is willing to name a design shape yet. Surfaced
+ *  rather than hidden: a researcher should be able to see *why* no design has
+ *  been proposed, and what would change that. */
+export interface Understanding {
+  facets: Record<string, boolean>;
+  known: string[];
+  missing: string[];
+  missingLabels: string[];
+  readyForDesign: boolean;
+  facetsNeeded: number;
+}
+
 /** A paper matched to the researcher's idea. */
 export interface Recommendation {
   ref: string;
-  tier: Tier;
   confidence?: number; // 0..1 continuous quality signal
+  inStudy?: boolean; // already in the researcher's library
   title: string;
   year: number;
   venue: string;
@@ -69,12 +80,45 @@ export interface Recommendation {
  * the YAML the compiler emits; this is the in-progress projection the slot
  * meter and draft rail read from. */
 
-export interface DraftPatch {
+/** The generic section patch — the shape ``add-rq``/``add-measure``/
+ * ``set-parameter`` moves carry. */
+export interface SectionPatch {
   section: keyof ProtocolDraft;
   /** append to a list section, or set a scalar/keyed section. */
   op: "append" | "set";
   key?: string;
   value: string;
+}
+
+/** A ``choose-template`` move's patch — the *only* thing that can fill the
+ * draft's mandatory `design` slot (server: design_llm.py). */
+export interface TemplatePatch {
+  templateId: string;
+  parameters?: Record<string, unknown>;
+}
+
+/** An ``add-instrument``/``reconfigure-instrument`` move's patch. */
+export interface InstrumentPatch {
+  section: "instruments";
+  op: "add-instrument" | "set-instrument" | "reconfigure";
+  name: string;
+  config?: Record<string, unknown>;
+  path?: string[];
+  value?: unknown;
+}
+
+export type DraftPatch = SectionPatch | TemplatePatch | InstrumentPatch;
+
+export function isSectionPatch(p: DraftPatch): p is SectionPatch {
+  return "op" in p && (p.op === "append" || p.op === "set");
+}
+
+export function isTemplatePatch(p: DraftPatch): p is TemplatePatch {
+  return "templateId" in p;
+}
+
+export function isInstrumentPatch(p: DraftPatch): p is InstrumentPatch {
+  return "op" in p && (p.op === "add-instrument" || p.op === "set-instrument" || p.op === "reconfigure");
 }
 
 export interface ProtocolDraft {

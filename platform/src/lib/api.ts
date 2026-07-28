@@ -31,10 +31,35 @@ export interface Me {
 /** The shape the server persists per identity (FR-OPS-7). The server only
  * stores keys it recognises (`theme`, `defaultAssistantModel`, `savedViews`);
  * the UI owns their semantics. */
+/** Who the design conversation is talking to (FR-CONV-9). Changes register,
+ *  pacing, and which trade-offs get surfaced — never what counts as sound
+ *  method. Unset means the platform uses its default posture. */
+export type ResearcherProfile =
+  | "student"
+  | "new-researcher"
+  | "experienced"
+  | "industry";
+
+/** Offline fallback only — mirrors `elicitation.PROFILES` on the server,
+ * which is the source of truth (`researcherProfiles()` fetches the real
+ * catalogue live). Kept here, not re-typed ad hoc at each call site, so
+ * there's exactly one place this can drift from the server's copy. */
+export const FALLBACK_RESEARCHER_PROFILES: {
+  id: ResearcherProfile;
+  label: string;
+  description: string;
+}[] = [
+  { id: "student", label: "Student", description: "Learning research methods; this may be a first study." },
+  { id: "new-researcher", label: "New researcher", description: "Research training, first empirical studies in this area." },
+  { id: "experienced", label: "Experienced researcher", description: "Designs and runs empirical studies regularly." },
+  { id: "industry", label: "Industry practitioner", description: "Studying developers inside a company (e.g. a platform team)." },
+];
+
 export interface Preferences {
   theme?: "light" | "dark" | "system";
   defaultAssistantModel?: string;
   savedViews?: string[];
+  researcherProfile?: ResearcherProfile;
 }
 
 export interface ProjectSummary {
@@ -121,6 +146,7 @@ export interface Api {
   createProject(name: string): Promise<ProjectSummary>;
   projectHome(slug: string): Promise<ProjectHome>;
   createStudy(slug: string, name: string): Promise<{ id: string; phase: string }>;
+  deleteStudy(studyId: string): Promise<void>;
   renameProject(slug: string, name: string): Promise<void>;
   deleteProject(slug: string, confirm: string): Promise<void>;
   members(slug: string): Promise<Member[]>;
@@ -144,6 +170,17 @@ export interface Api {
     models: string[];
     defaultModel: string;
   }>;
+  /** The researcher profiles the design conversation adapts to (FR-CONV-9),
+   * from the server's own `elicitation.PROFILES` — the source of truth, so
+   * this list can't drift from what `Settings` used to hardcode. */
+  researcherProfiles(): Promise<{
+    profiles: { id: string; label: string; description: string }[];
+    default: string;
+  }>;
+  /** How much of the shared corpus carries a real abstract rather than just
+   * a title (FR-LIT-8) — explains why some matches are title-only, so
+   * `PlatformFindings` can surface it instead of leaving it invisible. */
+  corpusStatus(): Promise<{ papers: number; withAbstract: number; missing: number }>;
 }
 
 /** Raised by both backends so callers can show the server's plain-language
@@ -257,6 +294,8 @@ class HttpBackend implements Api {
   projectHome = (slug: string) => this.call<ProjectHome>("GET", `/projects/${slug}`);
   createStudy = (slug: string, name: string) =>
     this.call<{ id: string; phase: string }>("POST", `/projects/${slug}/studies`, { name });
+  deleteStudy = (studyId: string) =>
+    this.call<void>("DELETE", `/studies/${studyId}`);
   renameProject = (slug: string, name: string) =>
     this.call<void>("PATCH", `/projects/${slug}`, { name });
   deleteProject = (slug: string, confirm: string) =>
@@ -294,6 +333,16 @@ class HttpBackend implements Api {
     this.call<{ configured: boolean; models: string[]; defaultModel: string }>(
       "GET",
       "/assistant/models",
+    );
+  researcherProfiles = () =>
+    this.call<{
+      profiles: { id: string; label: string; description: string }[];
+      default: string;
+    }>("GET", "/conversation/profiles");
+  corpusStatus = () =>
+    this.call<{ papers: number; withAbstract: number; missing: number }>(
+      "GET",
+      "/corpus/status",
     );
 }
 
@@ -445,6 +494,16 @@ export class InMemoryBackend implements Api {
     }
     p.studies.push({ id, phase: "design" });
     return { id, phase: "design" };
+  }
+
+  async deleteStudy(studyId: string): Promise<void> {
+    for (const p of this.projects.values()) {
+      const i = p.studies.findIndex((st) => st.id === studyId);
+      if (i !== -1) {
+        p.studies.splice(i, 1);
+        return;
+      }
+    }
   }
 
   async renameProject(slug: string, name: string): Promise<void> {
@@ -607,6 +666,19 @@ export class InMemoryBackend implements Api {
       models: ["mistral-small-latest", "mistral-medium-latest", "mistral-large-latest"],
       defaultModel: "mistral-medium-latest",
     };
+  }
+
+  async researcherProfiles(): Promise<{
+    profiles: { id: string; label: string; description: string }[];
+    default: string;
+  }> {
+    return { profiles: FALLBACK_RESEARCHER_PROFILES, default: "new-researcher" };
+  }
+
+  async corpusStatus(): Promise<{ papers: number; withAbstract: number; missing: number }> {
+    // Offline demo: no corpus DB to count, so report an empty one honestly
+    // rather than inventing a number.
+    return { papers: 0, withAbstract: 0, missing: 0 };
   }
 }
 

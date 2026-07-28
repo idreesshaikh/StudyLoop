@@ -40,11 +40,16 @@ retrofitted.
 | `conversation-composer` | `ConversationView` | the message form |
 | `conversation-send` | `ConversationView` | send the researcher's message |
 | `conversation-thinking` | `ConversationView` | the platform is composing a reply (LLM or scripted) — a transient landmark |
+| `conversation-streaming` | `ConversationView` | the reply's prose as it streams in (transient; replaced by the real turn) |
+| `understanding-line` | `UnderstandingLine` | what the platform still doesn't know, and why no design is proposed yet |
 | `move-card` | `MoveCard` | one proposed design move (decision point); `data-agent-kind`, `data-agent-status` refine it |
 | `move-accept` | `MoveCard` | accept the move |
 | `move-reject` | `MoveCard` | reject the move |
+| `move-undo` | `MoveCard` | reopen a decided move back to `proposed` |
 | `recommendation-card` | `RecommendationCard` | a matched paper; `data-agent-ref` carries its corpus ref |
 | `add-paper` | `RecommendationCard` | add the paper to the study set |
+| `recommender-rail` | `RecommenderRail` | the persistent literature-recommender panel beside the conversation (landmark) |
+| `design-shape` | `Templates` | one design shape in the ranked protocol repertoire; `data-agent-ref` carries its template id |
 | `draft-rail` | `DraftRail` | the compiled protocol-draft view (landmark) |
 | `draft-apply` | `DraftRail` | apply the server-validated compiled draft to the protocol (decision point) |
 | `draft-finish` | `DraftRail` | open the finish-and-review moment that prepares the protocol draft (decision point) |
@@ -69,6 +74,10 @@ retrofitted.
 | `platform-findings` | `PlatformFindings` | the feedback-findings list (landmark) |
 | `retrospective-proposal` | `PlatformFindings` | the inert drafted proposal (landmark) |
 | `study-tabs` | `StudyHome` | the study workspace section tabs (landmark) |
+| `presence-chips` | `PresenceChips` | who else is viewing this study right now (absent when you're alone) |
+| `study-export` | `ExportStudy` | open the share/export menu for this study |
+| `export-replication-kit` | `ExportStudy` | download the byte-reproducible replication kit (FR-PROT-7) |
+| `export-elicitation-record` | `ExportStudy` | download the elicitation record (FR-CONV-6) |
 | `constellation` | `Constellation` | the citation-graph canvas (landmark) |
 | `metric-strip` | `MetricStrip` | the per-condition metric distribution chart (landmark) |
 | `enrollment-panel` | `EnrollmentPanel` | the study's participant enrollment surface (landmark) |

@@ -11,8 +11,36 @@ PORT="${MIDDLEWARE_PORT:-${PORT:-8000}}"
 uv run python -m middleware &
 SERVER_PID=$!
 
-if [ "${MIDDLEWARE_SEED_ON_START:-0}" = "1" ]; then
-  (
+# Background bootstrap so /health answers immediately (the importer talks to
+# the DB directly, not over HTTP, so it doesn't need the server up):
+#   1. Ensure the corpus is imported — required for grounded citations
+#      (FR-LIT-8). Guarded by corpus-verify so it only runs on a fresh/empty
+#      DB; the import itself is idempotent (upsert), so a re-run is safe.
+#   2. Backfill paper abstracts from Semantic Scholar (opt-in via
+#      MIDDLEWARE_ENRICH_ON_START; batched, resumable, highest-confidence
+#      first, so a partial run still sharpens matching).
+#   3. Seed the demo study's data (opt-in via MIDDLEWARE_SEED_ON_START).
+(
+  if ! uv run python -m middleware corpus-verify >/dev/null 2>&1; then
+    echo "corpus not present — importing (FR-LIT-8)…"
+    uv run python -m middleware corpus-import || \
+      echo "corpus import failed; design moves will be unsourced until it succeeds"
+  fi
+
+  if [ "${MIDDLEWARE_ENRICH_ON_START:-0}" != "0" ]; then
+    # Any value but 0 enables it; a number caps how many papers to fetch
+    # ("1" means unlimited, matching the other opt-in flags' shape).
+    case "${MIDDLEWARE_ENRICH_ON_START}" in
+      1|true|yes) LIMIT_ARG="" ;;
+      *) LIMIT_ARG="--limit ${MIDDLEWARE_ENRICH_ON_START}" ;;
+    esac
+    echo "backfilling paper abstracts (corpus-enrich ${LIMIT_ARG})…"
+    # shellcheck disable=SC2086
+    uv run python -m middleware corpus-enrich ${LIMIT_ARG} || \
+      echo "abstract enrichment failed; matching falls back to title-only text"
+  fi
+
+  if [ "${MIDDLEWARE_SEED_ON_START:-0}" = "1" ]; then
     i=0
     while [ "$i" -lt 60 ]; do
       if uv run python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${PORT}/health', timeout=2)" 2>/dev/null; then
@@ -23,7 +51,7 @@ if [ "${MIDDLEWARE_SEED_ON_START:-0}" = "1" ]; then
       i=$((i + 1))
       sleep 2
     done
-  ) &
-fi
+  fi
+) &
 
 wait "$SERVER_PID"

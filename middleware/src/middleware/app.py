@@ -20,8 +20,11 @@ accepted unchanged (FR-ING-1).
 import csv
 import io
 import json
+import logging
+import queue
 import re
 import secrets
+import tempfile
 from collections import defaultdict
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -31,9 +34,16 @@ from urllib.parse import quote as _urlquote
 
 import yaml
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import (
+    FileResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
-from protocol.lifecycle import PHASE_ORDER, current_phase
+from protocol.errors import ProtocolError
+from protocol.export import build_kit
+from protocol.lifecycle import PHASE_ORDER, current_phase, gates_by_phase
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy import text as sqltext
@@ -44,7 +54,9 @@ from middleware import (
     auth,
     authz,
     compiler,
+    corpus_enrich,
     design_assistant,
+    elicitation,
     enrollment,
     evolution,
     mailer,
@@ -53,8 +65,10 @@ from middleware import (
     mining,
     paper_index,
     pdf,
+    presence,
     semantic_scholar,
     template_registry,
+    template_repertoire,
 )
 from middleware.db import (
     CORPUS_STUDY_ID,
@@ -220,9 +234,9 @@ class ConversationTurnIn(BaseModel):
 
 
 class MoveDecisionIn(BaseModel):
-    """Accept/reject one design move (FR-CONV-1.2)."""
+    """Accept, reject, or reopen ("proposed") one design move (FR-CONV-1.2)."""
 
-    status: str  # accepted | rejected
+    status: str  # accepted | rejected | proposed
     decidedBy: str = "Researcher"
 
 
@@ -333,6 +347,15 @@ class _ProtocolCheck:
         if v is not None and v not in KNOWN_EVENT_SCHEMA_VERSIONS:
             flags.append("unknown-schema-version")
         return flags
+
+
+log = logging.getLogger(__name__)
+
+
+def _sse(event: str, data: dict) -> str:
+    """One server-sent event frame. JSON payloads only, so a client parses
+    every frame the same way whatever its type."""
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
@@ -842,7 +865,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if proto is None:
             raise HTTPException(404, f"no protocol for study {study_id!r}")
         files = _stored_files(s, study_id)
-        declared = {p["name"]: list(p.get("gates", [])) for p in proto["phases"]}
+        # The engine's gate view, not the raw declarations: a gateless phase
+        # carries its implicit completion attestation (FR-PROT-10), so the
+        # board shows the manual advance instead of silently ticking past.
+        guarded = gates_by_phase(proto)
         current = current_phase(proto, set(files))
         cur_i = PHASE_ORDER.index(current)
         phases = []
@@ -861,7 +887,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                         else None
                     ),
                 }
-                for g in declared.get(name, [])
+                for g in guarded.get(name, [])
             ]
             phases.append(
                 {
@@ -944,10 +970,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if proto is None:
             raise HTTPException(404, f"no protocol for study {study_id!r}")
         current = current_phase(proto, set(_stored_files(s, study_id)))
-        current_gates = next(
-            (list(p.get("gates", [])) for p in proto["phases"] if p["name"] == current),
-            [],
-        )
+        # The engine's gate view includes the implicit completion attestation
+        # of a gateless phase (FR-PROT-10) — the manual advance is attested
+        # through the same one-gated-step-at-a-time door as declared gates.
+        current_gates = gates_by_phase(proto).get(current, [])
         if artifact not in current_gates:
             raise HTTPException(
                 409,
@@ -1356,6 +1382,51 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 )
             s.execute(stmt)
 
+    def _adopt_corpus_edges(s: Session, study_id: str, paper_ref: str) -> int:
+        """Copy the corpus's own edges touching ``paper_ref`` into this study.
+
+        The corpus scope already holds the harvest's discovery trails
+        (``harvested-via``) and any edges a previous ingest fetched. Bringing
+        the ones that touch this paper into the study's own scope means a
+        recommender-added paper is connected the moment it lands — including
+        the *shared* edges to papers the study already has — with no network
+        call and nothing invented: every edge copied already existed.
+        """
+        corpus_edges = list(
+            s.scalars(
+                select(PaperEdge).where(
+                    PaperEdge.study_id == CORPUS_STUDY_ID,
+                    (PaperEdge.src_ref == paper_ref) | (PaperEdge.dst_ref == paper_ref),
+                )
+            )
+        )
+        n = 0
+        _engine = get_engine()
+        for edge in corpus_edges:
+            vals = dict(
+                study_id=study_id,
+                src_ref=edge.src_ref,
+                dst_ref=edge.dst_ref,
+                kind=edge.kind,
+                dst_title=edge.dst_title,
+                dst_year=edge.dst_year,
+                dst_citation_count=edge.dst_citation_count,
+            )
+            if _engine.dialect.name == "postgresql":
+                from sqlalchemy.dialects.postgresql import insert as _pg_insert
+                stmt = _pg_insert(PaperEdge).values([vals]).on_conflict_do_nothing()
+            else:
+                from sqlalchemy.dialects.sqlite import insert as _sq_insert
+                stmt = (
+                    _sq_insert(PaperEdge)
+                    .values([vals])
+                    .on_conflict_do_nothing(
+                        index_elements=["study_id", "src_ref", "dst_ref", "kind"]
+                    )
+                )
+            n += len(s.execute(stmt.returning(PaperEdge.id)).fetchall())
+        return n
+
     def harvest_edges(s: Session, study_id: str, paper_ref: str) -> int:
         """Fetch and store the paper's graph neighbourhood (FR-LIT-2). Best
         effort - S2 failure leaves any existing edges intact."""
@@ -1480,7 +1551,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         }
 
     @app.delete(
-        "/studies/{study_id}/papers/{paper_ref:path}", dependencies=[Depends(view_auth)]
+        "/studies/{study_id}/papers/{paper_ref:path}",
+        dependencies=[Depends(require_project_for_study("contribute"))],
     )
     def delete_paper(study_id: str, paper_ref: str, s: Session = Depends(db)) -> dict:
 
@@ -1631,17 +1703,26 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )
         s.execute(stmt)
         _seed_links(s, study_id, corpus_row.paper_ref)
+        # A paper added from the recommender used to land as an isolated node
+        # in the constellation — added, but visibly unconnected to anything
+        # the study already holds. Both edge sources are used, cheapest first:
+        # the corpus's own discovery edges (local, instant, offline) and then
+        # the paper's real S2 neighbourhood (FR-LIT-2), best-effort as
+        # everywhere else.
+        adopted = _adopt_corpus_edges(s, study_id, corpus_row.paper_ref)
+        harvested = harvest_edges(s, study_id, corpus_row.paper_ref)
         return {
             "studyId": study_id,
             "paperRef": corpus_row.paper_ref,
             "title": corpus_row.title,
             "tier": corpus_row.tier,
             "addedVia": "match",
+            "edges": adopted + harvested,
         }
 
     @app.get(
         "/studies/{study_id}/papers/{paper_ref:path}/links",
-        dependencies=[Depends(view_auth)],
+        dependencies=[Depends(require_project_for_study("view"))],
     )
     def get_paper_links(
         study_id: str, paper_ref: str, s: Session = Depends(db)
@@ -1658,7 +1739,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
 
     @app.put(
         "/studies/{study_id}/papers/{paper_ref:path}/links",
-        dependencies=[Depends(view_auth)],
+        dependencies=[Depends(require_project_for_study("contribute"))],
     )
     def set_paper_links(
         study_id: str, paper_ref: str, body: PaperLinksIn, s: Session = Depends(db)
@@ -1809,15 +1890,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     {"session": sid, "source": src},
                 )
 
-        # Gate blocks: the current phase's unsatisfied gates.
+        # Gate blocks: the current phase's unsatisfied gates (including a
+        # gateless phase's implicit completion attestation, FR-PROT-10).
         proto = _resolve_study_protocol_for_lifecycle(s, study_id)
         if proto is not None:
             files = _stored_files(s, study_id)
-            declared = {
-                p["name"]: list(p.get("gates", [])) for p in proto["phases"]
-            }
             current = current_phase(proto, set(files))
-            for gate in declared.get(current, []):
+            for gate in gates_by_phase(proto).get(current, []):
                 if gate not in files:
                     emit(
                         "gate-block",
@@ -2102,6 +2181,18 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
 
         return {"templates": templates, "count": len(templates), "generatedAt": now()}
 
+    @app.get("/conversation/profiles")
+    def researcher_profiles() -> dict:
+        """The researcher profiles the design conversation adapts to
+        (FR-CONV-9). Unauthenticated: it is a static catalogue, and agents
+        need it to set a profile meaningfully. The *method* never varies with
+        the profile — register, pacing, and which trade-offs get surfaced
+        do."""
+        return {
+            "profiles": elicitation.profile_catalog(),
+            "default": elicitation.DEFAULT_PROFILE,
+        }
+
     # ------------------------- corpus endpoint for agents (FR-AGF-1)
 
     @app.get("/papers/index")
@@ -2292,6 +2383,45 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         )
         s.flush()
         return {"id": study_id, "phase": "design"}
+
+    #: Every table that scopes rows by ``study_id`` — deleting a study removes
+    #: its row plus all of these, so nothing is orphaned. The corpus study is
+    #: never a target (it isn't a project study).
+    _STUDY_SCOPED = (
+        StoredFile,
+        Paper,
+        PaperEdge,
+        PaperLink,
+        RecipeRun,
+        EnrollmentToken,
+        MiningJob,
+        CuratedDataset,
+        ConversationTurn,
+        DesignMoveRow,
+        Compilation,
+        ApprovalEvent,
+        ProtocolDraftRow,
+        StudyEvolution,
+        Amendment,
+        SessionOpen,
+    )
+
+    @app.delete(
+        "/studies/{study_id}",
+        dependencies=[Depends(require_project_for_study("delete"))],
+    )
+    def delete_study(study_id: str, s: Session = Depends(db)) -> dict:
+        """Delete a study and everything scoped to it (FR-PLAT-1): its
+        conversation, design moves, drafts, papers, enrollment, mining, and
+        evolution records. Owner-only. Idempotent-ish: a missing study 404s."""
+        study = s.get(Study, study_id)
+        if study is None:
+            raise HTTPException(404, "study not found")
+        for model in _STUDY_SCOPED:
+            s.execute(model.__table__.delete().where(model.study_id == study_id))
+        s.delete(study)
+        s.flush()
+        return {"deleted": study_id}
 
     @app.patch(
         "/projects/{slug}", dependencies=[Depends(require_project("manage_members"))]
@@ -2999,7 +3129,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     #: beyond this allow-list so the UI owns per-key semantics; unknown keys
     #: are dropped rather than stored (defense against a stray client).
     KNOWN_PREF_KEYS = frozenset(
-        {"theme", "defaultAssistantModel", "savedViews"}
+        {"theme", "defaultAssistantModel", "savedViews", "researcherProfile"}
     )
 
     @app.put(
@@ -3390,6 +3520,24 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "explanation": template_registry.explain_plan(tpl),
         }
 
+    @app.get("/templates/repertoire")
+    def template_repertoire_route(
+        limitRefs: int = 6, s: Session = Depends(db)  # noqa: N803 - query param
+    ) -> dict:
+        """The protocol repertoire (FR-TPL): design shapes ranked common →
+        rare by how many corpus papers use them, each carrying its ranked
+        references. Deterministic — no LLM in the ranking — so the same
+        corpus always yields the same order."""
+        entries = template_repertoire.rank_repertoire(
+            s, limit_refs=max(1, min(limitRefs, 20))
+        )
+        return {
+            "repertoire": entries,
+            "count": len(entries),
+            "minReferenceConfidence": template_repertoire.MIN_REFERENCE_CONFIDENCE,
+            "generatedAt": now(),
+        }
+
     @app.post("/templates/merge")
     def merge_templates_route(body: dict) -> dict:
         """Compose several templates into one novel, grounded protocol at
@@ -3417,6 +3565,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             s, query, study_id=None, limit=max(1, min(limit, 25))
         )
         return {"results": results}
+
+    @app.get("/corpus/status")
+    def corpus_status(s: Session = Depends(db)) -> dict:
+        """How much of the corpus carries a real abstract, not just a title
+        (FR-LIT-8 quality). Not study-scoped — the corpus is shared — and
+        unauthenticated like `/corpus/search`, since it's an aggregate count,
+        never study or participant data. Explains why some matches are
+        title-only, so `PlatformFindings` surfaces it rather than hiding it."""
+        return corpus_enrich.enrichment_status_for_session(s)
 
     @app.post("/templates/from-paper")
     def template_from_paper(body: dict, s: Session = Depends(db)) -> dict:
@@ -3677,7 +3834,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         dependencies=[Depends(require_project_for_study("contribute"))],
     )
     def append_turn(
-        study_id: str, body: ConversationTurnIn, s: Session = Depends(db)
+        study_id: str,
+        body: ConversationTurnIn,
+        s: Session = Depends(db),
+        identity: auth.Identity = Depends(resolve_identity),
     ) -> dict:
         """Append a researcher turn and generate the platform's grounded
         reply (FR-CONV-1). The reply's moves are built server-side from
@@ -3686,6 +3846,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         by construction, then asserted). With no LLM key the deterministic
         design assistant answers (NFR-4); the LLM seam swaps in behind the
         same shape."""
+        researcher = _append_researcher_turn(s, study_id, body)
+        reply = design_assistant.respond(
+            s,
+            body.text,
+            seq=researcher.seq + 1,
+            study_id=study_id,
+            client=_design_turn_client(),
+            profile=_researcher_profile(s, identity),
+        )
+        return _persist_platform_turn(s, study_id, researcher, reply)
+
+    def _append_researcher_turn(
+        s: Session, study_id: str, body: ConversationTurnIn
+    ) -> ConversationTurn:
+        """Land the researcher's own turn; its seq settles the reply's."""
         researcher = ConversationTurn(
             id=secrets.token_hex(8),
             study_id=study_id,
@@ -3698,14 +3873,35 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         )
         s.add(researcher)
         s.flush()  # researcher.seq is now settled; the reply is the next seq
+        return researcher
 
-        reply = design_assistant.respond(
-            s,
-            body.text,
-            seq=researcher.seq + 1,
-            study_id=study_id,
-            client=assistant.make_client(assistant.MISTRAL_BEST_MODEL),
-        )
+    def _researcher_profile(s: Session, identity: auth.Identity) -> str | None:
+        """This caller's declared researcher profile (FR-CONV-9), or None.
+
+        Read from the identity's saved preferences, so the conversation
+        adapts to a student, a new researcher, a methodologist, or an
+        industry practitioner without asking again every session. None means
+        nobody has said — the conversation uses its default posture rather
+        than guessing from behaviour."""
+        prefs = _profile_prefs(s, identity.sub)
+        value = prefs.get("researcherProfile")
+        return str(value) if value else None
+
+    def _design_turn_client():
+        """The medium tier, not `mistral-large-latest`: the design turn is a
+        single JSON completion (no tool loop), so the large model's latency
+        was the whole cost of a slow reply. Medium is markedly faster and
+        strong enough for this structured task (FR-CONV-1.4)."""
+        return assistant.make_client(assistant.MISTRAL_MODEL)
+
+    def _persist_platform_turn(
+        s: Session, study_id: str, researcher: ConversationTurn, reply: dict
+    ) -> dict:
+        """Persist the platform reply + its moves and return the wire shape.
+
+        Shared by the blocking and the streaming turn endpoints, so a
+        streamed turn is stored identically to a blocking one — the stream
+        is a view of the reply, never a different reply."""
         retrieved = set(reply["retrievedRefs"])
         # Belt-and-suspenders: grounding is built only from retrieved rows, so
         # this can only fire on a coding error — but the boundary is too
@@ -3743,6 +3939,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 )
             )
         s.commit()
+        # Tell anyone else watching this study that the thread moved on; they
+        # re-read the conversation rather than trusting the event's contents.
+        presence.hub.publish(
+            study_id, "study", {"changed": "conversation", "turnId": platform.id}
+        )
         return {
             "researcherTurnId": researcher.id,
             "platformTurnId": platform.id,
@@ -3761,7 +3962,119 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             ],
             "recommendations": reply["recommendations"],
             "source": reply["source"],
+            # What the platform understands so far and how it read this turn
+            # (FR-CONV-10) — the researcher can see why no design was named.
+            "understanding": reply["understanding"],
+            "turnIntent": reply["turnIntent"],
         }
+
+    @app.post(
+        "/studies/{study_id}/conversation/turns/stream",
+        dependencies=[Depends(require_project_for_study("contribute"))],
+    )
+    def append_turn_streaming(
+        study_id: str,
+        body: ConversationTurnIn,
+        s: Session = Depends(db),
+        identity: auth.Identity = Depends(resolve_identity),
+    ) -> StreamingResponse:
+        """The same turn as ``POST .../turns``, streamed (NFR-12).
+
+        Server-sent events: ``token`` frames carry the reply's prose as the
+        model writes it, then one ``done`` frame carries the identical
+        payload the blocking endpoint returns (moves, grounding,
+        recommendations) once the turn is persisted. A client that cannot
+        stream loses nothing by calling the blocking endpoint instead; a
+        failure mid-stream ends with an ``error`` frame rather than a
+        half-written turn, because the turn is only persisted after the
+        model's reply is complete and validated.
+        """
+
+        def frames():
+            try:
+                researcher = _append_researcher_turn(s, study_id, body)
+                stream = design_assistant.respond_streaming(
+                    s,
+                    body.text,
+                    seq=researcher.seq + 1,
+                    study_id=study_id,
+                    client=_design_turn_client(),
+                    profile=_researcher_profile(s, identity),
+                )
+                reply = None
+                while True:
+                    try:
+                        prose = next(stream)
+                    except StopIteration as done:
+                        reply = done.value
+                        break
+                    yield _sse("token", {"text": prose})
+                payload = _persist_platform_turn(s, study_id, researcher, reply)
+                yield _sse("done", payload)
+            except Exception as exc:  # noqa: BLE001 - the stream owns its errors
+                log.exception("streaming conversation turn failed")
+                s.rollback()
+                yield _sse("error", {"detail": str(exc)})
+
+        return StreamingResponse(
+            frames(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-store",
+                # Nothing in this deployment buffers SSE, but a proxy in
+                # front of it might; this is the conventional opt-out.
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.get(
+        "/studies/{study_id}/presence/stream",
+        dependencies=[Depends(require_project_for_study("view"))],
+    )
+    def presence_stream(
+        study_id: str,
+        identity: auth.Identity = Depends(resolve_identity),
+    ) -> StreamingResponse:
+        """Who else is in this study, and a push when it changes.
+
+        Server-sent events: a ``presence`` frame whenever the set of viewers
+        changes (including immediately on connect), and a ``study`` frame
+        when the study itself does — a new turn, a decided move, an applied
+        draft — carrying only *what* changed. The client then re-reads
+        through the ordinary endpoints, so this stream is never a second
+        source of truth. ``dropped`` tells a client that fell behind to do a
+        full re-read rather than trust a gapped stream.
+        """
+
+        def frames():
+            viewer = presence.hub.subscribe(
+                study_id, identity.sub, identity.display_name, now()
+            )
+            try:
+                yield _sse("hello", {"viewerId": viewer.viewer_id})
+                yield _sse("presence", {"viewers": presence.hub.viewers(study_id)})
+                while True:
+                    try:
+                        event, data = viewer.events.get(
+                            timeout=presence.KEEPALIVE_SECONDS
+                        )
+                    except queue.Empty:
+                        # A comment frame: keeps proxies from closing an idle
+                        # connection, and is ignored by every SSE client.
+                        yield ": keepalive\n\n"
+                        continue
+                    yield _sse(event, data)
+                    if viewer.dropped:
+                        missed, viewer.dropped = viewer.dropped, 0
+                        yield _sse("dropped", {"count": missed})
+            finally:
+                presence.hub.unsubscribe(study_id, viewer.viewer_id)
+
+        return StreamingResponse(
+            frames(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
 
     @app.get(
         "/studies/{study_id}/conversation",
@@ -3802,6 +4115,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 }
                 for t in turns
             ],
+            # Recomputed the same way a fresh turn computes it
+            # (`design_assistant.turn_stance`) — otherwise a reload blanks
+            # the line the UI keeps this for, until the next turn is sent.
+            "understanding": elicitation.understanding_summary(
+                elicitation.assess_understanding(
+                    design_assistant.researcher_texts(s, study_id)
+                )
+            ),
         }
 
     @app.post(
@@ -3811,17 +4132,31 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def decide_move(
         study_id: str, move_id: str, body: MoveDecisionIn, s: Session = Depends(db)
     ) -> dict:
-        """Accept or reject a design move (FR-CONV-1.2). The decision is part
-        of the elicitation record — the row is updated, never deleted."""
-        if body.status not in ("accepted", "rejected"):
-            raise HTTPException(400, "status must be 'accepted' or 'rejected'")
+        """Accept, reject, or reopen ("proposed") a design move (FR-CONV-1.2)
+        — undo is just deciding "proposed" again. The decision is part of
+        the elicitation record — the row is updated, never deleted."""
+        if body.status not in ("accepted", "rejected", "proposed"):
+            raise HTTPException(
+                400, "status must be 'accepted', 'rejected', or 'proposed'"
+            )
         mv = s.get(DesignMoveRow, move_id)
         if mv is None or mv.study_id != study_id:
             raise HTTPException(404, "design move not found")
         mv.status = body.status
-        mv.decided_by = body.decidedBy
-        mv.decided_at = now()
+        if body.status == "proposed":
+            # Reopened — it isn't decided by anyone right now, so a stale
+            # decider/timestamp from the reversed decision would be dishonest.
+            mv.decided_by = ""
+            mv.decided_at = ""
+        else:
+            mv.decided_by = body.decidedBy
+            mv.decided_at = now()
         s.commit()
+        presence.hub.publish(
+            study_id,
+            "study",
+            {"changed": "move", "moveId": move_id, "status": mv.status},
+        )
         return {"moveId": move_id, "status": mv.status}
 
     @app.post(
@@ -3875,6 +4210,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "valid": result.valid,
             "errors": result.errors,
             "unresolved": result.unresolved,
+            "warnings": result.warnings,
             "diff": result.diff,
             "yaml": result.yaml,
             "templateId": result.template_id,
@@ -3943,6 +4279,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         draft.compilation_id = comp.id
         draft.updated_at = now()
         s.commit()
+        presence.hub.publish(
+            study_id, "study", {"changed": "draft", "compilationId": comp.id}
+        )
         out: dict = {"applied": True, "compilationId": comp.id}
         if amendment_out is not None:
             out["amendment"] = amendment_out
@@ -4104,6 +4443,52 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "amendments": amendments,
             "currentDraft": draft.yaml if draft else "",
         }
+
+    @app.get(
+        "/studies/{study_id}/replication-kit",
+        dependencies=[Depends(require_project_for_study("view"))],
+    )
+    def export_replication_kit(study_id: str, s: Session = Depends(db)):
+        """The study's replication kit as a download (FR-PROT-7).
+
+        The same byte-reproducible archive ``protocol export
+        replication-kit`` builds — protocol, joined dataset, regenerated
+        report, literature, and pinned versions — reachable from the
+        workspace instead of only from a terminal. Nothing new is
+        assembled here: a study with no resolvable protocol is a 409 saying
+        so, never a kit built around a guess.
+        """
+        proto = _resolve_study_protocol_for_lifecycle(s, study_id)
+        if proto is None:
+            raise HTTPException(
+                409,
+                f"study {study_id!r} has no compiled protocol yet — "
+                "approve a draft in the design conversation first",
+            )
+        payload = dataset(study_id, "json", s)
+        repo_root = Path(__file__).resolve().parent.parent.parent.parent
+        with tempfile.TemporaryDirectory() as td:
+            staging = Path(td)
+            protocol_path = staging / "protocol.yaml"
+            protocol_path.write_text(
+                yaml.safe_dump(proto, sort_keys=False, default_flow_style=False)
+            )
+            out = staging / f"{study_id}-replication-kit.tar.gz"
+            try:
+                build_kit(protocol_path, payload, out, repo_root=repo_root)
+            except ProtocolError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            archive = out.read_bytes()
+        return Response(
+            content=archive,
+            media_type="application/gzip",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="{study_id}-replication-kit.tar.gz"'
+                ),
+                "Cache-Control": "no-store",
+            },
+        )
 
     # -------------------------------------------------- evolution (A/B/C)
 

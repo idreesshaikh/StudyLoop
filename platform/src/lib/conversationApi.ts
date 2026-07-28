@@ -1,7 +1,15 @@
-import type { DesignMove, Grounding, Recommendation, Turn } from "./types";
+import type {
+  DesignMove,
+  Grounding,
+  MoveStatus,
+  ProtocolDraft,
+  Recommendation,
+  Turn,
+  Understanding,
+} from "./types.ts";
 import { getAuthToken, notifyUnauthorized } from "./api.ts";
-import { OfflineError } from "./studyApi";
-import { openingTurn, respondTo } from "./designStub";
+import { OfflineError } from "./studyApi.ts";
+import { openingTurn, respondTo } from "./designStub.ts";
 
 const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
 
@@ -55,7 +63,6 @@ function mapGrounding(raw: unknown[]): Grounding[] {
     const row = g as Record<string, unknown>;
     return {
       ref: String(row.ref ?? ""),
-      tier: (row.tier as Grounding["tier"]) ?? "B",
       confidence: typeof row.confidence === "number" ? row.confidence : undefined,
       title: String(row.title ?? row.ref ?? ""),
       year: typeof row.year === "number" ? row.year : undefined,
@@ -65,27 +72,57 @@ function mapGrounding(raw: unknown[]): Grounding[] {
   });
 }
 
-function mapMove(raw: Record<string, unknown>): DesignMove {
-  const patch = raw.patch as Record<string, unknown> | undefined;
-  let draftPatch: DesignMove["patch"];
-  if (patch && typeof patch.section === "string" && patch.op) {
-    draftPatch = {
-      section: patch.section as DesignMove["patch"] extends infer P
-        ? P extends { section: infer S }
-          ? S
-          : never
-        : never,
-      op: patch.op as "append" | "set",
+function mapPatch(raw: unknown): DesignMove["patch"] {
+  if (!raw || typeof raw !== "object") return undefined;
+  const patch = raw as Record<string, unknown>;
+  // A choose-template move's patch: {templateId, parameters} — no
+  // section/op at all, so it must be checked before the generic shape.
+  if (typeof patch.templateId === "string" && patch.templateId) {
+    return {
+      templateId: patch.templateId,
+      parameters:
+        patch.parameters && typeof patch.parameters === "object"
+          ? (patch.parameters as Record<string, unknown>)
+          : undefined,
+    };
+  }
+  if (
+    patch.section === "instruments" &&
+    typeof patch.op === "string" &&
+    ["add-instrument", "set-instrument", "reconfigure"].includes(patch.op) &&
+    typeof patch.name === "string" &&
+    patch.name
+  ) {
+    return {
+      section: "instruments",
+      op: patch.op as "add-instrument" | "set-instrument" | "reconfigure",
+      name: patch.name,
+      config:
+        patch.config && typeof patch.config === "object"
+          ? (patch.config as Record<string, unknown>)
+          : undefined,
+      path: Array.isArray(patch.path) ? (patch.path as string[]) : undefined,
+      value: patch.value,
+    };
+  }
+  if (typeof patch.section === "string" && (patch.op === "append" || patch.op === "set")) {
+    return {
+      section: patch.section as keyof ProtocolDraft,
+      op: patch.op,
       key: typeof patch.key === "string" ? patch.key : undefined,
       value: String(patch.value ?? ""),
     };
   }
+  return undefined;
+}
+
+function mapMove(raw: Record<string, unknown>): DesignMove {
   return {
     moveId: String(raw.moveId ?? ""),
     kind: (raw.kind as DesignMove["kind"]) ?? "add-rq",
     target: String(raw.target ?? ""),
     proposal: String(raw.proposal ?? ""),
-    patch: draftPatch,
+    patch: mapPatch(raw.patch),
     grounding: mapGrounding((raw.grounding as unknown[]) ?? []),
     status: (raw.status as DesignMove["status"]) ?? "proposed",
   };
@@ -108,25 +145,34 @@ export interface CompileResult {
   valid: boolean;
   errors: string[];
   unresolved: string[];
+  /** Non-blocking compiler notes (e.g. a skipped broken template move);
+   * optional so replies from an older server still parse. */
+  warnings?: string[];
   diff: string;
   yaml: string;
   templateId: string | null;
 }
 
 export const conversationApi = {
-  async get(studyId: string): Promise<Turn[]> {
-    const data = await req<{ turns: Record<string, unknown>[] }>(
-      `/studies/${encodeURIComponent(studyId)}/conversation`,
-    );
+  async get(
+    studyId: string,
+  ): Promise<{ turns: Turn[]; understanding?: Understanding }> {
+    const data = await req<{
+      turns: Record<string, unknown>[];
+      understanding?: Understanding;
+    }>(`/studies/${encodeURIComponent(studyId)}/conversation`);
     const turns = data.turns.map(mapTurn);
-    return turns.length ? turns : [openingTurn()];
+    return {
+      turns: turns.length ? turns : [openingTurn()],
+      understanding: data.understanding,
+    };
   },
 
   async sendTurn(
     studyId: string,
     text: string,
     author = "You",
-  ): Promise<{ turns: Turn[] }> {
+  ): Promise<{ turns: Turn[]; understanding?: Understanding }> {
     const reply = await post<{
       researcherTurnId: string;
       platformTurnId: string;
@@ -134,6 +180,7 @@ export const conversationApi = {
       moves: Record<string, unknown>[];
       recommendations: Recommendation[];
       source?: "llm" | "scripted";
+      understanding?: Understanding;
     }>(`/studies/${encodeURIComponent(studyId)}/conversation/turns`, {
       text,
       author,
@@ -155,10 +202,94 @@ export const conversationApi = {
       recommendations: reply.recommendations ?? [],
       source: reply.source,
     };
-    return { turns: [researcher, platform] };
+    return { turns: [researcher, platform], understanding: reply.understanding };
   },
 
-  decide(studyId: string, moveId: string, status: "accepted" | "rejected") {
+  /** `sendTurn`, with the reply's prose surfaced as the model writes it.
+   *
+   * `onToken` is called with each prose fragment; the resolved value is the
+   * same `{turns}` the blocking call returns, so a caller can treat the
+   * stream as presentation only. Any streaming failure — no SSE support, a
+   * proxy that buffers, a mid-stream drop — falls back to `sendTurn`, so
+   * the turn is never lost to a display feature. */
+  async sendTurnStreaming(
+    studyId: string,
+    text: string,
+    author = "You",
+    onToken?: (fragment: string) => void,
+  ): Promise<{ turns: Turn[]; understanding?: Understanding }> {
+    let done: {
+      researcherTurnId: string;
+      platformTurnId: string;
+      text: string;
+      moves: Record<string, unknown>[];
+      recommendations: Recommendation[];
+      source?: "llm" | "scripted";
+      understanding?: Understanding;
+    } | null = null;
+    try {
+      const res = await fetch(
+        `${API_BASE}/studies/${encodeURIComponent(studyId)}/conversation/turns/stream`,
+        {
+          method: "POST",
+          headers: {
+            ...(await authHeaders()),
+            "content-type": "application/json",
+            accept: "text/event-stream",
+          },
+          credentials: "include",
+          body: JSON.stringify({ text, author }),
+        },
+      );
+      if (res.status === 401) notifyUnauthorized();
+      if (!res.ok || !res.body) throw new Error("stream unavailable");
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done: finished } = await reader.read();
+        if (finished) break;
+        buffer += decoder.decode(value, { stream: true });
+        // SSE frames are separated by a blank line; keep the partial tail.
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() ?? "";
+        for (const frame of frames) {
+          const event = /^event: (.+)$/m.exec(frame)?.[1];
+          const raw = /^data: (.*)$/m.exec(frame)?.[1];
+          if (!event || raw == null) continue;
+          const payload = JSON.parse(raw);
+          if (event === "token") onToken?.(String(payload.text ?? ""));
+          else if (event === "done") done = payload;
+          else if (event === "error") throw new Error(String(payload.detail));
+        }
+      }
+      if (!done) throw new Error("stream ended without a turn");
+    } catch {
+      return this.sendTurn(studyId, text, author);
+    }
+
+    const researcher: Turn = {
+      turnId: done.researcherTurnId,
+      role: "researcher",
+      author,
+      text,
+      moves: [],
+      recommendations: [],
+    };
+    const platform: Turn = {
+      turnId: done.platformTurnId,
+      role: "platform",
+      author: "Platform",
+      text: done.text,
+      moves: done.moves.map(mapMove),
+      recommendations: done.recommendations ?? [],
+      source: done.source,
+    };
+    return { turns: [researcher, platform], understanding: done.understanding };
+  },
+
+  decide(studyId: string, moveId: string, status: MoveStatus) {
     return post<{ moveId: string; status: string }>(
       `/studies/${encodeURIComponent(studyId)}/conversation/moves/${encodeURIComponent(moveId)}/decision`,
       { status, decidedBy: "Researcher" },
@@ -210,7 +341,10 @@ export const conversationApi = {
  * `OfflineError` here would report success either way and leave the caller
  * stuck retrying doomed live calls. Let it throw; the caller's own catch
  * already falls back to `[openingTurn()]` and flips `live` off. */
-export function loadConversation(studyId: string, stubOnly: boolean): Promise<Turn[]> {
-  if (stubOnly) return Promise.resolve([openingTurn()]);
+export function loadConversation(
+  studyId: string,
+  stubOnly: boolean,
+): Promise<{ turns: Turn[]; understanding?: Understanding }> {
+  if (stubOnly) return Promise.resolve({ turns: [openingTurn()] });
   return conversationApi.get(studyId);
 }

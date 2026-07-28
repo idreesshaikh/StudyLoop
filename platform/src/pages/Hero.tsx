@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { KiteMark } from "@/components/brand/KiteMark";
+import { PhoenixMark } from "@/components/brand/PhoenixMark";
 import { Constellation } from "@/components/brand/Constellation";
 import { HeroShowcase } from "@/components/hero/HeroShowcase";
 
@@ -16,16 +16,16 @@ import { HeroShowcase } from "@/components/hero/HeroShowcase";
  * and showcase carry their own motion, both frozen under reduced motion. */
 export function Hero() {
   return (
-    <div className="relative mx-auto flex min-h-full max-w-5xl flex-col gap-12 px-6 py-16 sm:py-20">
+    <div className="relative mx-auto flex min-h-full max-w-wide flex-col gap-12 px-6 py-16 sm:py-20">
       {/* Ambient artwork, behind everything and non-interactive. */}
       <Constellation className="pointer-events-none absolute inset-0 -z-10 h-full w-full opacity-70" />
 
       <header className="flex flex-col items-center gap-6 text-center">
         <div className="animate-in fade-in duration-entrance ease-out">
-          <KiteMark size={40} />
+          <PhoenixMark size={40} />
         </div>
 
-        <h1 className="max-w-2xl animate-in fade-in slide-in-from-bottom-2 font-serif text-5xl font-medium leading-[1.05] tracking-tight text-text duration-entrance ease-out sm:text-6xl">
+        <h1 className="type-display max-w-2xl animate-in fade-in slide-in-from-bottom-2 text-text duration-entrance ease-out">
           Talk your <span className="italic text-accent">study</span> into
           existence
         </h1>
