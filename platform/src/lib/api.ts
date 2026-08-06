@@ -177,10 +177,6 @@ export interface Api {
     profiles: { id: string; label: string; description: string }[];
     default: string;
   }>;
-  /** How much of the shared corpus carries a real abstract rather than just
-   * a title (FR-LIT-8) — explains why some matches are title-only, so
-   * `PlatformFindings` can surface it instead of leaving it invisible. */
-  corpusStatus(): Promise<{ papers: number; withAbstract: number; missing: number }>;
 }
 
 /** Raised by both backends so callers can show the server's plain-language
@@ -265,7 +261,12 @@ class HttpBackend implements Api {
       throw new OfflineError();
     }
     if (!res.ok) {
-      let detail = res.statusText;
+      // `res.statusText` is blank over HTTP/2 (no reason phrase on the
+      // wire), so a non-JSON error body — an edge/proxy rate-limit page,
+      // not our own JSON errors — used to leave `detail` as "", which
+      // `{err && ...}` then renders as nothing: a real failure with no
+      // visible feedback at all.
+      let detail = res.statusText || `Request failed (${res.status})`;
       try {
         detail = (await res.json()).detail ?? detail;
       } catch {
@@ -339,11 +340,6 @@ class HttpBackend implements Api {
       profiles: { id: string; label: string; description: string }[];
       default: string;
     }>("GET", "/conversation/profiles");
-  corpusStatus = () =>
-    this.call<{ papers: number; withAbstract: number; missing: number }>(
-      "GET",
-      "/corpus/status",
-    );
 }
 
 // ---------------------------------------------------------- in-memory backend
@@ -403,7 +399,7 @@ export class InMemoryBackend implements Api {
     this.projects.set("demo", {
       id: "p-demo",
       slug: "demo",
-      name: "Demo — AI code trust study",
+      name: "Demo: AI code trust study",
       createdAt: "2026-07-01T09:00:00.000Z",
       studies: [{ id: "demo-study", phase: "reporting" }],
       members: [{ identitySub: "you", role: "viewer" }],
@@ -512,8 +508,8 @@ export class InMemoryBackend implements Api {
   }
 
   async deleteProject(slug: string, confirm: string): Promise<void> {
-    const p = this.get(slug);
-    if (confirm !== p.slug) throw new ApiError(400, `type the project slug (${p.slug}) to confirm`);
+    this.get(slug);
+    if (confirm !== "DELETE") throw new ApiError(400, "type DELETE to confirm");
     this.projects.delete(slug);
   }
 
@@ -532,7 +528,7 @@ export class InMemoryBackend implements Api {
     const m = p.members.find((x) => x.identitySub === sub);
     if (!m) throw new ApiError(404, "member not found");
     if (m.role === "owner" && p.members.filter((x) => x.role === "owner").length <= 1) {
-      throw new ApiError(409, "can't remove the last owner — transfer ownership first");
+      throw new ApiError(409, "can't remove the last owner: transfer ownership first");
     }
     p.members = p.members.filter((x) => x.identitySub !== sub);
   }
@@ -548,7 +544,7 @@ export class InMemoryBackend implements Api {
       token,
       url: `/invitations/${token}`,
       emailed: false, // offline mock never sends mail
-      emailReason: "Running offline — share the copy link with them directly.",
+      emailReason: "Running offline: share the copy link with them directly.",
       expiresAt: new Date(Date.now() + 7 * 864e5).toISOString(),
       acceptedAt: null,
     };
@@ -574,7 +570,7 @@ export class InMemoryBackend implements Api {
         return { projectSlug: p.slug, role: inv.role };
       }
     }
-    throw new ApiError(404, "invitation not found — it may have expired or already been used");
+    throw new ApiError(404, "invitation not found: it may have expired or already been used");
   }
 
   async mintEnrollmentTokens(studyId: string, count: number, grain: "participant" | "session"): Promise<EnrollmentTokenView[]> {
@@ -675,11 +671,6 @@ export class InMemoryBackend implements Api {
     return { profiles: FALLBACK_RESEARCHER_PROFILES, default: "new-researcher" };
   }
 
-  async corpusStatus(): Promise<{ papers: number; withAbstract: number; missing: number }> {
-    // Offline demo: no corpus DB to count, so report an empty one honestly
-    // rather than inventing a number.
-    return { papers: 0, withAbstract: 0, missing: 0 };
-  }
 }
 
 /** Every call tries the real backend first and falls back to the in-memory

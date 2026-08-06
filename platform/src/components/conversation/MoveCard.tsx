@@ -65,7 +65,8 @@ export function MoveCard({
       aria-label={`${KIND_LABEL[move.kind]} move: ${move.proposal}`}
       className={cn(
         "transition-all",
-        move.status === "proposed" && "duration-entrance ease-out",
+        move.status === "proposed" &&
+          "animate-in fade-in slide-in-from-bottom-2 duration-entrance ease-out",
         move.status === "accepted" &&
           "duration-settle ease-in-out translate-x-2",
         move.status === "rejected" && "duration-standard scale-95",
@@ -99,14 +100,20 @@ export function MoveCard({
           </div>
 
           <p className="text-sm text-text">{move.proposal}</p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-1">
-            {move.grounding.length > 0 ? (
-              move.grounding.map((g) => <GroundingChip key={g.ref} g={g} />)
-            ) : (
-              <UnsourcedLabel />
-            )}
-          </div>
+        {/* Outside the faded wrapper above, deliberately: CSS opacity always
+         * applies to every descendant, including a popover positioned
+         * absolutely outside its parent's box — a citation's hover card would
+         * inherit the card's 40/60% fade and render see-through, which is
+         * worse than not fading it. Citations stay fully legible regardless
+         * of the card's decided state, same reasoning as the Undo button. */}
+        <div className="flex flex-wrap items-center gap-1">
+          {move.grounding.length > 0 ? (
+            move.grounding.map((g) => <GroundingChip key={g.ref} g={g} />)
+          ) : (
+            <UnsourcedLabel />
+          )}
         </div>
 
         {!decided && (

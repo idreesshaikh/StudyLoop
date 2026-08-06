@@ -15,31 +15,11 @@ import {
   loadConversation,
   type CompileResult,
 } from "@/lib/conversationApi";
-import { evolutionStore } from "@/lib/evolutionStub";
 import { studyApi } from "@/lib/studyApi";
 import type { StudyChange } from "@/lib/presence";
 import type { Understanding } from "@/lib/types";
 import { cn } from "@/lib/cn";
 import type { DesignMove, MoveStatus, Turn } from "@/lib/types";
-
-const FEEDBACK_CUES = [
-  "it would be better",
-  "i wish",
-  "the platform should",
-  "confusing",
-  "hard to",
-  "frustrating",
-  "too many clicks",
-  "couldn't find",
-  "why doesn't",
-  "annoying",
-  "unclear",
-];
-
-function readsAsFeedback(text: string): boolean {
-  const low = text.toLowerCase();
-  return FEEDBACK_CUES.some((c) => low.includes(c));
-}
 
 export function ConversationView({
   studyId = "study",
@@ -56,7 +36,6 @@ export function ConversationView({
   const [turns, setTurns] = useState<Turn[]>(() => [openingTurn()]);
   const [input, setInput] = useState("");
   const [addedRefs, setAddedRefs] = useState<Set<string>>(new Set());
-  const [markedTurns, setMarkedTurns] = useState<Set<string>>(new Set());
   const [live, setLive] = useState(!stubOnly);
   const [busy, setBusy] = useState(false);
   /* The reply's prose while it streams; null once the real turn lands. */
@@ -95,13 +74,39 @@ export function ConversationView({
    * the event, and skip a change this client just made itself (our own turn
    * is already on screen). */
   const knownTurnIds = useRef<Set<string>>(new Set());
+  const knownMoveIds = useRef<Set<string>>(new Set());
   useEffect(() => {
     knownTurnIds.current = new Set(turns.map((t) => t.turnId));
+    knownMoveIds.current = new Set(
+      turns.flatMap((t) => t.moves.map((m) => m.moveId)),
+    );
   }, [turns]);
 
   useEffect(() => {
     if (!remoteChange || !live || stubOnly) return;
     if (remoteChange.turnId && knownTurnIds.current.has(remoteChange.turnId)) return;
+    // A decision on a card already on screen changes exactly one status —
+    // patch it in place instead of replacing the thread. The full re-read
+    // used to run even for this client's own decisions (a move event carries
+    // no turnId, so the guard above never fired) and would clobber any
+    // still-in-flight optimistic decision. The patch mirrors what a re-read
+    // would return, so the stream stays a nudge, not a source of truth.
+    if (
+      remoteChange.changed === "move" &&
+      remoteChange.moveId &&
+      remoteChange.status &&
+      knownMoveIds.current.has(remoteChange.moveId)
+    ) {
+      const { moveId } = remoteChange;
+      const status = remoteChange.status as MoveStatus;
+      setTurns((prev) =>
+        prev.map((t) => ({
+          ...t,
+          moves: t.moves.map((m) => (m.moveId === moveId ? { ...m, status } : m)),
+        })),
+      );
+      return;
+    }
     let cancelled = false;
     loadConversation(studyId, stubOnly)
       .then(({ turns: t, understanding: u }) => {
@@ -242,7 +247,7 @@ export function ConversationView({
       // built-in assistant, and flip to stub mode until the server returns.
       setTurns((prev) => [...prev, respondTo(text)]);
       setLive(false);
-      setNote("You're offline — replies are coming from the built-in assistant until the connection returns.");
+      setNote("You're offline. Replies are coming from the built-in assistant until the connection returns.");
       scrollDown();
     } finally {
       setStreamingText(null);
@@ -280,7 +285,7 @@ export function ConversationView({
             ),
           })),
         );
-        setNote("That decision didn't reach the server — try it again.");
+        setNote("That decision didn't reach the server. Try it again.");
       });
     }
   }
@@ -304,7 +309,7 @@ export function ConversationView({
         next.delete(ref);
         return next;
       });
-      setNote("Couldn't add that paper to your library — check your connection and try again.");
+      setNote("Couldn't add that paper to your library. Check your connection and try again.");
     }
   }
 
@@ -317,21 +322,10 @@ export function ConversationView({
       setNote("Draft applied to the protocol.");
       await refreshCompile();
     } catch {
-      setNote("Couldn't apply the draft — check your connection and try again.");
+      setNote("Couldn't apply the draft. Check your connection and try again.");
     } finally {
       setApplying(false);
     }
-  }
-
-  function markFeedback(turn: Turn, seq: number, note: string, kind: string) {
-    evolutionStore.markFeedback({
-      studyId,
-      turnId: turn.turnId,
-      seq,
-      note,
-      kind,
-    });
-    setMarkedTurns((prev) => new Set(prev).add(turn.turnId));
   }
 
   return (
@@ -345,31 +339,18 @@ export function ConversationView({
            * centring the thread at the reading measure is what actually
            * fixed it, not the rail's own width. */}
           <div className="mx-auto flex w-full max-w-reading flex-col space-y-6">
-            {turns.map((t, i) => (
-              <StreamingTurn
-                key={t.turnId}
-                turn={t}
-                onDecide={decide}
-                feedback={
-                  t.role === "researcher"
-                    ? {
-                        suggested: readsAsFeedback(t.text),
-                        marked: markedTurns.has(t.turnId),
-                        onMark: (note, kind) => markFeedback(t, i, note, kind),
-                      }
-                    : undefined
-                }
-              />
+            {turns.map((t) => (
+              <StreamingTurn key={t.turnId} turn={t} onDecide={decide} />
             ))}
             {busy && live && !stubOnly && (
               <div className="flex flex-col items-start gap-3" data-agent="conversation-thinking">
-                <div className="max-w-bubble animate-in fade-in rounded-card border border-border bg-surface px-4 py-3 text-sm duration-entrance">
-                  <span className="mb-1 block text-xs text-text-muted opacity-70">
-                    Platform
-                  </span>
-                  {streamingText ? (
-                    /* The reply as it is being written. Live for a screen
-                     * reader too, but polite — it must not interrupt. */
+                {streamingText && (
+                  <div className="max-w-bubble animate-in fade-in rounded-card border border-border bg-surface px-4 py-3 text-sm duration-entrance">
+                    <span className="mb-1 block text-xs text-text-muted opacity-70">
+                      Platform
+                    </span>
+                    {/* The reply as it is being written. Live for a screen
+                     * reader too, but polite — it must not interrupt. */}
                     <span
                       className="whitespace-pre-wrap text-text"
                       aria-live="polite"
@@ -377,13 +358,20 @@ export function ConversationView({
                     >
                       {streamingText}
                     </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 animate-pulse text-text-muted">
-                      <span className="size-1.5 rounded-full bg-text-muted" />
-                      <span className="size-1.5 rounded-full bg-text-muted" />
-                      <span className="size-1.5 rounded-full bg-text-muted" />
-                    </span>
-                  )}
+                  </div>
+                )}
+                {/* The model streams `text` before `moves` in the same
+                 * completion, so the prose can finish well before the move
+                 * cards are ready — this stays its own card, separate from
+                 * the reply bubble above, through that whole gap instead of
+                 * disappearing the moment text appears (which read as the
+                 * reply being done when it wasn't). */}
+                <div className="max-w-bubble animate-in fade-in rounded-card border border-border bg-surface px-4 py-3 text-sm duration-entrance">
+                  <span className="inline-flex items-center gap-1 animate-pulse text-text-muted">
+                    <span className="size-1.5 rounded-full bg-text-muted" />
+                    <span className="size-1.5 rounded-full bg-text-muted" />
+                    <span className="size-1.5 rounded-full bg-text-muted" />
+                  </span>
                 </div>
               </div>
             )}
@@ -482,6 +470,7 @@ export function ConversationView({
             <DraftRail
               draft={clientDraft}
               serverYaml={compileResult?.yaml}
+              protocol={compileResult?.protocol}
               compileValid={compileResult?.valid}
               onApply={live && !stubOnly ? applyDraft : undefined}
               applying={applying}
