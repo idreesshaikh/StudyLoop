@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, FlaskConical } from "lucide-react";
+import { ChevronDown, ChevronRight, FlaskConical, Loader2 } from "lucide-react";
 import { studyApi, type Prescription } from "@/lib/studyApi";
 import { cn } from "@/lib/cn";
 
@@ -22,17 +22,18 @@ const SHAPE_LABEL: Record<string, string> = {
   "single-arm": "Single arm (descriptive)",
 };
 
-export function PrescriptionPanel() {
+export function PrescriptionPanel({ studyId }: { studyId: string }) {
   const [rows, setRows] = useState<Prescription[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    studyApi.prescriptions().then((r) => live && setRows(r));
+    setRows(null);
+    studyApi.prescriptions(studyId).then((r) => live && setRows(r));
     return () => {
       live = false;
     };
-  }, []);
+  }, [studyId]);
 
   return (
     <section className="flex flex-col gap-3">
@@ -41,14 +42,22 @@ export function PrescriptionPanel() {
           <FlaskConical className="size-4 text-text-muted" aria-hidden />
           What analysis your design calls for
         </h2>
-        <p className="mt-1 text-xs text-text-muted">
-          The exact test, effect size, and correction for each design shape, with the reasoning.
-          Honest by construction: effect sizes and per-cell n, never a bare p-value.
+        <p className="mt-1 type-caption text-text-muted">
+          The exact test, effect size, and correction this study's own compiled
+          analysis plan calls for, with the reasoning. Honest by construction:
+          effect sizes and per-cell n, never a bare p-value.
         </p>
       </div>
 
       {rows === null ? (
-        <p className="text-sm text-text-muted">Loading…</p>
+        <p className="flex items-center gap-2 type-body text-text-muted">
+          <Loader2 className="size-4 animate-spin" aria-hidden /> Loading…
+        </p>
+      ) : rows.length === 0 ? (
+        <p className="type-body text-text-muted">
+          Nothing prescribed yet — this fills in once your design conversation
+          compiles a research question with an analysis plan.
+        </p>
       ) : (
         <div className="overflow-hidden rounded-card border border-border bg-surface">
           <ul>
@@ -57,7 +66,7 @@ export function PrescriptionPanel() {
               return (
                 <li key={p.designShape} className={cn(i > 0 && "border-t border-border")}>
                   <button
-                    className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-surface-raised/50"
+                    className="flex w-full items-center gap-2 px-4 py-3 text-left hover:bg-zone-9"
                     onClick={() => setOpen(isOpen ? null : p.designShape)}
                     aria-expanded={isOpen}
                   >
@@ -67,14 +76,14 @@ export function PrescriptionPanel() {
                       <ChevronRight className="size-4 shrink-0 text-text-muted" aria-hidden />
                     )}
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium text-text">
+                      <span className="block type-body font-medium text-text">
                         {SHAPE_LABEL[p.designShape] ?? p.designShape}
                       </span>
-                      <span className="block truncate text-xs text-text-muted">{p.test}</span>
+                      <span className="block truncate type-caption text-text-muted">{p.test}</span>
                     </span>
                   </button>
                   {isOpen && (
-                    <dl className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-border bg-bg px-4 py-3 text-sm sm:grid-cols-[10rem_1fr]">
+                    <dl className="grid grid-cols-1 gap-x-6 gap-y-2 border-t border-border bg-bg px-4 py-3 type-body sm:grid-cols-[10rem_1fr]">
                       <Row label="Test" value={p.test} />
                       <Row label="Effect size" value={p.effectSize} />
                       <Row label="Correction" value={p.correction} />
@@ -95,7 +104,7 @@ export function PrescriptionPanel() {
 function Row({ label, value, muted }: { label: string; value: string; muted?: boolean }) {
   return (
     <>
-      <dt className="type-eyebrow text-text-muted">{label}</dt>
+      <dt className="type-legend text-text-muted">{label}</dt>
       <dd className={cn("mb-1 sm:mb-0", muted ? "text-text-muted" : "text-text")}>{value}</dd>
     </>
   );

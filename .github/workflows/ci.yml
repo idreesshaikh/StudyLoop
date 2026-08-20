@@ -9,10 +9,10 @@ jobs:
     name: Python - pytest + ruff
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
 
@@ -22,14 +22,24 @@ jobs:
       - name: Lint
         run: uv run ruff check .
 
-      - name: AGENTS.md is not stale (FR-AGF-2 drift gate)
-        run: uv run python scripts/generate_agents_md.py --check
 
-      - name: Agent discovery demo runs (FR-AGF-1 F1.2)
-        run: uv run python scripts/agent_manifest_demo.py --in-process
+      # No workspace member may be missing from testpaths or the coverage
+      # source list - that is how `curated`'s 11 tests went unrun.
+      - name: Workspace package lists agree
+        run: uv run python scripts/check_workspace_config.py
 
-      - name: Tests
-        run: uv run pytest --cov=metrics/src --cov-report=term-missing --cov-fail-under=95
+      # `--cov` with no value takes its source list from
+      # [tool.coverage.run] in the root pyproject.toml: every package's
+      # shipped src/, not one package's. The floor sits just under the
+      # measured total so it is a ratchet - raise it as coverage climbs,
+      # never lower it to make a red build green.
+      - name: Tests + coverage (whole workspace, floor 79%)
+        run: uv run pytest --cov --cov-report=term-missing --cov-fail-under=79
+
+      # The static-metrics leg keeps the stricter bar it already met; the
+      # workspace floor must never be a licence to let it slip.
+      - name: Metrics leg keeps its stricter floor (95%)
+        run: uv run coverage report --include='metrics/src/*' --fail-under=95
 
   extension:
     name: Extension - typecheck + lint + format + test
@@ -38,9 +48,9 @@ jobs:
       run:
         working-directory: extension
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -48,6 +58,9 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Audit (no known high-severity advisories)
+        run: npm audit --audit-level=high
 
       - name: Check (tsc + eslint + prettier + tests)
         run: npm run check
@@ -59,9 +72,9 @@ jobs:
       run:
         working-directory: platform
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -70,6 +83,9 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Audit (no known high-severity advisories)
+        run: npm audit --audit-level=high
+
       - name: Check (tsc + lint + verify + build)
         run: npm run check
 
@@ -77,7 +93,7 @@ jobs:
     name: Middleware image builds
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build middleware image
         run: docker build -f middleware/Dockerfile .

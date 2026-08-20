@@ -1,14 +1,4 @@
-"""`analysis` CLI (FR-ANA-4).
-
-    analysis run protocol/examples/pilot-study.yaml            # fetch from :8000
-    analysis run pilot.yaml --dataset export.json --out results
-    analysis validate pilot.yaml                               # FR-ANA-2 check only
-    analysis list                                              # registered recipes
-
-Exit codes: 0 = everything ran; 1 = hard error (bad arguments, no data);
-2 = the report was written but the plan had validation failures or a
-recipe raised - loud by design, scripts must notice.
-"""
+"""`analysis` CLI (FR-ANA-4)."""
 
 from __future__ import annotations
 
@@ -78,6 +68,21 @@ def main(argv: list[str] | None = None) -> int:
     add_data_args(p_paper)
     p_paper.add_argument(
         "--out", default="results", type=Path, help="output root (default results/)"
+    )
+
+    p_notebook = sub.add_parser(
+        "notebook",
+        help="generate the starter notebook + data dictionary "
+        "(the curated handoff; recipes imported, never run)",
+    )
+    add_data_args(p_notebook)
+    p_notebook.add_argument(
+        "--out", default="results", type=Path, help="output root (default results/)"
+    )
+    p_notebook.add_argument(
+        "--dictionary-only",
+        action="store_true",
+        help="write only the standalone data-dictionary.md",
     )
 
     p_retro = sub.add_parser(
@@ -154,6 +159,11 @@ def main(argv: list[str] | None = None) -> int:
         for c in checks:
             print(("FAIL " if not c.ok else "ok   ") + c.describe())
         return 1 if failures else 0
+
+    if args.command == "notebook":
+        from analysis.notebook_cli import cmd_notebook
+
+        return cmd_notebook(protocol, dataset, study_id, args)
 
     if args.command == "paper":
         from analysis.paper_cli import cmd_paper

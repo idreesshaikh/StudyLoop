@@ -23,8 +23,8 @@ Stable semantic anchors for agents (FR-AGF-3).
 ## Stability promise
 
 A `data-agent` value is a **public contract**, like an API route. Renaming
-or removing one is a breaking change: log it in this file's changelog and in
-`requirements/traceability.md`, the same way an API change is logged.
+or removing one is a breaking change: log it in this file's changelog, the
+same way an API change is logged elsewhere.
 Secondary `data-agent-*` values (status, kind, ref) mirror internal state
 and may change with that state; only the primary landmark names are the
 stable contract.
@@ -38,10 +38,11 @@ retrofitted.
 | --- | --- | --- |
 | `conversation` | `ConversationView` | the design-conversation surface (landmark) |
 | `conversation-composer` | `ConversationView` | the message form |
+| `conversation-start` | `ConversationStart` | the blank record: how the conversation works, and the openings that load into the composer (shown only before the first researcher turn) |
 | `conversation-send` | `ConversationView` | send the researcher's message |
 | `conversation-thinking` | `ConversationView` | the platform is composing a reply (LLM or scripted), a transient landmark |
 | `conversation-streaming` | `ConversationView` | the reply's prose as it streams in (transient; replaced by the real turn) |
-| `understanding-line` | `UnderstandingLine` | what the platform still doesn't know, and why no design is proposed yet |
+| `understanding-line` | `DraftRail` | what the platform still doesn't know, and why no design shape is proposed yet |
 | `move-card` | `MoveCard` | one proposed design move (decision point); `data-agent-kind`, `data-agent-status` refine it |
 | `move-accept` | `MoveCard` | accept the move |
 | `move-reject` | `MoveCard` | reject the move |
@@ -53,11 +54,18 @@ retrofitted.
 | `draft-rail` | `DraftRail` | the compiled protocol-draft view (landmark) |
 | `draft-apply` | `DraftRail` | apply the server-validated compiled draft to the protocol (decision point) |
 | `draft-finish` | `DraftRail` | open the finish-and-review moment that prepares the protocol draft (decision point) |
+| `protocol-path-current` | `SlotMeter` | the current step, shown even while the full phased checklist is collapsed |
+| `protocol-path` | `SlotMeter` | the phased checklist of protocol steps covered so far (landmark), collapsed by default behind a disclosure |
+| `path-up-next` | `SlotMeter` | what would move the researcher next, named under the path |
+| `applied-next-step` | `FinishReview` | the callout shown after the draft is applied: what to do next (bring participants in) |
 | `protocol-guide-open` | `ProtocolGuide` | open the reference explaining the 8 mandatory protocol-draft sections (help) |
 | `tour-open` | `StudyHome` | open the first-study guided walkthrough (help) |
 | `tour-next` | `StudyTour` | advance the walkthrough to the next step |
 | `tour-done` | `StudyTour` | finish the walkthrough and start working |
 | `new-study` | `ProjectHome` | create a new study in the project (decision point) |
+| `seed-study` | `CreateStudyFrom` | create the study from the chosen template seed (decision point) |
+| `project-list` | `Projects` | the list of projects you belong to, each row carrying its study count (landmark) |
+| `new-project` | `Projects` | open the inline composer that creates a project (decision point) |
 | `project-switcher` | `ProjectSwitcher` | open the ⌘K project switcher (landmark) |
 | `project-nav` | `AppFrame` | the project sidebar (landmark) |
 | `sign-in` | `SignInScreen` | the sign-in gate (landmark), shown instead of project UI until a credential exists |
@@ -73,42 +81,21 @@ retrofitted.
 | `study-export` | `ExportStudy` | open the share/export menu for this study |
 | `export-replication-kit` | `ExportStudy` | download the byte-reproducible replication kit (FR-PROT-7) |
 | `export-elicitation-record` | `ExportStudy` | download the elicitation record (FR-CONV-6) |
+| `export-ethics-package` | `ExportStudy` | download the ethics package: design, tasks, capture, and exact consent text (FR-AGENT-5) |
+| `export-notebook` | `ExportStudy` | download the starter notebook + data dictionary, zipped (FR-ANA-6) |
+| `power-curve` | `PowerPanel` | the power/sensitivity chart on the Planning surface (P2-2) |
+| `power-required` | `PowerPanel` | the required-n table: effect size × per-group/total n × target reached |
 | `constellation` | `Constellation` | the citation-graph canvas (landmark) |
 | `metric-strip` | `MetricStrip` | the per-condition metric distribution chart (landmark) |
+| `live-sessions` | `LiveSessions` | the live-session monitor: who is running right now, what task, and whether data is arriving (landmark, FR-DASH-3) |
+| `live-session` | `LiveSessions` | one running session; `data-agent-ref` carries its session id |
 | `enrollment-panel` | `EnrollmentPanel` | the study's participant enrollment surface (landmark) |
 | `mint-tokens` | `MintDialog` | open the mint-enrollment-links dialog (decision point) |
-| `open-in-vscode` | `MintDialog` | the vscode:// deep-link companion to a minted connection string (decision point) |
+| `open-in-vscode` | `MintDialog`, `EnrollmentPanel` | the vscode:// deep-link companion to a minted connection string (decision point) |
+| `extension-install-link` | `EnrollmentPanel` | where a participant without the extension gets it — TERN ships as a GitHub release artifact, not on the Marketplace, so the deep link has nothing to resolve to until this is followed (decision point) |
+| `new-study-open` | `ProjectHome` | open the inline new-study composer (decision point) |
+| `steer-dial` | `SteerDial` | how much the researcher wants the assistant to drive this conversation: the one control that moves both register and initiative (`elicitation.STEER_LEVELS`) (decision point) |
 | `toggle-popover` | `TogglePopover` | per-metric capture-toggle popover showing label, grounding, and apply button (FR-DASH-11) |
+| `live-sessions` | `LiveSessions` | the live-session monitor: who is running right now (landmark, FR-DASH-10) |
+| `live-session` | `LiveSessions` | one running session, with its event rate, task, condition and gap count; `data-agent-ref` carries the session id |
 | `swimlane-timeline` | `SwimlaneTimeline` | the per-session swimlane chart (landmark, FR-DASH-4) |
-
-## Changelog
-
-- **2026-07-18**: initial inventory. No prior names to
-  supersede.
-- **2026-07-18**: evolution surfaces added: amendment banner/history +
-  version chip (FR-CONV-4), feedback marking + platform-findings lineage
-  (FR-CONV-5).
-- **2026-07-18**: knowledge-layer migration:
-  study workspace tabs, citation constellation, metric-strip chart
-  (FR-LIT-2/4, FR-DASH-5).
-- **2026-07-19**: live capture link: enrollment panel + mint-links dialog
-  (FR-DASH-10, Phase 19).
-- **2026-07-21**: live conversation compile added: `draft-apply` (apply the
-  server-validated draft to the protocol).
-- **2026-07-21**: resolved a stash-pop conflict that had dropped the
-  amendment banner/history wiring from `StudyHome`; restored
-  `amendment-history-toggle`.
-- **2026-07-21**: capture-console phase: `toggle-popover` for FR-DASH-11
-  per-metric toggles on the enrollment surface.
-- **2026-07-21**: session-timeline phase: `swimlane-timeline` for FR-DASH-4
-  per-session chart.
-- **2026-07-21**: LLM-driven conversation (FR-CONV-1.4): `conversation-thinking`
-  (transient landmark while a turn is composing) + `data-agent-status="llm-guided"`
-  on `StreamingTurn`'s author line (secondary attribute, not a new landmark).
-- **2026-07-30**: `protocol-guide-open` opens a reference dialog explaining
-  the 8 mandatory `ProtocolDraft` sections.
-- **2026-08-06**: removed the platform-findings surface (FR-CONV-5): the
-  "Platform findings" nav item/page and the conversation "flag for the
-  platform" affordance are gone, taking `feedback-mark`, `feedback-composer`,
-  `feedback-send`, `feedback-marked`, `platform-findings`, and
-  `retrospective-proposal` with them.

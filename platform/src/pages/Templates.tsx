@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Layers,
-  FileText,
   BookOpen,
   Loader2,
   X,
-  ChevronDown,
+  Check,
   Info,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Notice } from "@/components/ui/notice";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shell/EmptyState";
 import { Confidence } from "@/components/conversation/Confidence";
 import { DeriveFromPaper } from "./DeriveFromPaper";
+import { CreateStudyFrom } from "@/components/templates/CreateStudyFrom";
 import {
   templatesApi,
   type RepertoireEntry,
-  type DesignReference,
   type MergeResult,
 } from "@/lib/templatesApi";
 import { OfflineError } from "@/lib/studyApi";
@@ -42,6 +47,7 @@ export function Templates() {
   const [merged, setMerged] = useState<MergeResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
 
   useEffect(() => {
     templatesApi
@@ -90,38 +96,64 @@ export function Templates() {
   return (
     <div className="mx-auto flex max-w-work flex-col gap-section p-gutter">
       <div>
-        <h1 className="type-title flex items-center gap-2 text-text">
-          <Layers className="size-6 text-accent" aria-hidden /> Protocol repertoire
-        </h1>
-        <p className="mt-1 max-w-reading text-sm text-text-muted">
-          Proven design shapes, ranked by how widely the corpus uses them. The
-          papers that used a shape are its references; pick two or more shapes
-          and merge them into one novel protocol, grounded in every paper it
-          draws from.
+        {/* No icon beside the heading. A page title carries its own weight,
+          * and an accent-tinted glyph next to it spends the screen's one
+          * accent on decoration instead of on the action the researcher is
+          * meant to find. */}
+        <h1 className="type-title text-text">Protocol repertoire</h1>
+        <p className="type-body mt-1 max-w-reading text-text-muted">
+          Proven design shapes from a 15,000-paper corpus, ranked by how widely
+          they're actually used. The papers behind each shape are its references;
+          pick two or more and merge them into one novel protocol grounded in
+          every paper it draws from. No project needed to browse.
         </p>
+        {entries && (
+          <p className="mt-2 type-caption text-text-muted">
+            <span className="type-quantity text-text">{admitted.length}</span> design shape
+            {admitted.length === 1 ? "" : "s"} ready to use
+            {held.length > 0 && (
+              <>
+                {" "}
+                · <span className="type-quantity text-text-muted">{held.length}</span> held back (too rare)
+              </>
+            )}
+          </p>
+        )}
       </div>
 
       {error && (
-        <p className="rounded-input border border-border-strong bg-unsourced-soft px-3 py-2 text-sm text-text">
-          {error}
-        </p>
+        <Notice kind="problem">{error}</Notice>
+      )}
+
+      {entries && entries.length > 0 && (
+        <DeriveFromPaper templates={entries} />
       )}
 
       {entries === null && !error ? (
-        <p className="flex items-center gap-2 text-sm text-text-muted">
+        <p className="flex items-center gap-2 type-body text-text-muted">
           <Loader2 className="size-4 animate-spin" aria-hidden /> Ranking the
           repertoire against the corpus…
         </p>
       ) : entries && entries.length === 0 ? (
         <EmptyState line="No design shapes in the registry yet." />
       ) : (
-        <div className="flex flex-col gap-3">
+        /* A grid, not a stack. These are alternatives to choose between, and
+           a column forces a reader to hold each one in memory to compare it
+           with the next; side by side, the titles, design types and support
+           badges line up as columns you can read across.
+           `items-start` keeps each plate at its own height: with the default
+           stretch, opening one card's references grew the whole grid row and
+           dragged its row-mates up to match, leaving them framing several
+           hundred pixels of empty plate. A shelf of closed cards still reads
+           evenly, since the clamped description already holds them level. */
+        <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {admitted.map((entry) => (
             <ShapeCard
               key={entry.id}
               entry={entry}
               selected={selected.has(entry.id)}
               onToggle={() => toggle(entry.id)}
+              onDetail={() => setDetailId(entry.id)}
             />
           ))}
         </div>
@@ -132,28 +164,30 @@ export function Templates() {
           <h2 className="type-subhead flex items-center gap-1.5 text-text-muted">
             <Info className="size-4" aria-hidden /> Held back
           </h2>
-          <p className="text-xs text-text-muted">
+          <p className="type-caption text-text-muted">
             Too rare to propose without a strong source. Shown, not hidden: the
             reason is stated so you can judge it yourself.
           </p>
-          {held.map((entry) => (
-            <div
-              key={entry.id}
-              className="rounded-card border border-dashed border-border-strong p-3"
-            >
-              <p className="font-medium text-text">{entry.title}</p>
-              <p className="mt-0.5 text-xs text-text-muted">
-                {entry.admissionNote}
-              </p>
-            </div>
-          ))}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {held.map((entry) => (
+              <div
+                key={entry.id}
+                className="rounded-plate border border-dashed border-unsourced p-3"
+              >
+                <p className="type-label font-semibold text-text">{entry.title}</p>
+                <p className="type-caption mt-0.5 text-text-muted">
+                  {entry.admissionNote}
+                </p>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
       {/* Compose bar — merging is the point of the page. */}
       {selected.size > 0 && (
-        <div className="sticky bottom-4 flex items-center gap-3 rounded-card border border-border-strong bg-surface-raised p-3 shadow-brutal">
-          <span className="text-sm text-text">
+        <div className="sticky bottom-4 flex items-center gap-3 rounded-card border border-border-strong bg-surface-raised p-3 shadow-sheet">
+          <span className="type-body text-text">
             {selected.size} shape{selected.size === 1 ? "" : "s"} selected
             {selected.size < 2 && (
               <span className="text-text-muted"> (pick one more to merge)</span>
@@ -184,7 +218,14 @@ export function Templates() {
 
       {merged && <MergedResult result={merged} onClose={() => setMerged(null)} />}
 
-      {entries && entries.length > 0 && <DeriveFromPaper templates={entries} />}
+      {detailId && entries && (
+        <ShapeDetailPanel
+          entry={entries.find((e) => e.id === detailId)!}
+          selected={selected.has(detailId)}
+          onToggle={() => toggle(detailId)}
+          onClose={() => setDetailId(null)}
+        />
+      )}
     </div>
   );
 }
@@ -193,120 +234,200 @@ function ShapeCard({
   entry,
   selected,
   onToggle,
+  onDetail,
 }: {
   entry: RepertoireEntry;
   selected: boolean;
   onToggle: () => void;
+  onDetail: () => void;
 }) {
-  const [openRefs, setOpenRefs] = useState(false);
   return (
     <Card
       data-agent="design-shape"
       data-agent-ref={entry.id}
       className={cn(
-        "transition-colors duration-fast",
-        selected ? "border-accent ring-1 ring-accent" : "hover:border-accent",
+        "flex flex-col transition-colors duration-fast",
+        selected
+          ? "border-accent ring-1 ring-accent"
+          : "hover:border-control-edge",
       )}
     >
-      <CardContent className="flex flex-col gap-3 p-4">
-        <div className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            checked={selected}
-            onChange={onToggle}
-            aria-label={`Select ${entry.title} for merging`}
-            className="mt-1.5"
-          />
-          <button
-            type="button"
-            onClick={onToggle}
-            className="flex-1 text-left"
-            aria-pressed={selected}
-          >
-            <span className="font-medium text-text">{entry.title}</span>
-            <p className="mt-1 text-xs text-text-muted">{entry.description}</p>
-          </button>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <SupportBadge entry={entry} />
-            <Badge variant="outline">{entry.designType}</Badge>
-          </div>
-        </div>
+      {/* Built to stack, not to span. The old row put the title, the
+        * description and a shrink-0 badge column side by side, which worked
+        * at full page width and collapsed the title to one word per line the
+        * moment these became columns in a grid. In a card, the things that
+        * vary in length go down the page and only the fixed-size marks sit
+        * across it. */}
+      <CardContent className="flex flex-1 flex-col gap-3 p-4">
+        {/* A real label, so the title is part of the checkbox's hit area and
+          * its accessible name, instead of a button wrapping a paragraph.
+          * The box itself is drawn, not the OS default: every other control
+          * on the plate (Button, Input, Select) is restyled to the same
+          * instrument, and a bare native checkbox was the one control left
+          * to render however the browser felt like — an unbordered square in
+          * one engine, a solid block in another. The real input still sits
+          * over the drawn box, sized to match, so focus, click and keyboard
+          * toggling stay native; only its own appearance is hidden. */}
+        <label className="flex cursor-pointer items-start gap-2.5">
+          <span className="relative mt-0.5 flex size-4 shrink-0">
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={onToggle}
+              className="absolute inset-0 size-full cursor-pointer opacity-0"
+            />
+            <span
+              aria-hidden
+              className={cn(
+                "pointer-events-none flex size-4 items-center justify-center rounded-control-inner border transition-colors duration-fast",
+                selected
+                  ? "border-accent bg-accent"
+                  : "border-control-edge bg-surface",
+              )}
+            >
+              {selected && (
+                <Check className="size-3 text-accent-contrast" strokeWidth={3} />
+              )}
+            </span>
+          </span>
+          <span className="type-subhead min-w-0 flex-1 text-text">
+            {entry.title}
+          </span>
+        </label>
 
+        {/* Clamped, so a shelf of cards stays comparable down the row: one
+          * card with a five-line description and another with fifteen is a
+          * ragged shelf you cannot scan across. The full text is a click
+          * away in the detail panel. */}
         <button
           type="button"
-          onClick={() => setOpenRefs((v) => !v)}
-          className="flex items-center gap-1.5 self-start text-xs text-text-muted hover:text-text"
-          aria-expanded={openRefs}
+          onClick={onDetail}
+          className="text-left transition-colors duration-fast hover:text-accent"
+          aria-label={`View details for ${entry.title}`}
         >
-          <BookOpen className="size-3" aria-hidden />
-          {entry.references.length} reference
-          {entry.references.length === 1 ? "" : "s"}
-          <ChevronDown
-            className={cn(
-              "size-3 transition-transform duration-fast",
-              openRefs && "rotate-180",
-            )}
-            aria-hidden
-          />
+          <p className="type-caption line-clamp-4 text-text-muted hover:text-text-muted">
+            {entry.description}
+          </p>
         </button>
 
-        {openRefs && (
-          <ul className="flex flex-col gap-2 border-l border-border pl-3">
-            {entry.references.map((ref) => (
-              <ReferenceRow key={ref.ref} reference={ref} />
-            ))}
-            {entry.unresolvedSources.length > 0 && (
-              <li className="text-xs text-text-muted">
-                Cited but not in the corpus:{" "}
-                <span className="font-mono">
-                  {entry.unresolvedSources.join(", ")}
-                </span>
-              </li>
-            )}
-          </ul>
-        )}
+        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
+          <SupportBadge entry={entry} />
+          <Badge variant="outline">{entry.designType}</Badge>
+        </div>
       </CardContent>
     </Card>
   );
 }
 
+/** How widely the corpus uses this shape, as a MAGNITUDE.
+ *
+ * "How much evidence stands behind this" is the same question the grounding
+ * marks answer everywhere else in the app, so it gets the same notation
+ * rather than a third vocabulary of coloured pills. It also retires three
+ * token names that never existed (`grounded-soft`, `surface-sunken`,
+ * `unsourced-soft` as a background), each of which had been silently
+ * rendering as no background at all or as a mid-tone slab. */
+const BAND_MAGNITUDE = { common: 5, established: 3, rare: 1 } as const;
+
 function SupportBadge({ entry }: { entry: RepertoireEntry }) {
+  const mag = BAND_MAGNITUDE[entry.band as keyof typeof BAND_MAGNITUDE] ?? 1;
   return (
     <span
-      className={cn(
-        "rounded-chip px-2 py-0.5 text-[0.6875rem] font-medium",
-        entry.band === "common"
-          ? "bg-grounded-soft text-grounded"
-          : entry.band === "established"
-            ? "bg-surface-sunken text-text"
-            : "bg-unsourced-soft text-text",
-      )}
+      className="inline-flex items-center gap-1.5"
       title={`${BAND_COPY[entry.band]}: ${entry.support} corpus paper${
         entry.support === 1 ? "" : "s"
       } describe themselves with: ${entry.signature.join(", ")}`}
     >
-      <span className="tabular">{entry.support}</span> paper
-      {entry.support === 1 ? "" : "s"} use this
+      <span aria-hidden className="flex size-4 items-center justify-center">
+        <span className={`mag mag-${mag}`} />
+      </span>
+      <span className="type-caption text-text-muted">
+        <span className="type-quantity text-text">{entry.support}</span> paper
+        {entry.support === 1 ? "" : "s"}
+      </span>
     </span>
   );
 }
 
-function ReferenceRow({ reference }: { reference: DesignReference }) {
+/* One paper behind a design shape — and a way to act on it.
+ *
+ * These rows were display-only, sitting a few centimetres above a corpus
+ * search that looked like it should reach them and did not. "Use this paper"
+ * closes that gap: it carries the paper into the derive panel with this
+ * shape already selected as the archetype, which is the route from "a paper
+ * I recognise" to "a study I can run" the page always implied and never
+ * offered. */
+function ShapeDetailPanel({
+  entry,
+  selected,
+  onToggle,
+  onClose,
+}: {
+  entry: RepertoireEntry;
+  selected: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}) {
   return (
-    <li className="flex flex-col gap-0.5">
-      <div className="flex items-center gap-2">
-        <Confidence value={reference.confidence ?? undefined} />
-        {reference.role !== "uses-this-design" && (
-          <span className="text-[0.6875rem] text-text-muted">
-            {reference.role.replace(/-/g, " ")}
-          </span>
-        )}
-      </div>
-      <span className="text-xs text-text">{reference.title}</span>
-      <span className="text-[0.6875rem] text-text-muted">
-        {reference.matchReason}
-      </span>
-    </li>
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="max-w-work max-h-[80vh] flex flex-col">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex-1">
+            <DialogTitle className="type-display">{entry.title}</DialogTitle>
+            <p className="mt-2 type-caption text-text-muted">{BAND_COPY[entry.band]}</p>
+          </div>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={onToggle}
+              className="cursor-pointer"
+            />
+            <span className="type-caption text-text-muted">Include in merge</span>
+          </label>
+        </div>
+
+        <div className="flex-1 overflow-y-auto space-y-4">
+          <div>
+            <h3 className="type-label text-text">Description</h3>
+            <p className="mt-2 type-body text-text">{entry.description}</p>
+          </div>
+
+          <div>
+            <h3 className="type-label text-text">Design type</h3>
+            <p className="mt-2 type-body text-text">{entry.designType}</p>
+          </div>
+
+          <div>
+            <h3 className="type-label flex items-center gap-2 text-text">
+              <BookOpen className="size-4" aria-hidden />
+              References ({entry.references.length})
+            </h3>
+            <ul className="mt-2 space-y-2">
+              {entry.references.map((ref) => (
+                <li key={ref.ref} className="rounded-control border border-border p-2">
+                  <div className="flex items-center gap-2">
+                    <Confidence value={ref.confidence ?? undefined} />
+                    {ref.role !== "uses-this-design" && (
+                      <span className="type-caption text-text-muted">
+                        {ref.role.replace(/-/g, " ")}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 type-caption text-text">{ref.title}</p>
+                  <p className="type-caption text-text-muted">{ref.matchReason}</p>
+                </li>
+              ))}
+            </ul>
+            {entry.unresolvedSources.length > 0 && (
+              <p className="mt-2 type-caption text-text-muted">
+                Cited but not in the corpus: {entry.unresolvedSources.join(", ")}
+              </p>
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -326,7 +447,7 @@ function MergedResult({
     <div className="rounded-card border border-border-strong bg-surface p-4">
       <div className="flex items-start justify-between gap-3">
         <h2 className="type-subhead flex items-center gap-2 text-text">
-          <FileText className="size-5 text-accent" aria-hidden /> Merged protocol
+          Merged protocol
         </h2>
         <button
           onClick={onClose}
@@ -336,16 +457,16 @@ function MergedResult({
           <X className="size-4" aria-hidden />
         </button>
       </div>
-      <p className="mt-0.5 text-sm text-text-muted">{proto.study?.title}</p>
+      <p className="mt-0.5 type-body text-text-muted">{proto.study?.title}</p>
 
       <div className="mt-3">
-        <p className="text-xs font-medium text-text-muted">
+        <p className="type-legend text-text-muted">
           Research questions ({rqs.length})
         </p>
         <ul className="mt-1 flex flex-col gap-1">
           {rqs.map((rq) => (
-            <li key={rq.id} className="text-sm text-text">
-              <span className="font-mono text-xs text-text-muted">{rq.id}</span>{" "}
+            <li key={rq.id} className="type-body text-text">
+              <span className="type-quantity text-text-muted">{rq.id}</span>{" "}
               {rq.text}
             </li>
           ))}
@@ -353,16 +474,24 @@ function MergedResult({
       </div>
 
       <div className="mt-3">
-        <p className="text-xs font-medium text-text-muted">Grounded in</p>
+        <p className="type-legend text-text-muted">Grounded in</p>
         <ul className="mt-1 flex flex-col gap-1">
           {result.sources.map((s) => (
-            <li key={s.templateId} className="text-xs text-text-muted">
+            <li key={s.templateId} className="type-caption text-text-muted">
               <span className="font-mono text-text">{s.templateId}</span> →{" "}
               {s.papers.join(", ")}
             </li>
           ))}
         </ul>
       </div>
+
+      {/* The merge is not a dead end: land it in a project as a study whose
+       * protocol draft is already the merged protocol, and keep designing
+       * from there in the conversation. */}
+      <CreateStudyFrom
+        protocol={result.protocol}
+        label="Turn this into a study. the merged protocol seeds its draft"
+      />
     </div>
   );
 }

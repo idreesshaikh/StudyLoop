@@ -1,10 +1,6 @@
-"""correlation — parameterised recipe for assessing monotonic association
-between two variables.
-
-Can be parameterised via the recipe's ``params`` dict:
-- ``figure``: "scatter" (default) or omit
-
-FR-ANA-8: single code path for all correlation analyses.
+"""
+correlation — parameterised recipe for assessing monotonic association between two
+variables.
 """
 
 from __future__ import annotations
@@ -13,11 +9,11 @@ import matplotlib
 
 matplotlib.use("Agg")
 
-import pandas as pd  # noqa: E402
+import pandas as pd
 
-from analysis import figures, stats  # noqa: E402
-from analysis.core import RecipeResult, recipe  # noqa: E402
-from analysis.dataset import Dataset  # noqa: E402
+from analysis import figures, stats
+from analysis.core import RecipeResult, recipe
+from analysis.dataset import Dataset
 
 FIGURE_FORMS = {
     "scatter": figures.scatter_fit,

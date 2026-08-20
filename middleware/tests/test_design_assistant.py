@@ -1,69 +1,43 @@
-"""Unit tests for design_assistant.recommend_templates (FR-CONV-1.4) and the
-near-duplicate move guard (``_filter_repeated_moves``).
-
-Regression coverage for a real production gap: an open-ended or loosely
-worded design ask produced zero template candidates, so the LLM (which may
-only ever choose a template from what this function retrieves) could never
-propose a ``choose-template`` move - and since the protocol's ``design``
-section can *only* be filled by that move kind (design_llm.py), the
-researcher could never reach a compilable protocol no matter how many other
-moves they accepted.
+"""
+Unit tests for design_assistant.recommend_templates (FR-CONV-1.4) and the near-duplicate
+move guard (``_filter_repeated_moves``).
 """
 
 from middleware.design_assistant import (
-    ScriptedMove,
+    ProposedMove,
     _filter_repeated_moves,
     _is_near_duplicate,
-    _topical_script,
     recommend_templates,
 )
 
 
 def test_generic_design_ask_falls_back_to_the_full_catalog():
-    """No template's specific jargon is present, but the ask is clearly
-    about design - the LLM must still get candidates to choose from."""
+    """
+    No template's specific jargon is present, but the ask is clearly about design - the
+    LLM must still get candidates to choose from.
+    """
     templates = recommend_templates("help me get started on the design")
     assert templates, "a design-related ask must never yield zero candidates"
 
 
-def test_asking_about_ethics_yields_a_move_that_fills_the_ethics_section():
-    """Regression: the no-LLM scripted path had no route for an ethics/
-    consent ask, so it always fell through to the generic follow-up
-    ("...ethics posture" is empty) with no move to ever fill the section -
-    the mandatory ``ethics`` slot (FR-PROT-1) could never be completed
-    without an LLM key, breaking the "fully usable with no LLM key"
-    guarantee (NFR-4)."""
-    for text in (
-        "what about the ethics posture for this study?",
-        "how do we handle consent?",
-        "do we need IRB approval?",
-    ):
-        script = _topical_script(text)
-        assert script.moves, f"{text!r} produced no move"
-        assert any(
-            m.patch and m.patch.get("section") == "ethics" for m in script.moves
-        ), f"{text!r} produced no move targeting the ethics section"
-
-
 def test_rct_phrasing_matches_the_rct_template():
-    """The exact wording researchers actually use ('random control trial(s)'
-    is a common non-technical phrasing of RCT) must resolve to the RCT
-    template, not just the unscored fallback catalog."""
+    """
+    The exact wording researchers actually use ('random control trial(s)' is a common
+    non-technical phrasing of RCT) must resolve to the RCT template, not just the
+    unscored fallback catalog.
+    """
     templates = recommend_templates("I want to do random control trials as design")
     assert templates[0]["templateId"] == "two-group-rct-v1"
     assert "Matched" in templates[0]["matchReason"]
 
 
-# ------------------------------------------- near-duplicate guard (FR-CONV)
-
-
-def _mv(kind: str, proposal: str, patch: dict | None = None) -> ScriptedMove:
-    return ScriptedMove(
+def _mv(kind: str, proposal: str, patch: dict | None = None) -> ProposedMove:
+    return ProposedMove(
         kind=kind, target="protocol", proposal=proposal, patch=patch, refs=()
     )
 
 
-def _state(key_texts=(), template_ids=(), advisory_texts=()) -> dict:
+def _state(key_texts=(), template_ids=(), advisory_texts=(), merge_keys=()) -> dict:
     return {
         "accepted": [],
         "rejected": [],
@@ -72,6 +46,7 @@ def _state(key_texts=(), template_ids=(), advisory_texts=()) -> dict:
         "empty": [],
         "templateId": None,
         "templateIds": list(template_ids),
+        "mergeKeys": list(merge_keys),
         "keyTexts": list(key_texts),
         "advisoryTexts": list(advisory_texts),
     }
@@ -101,8 +76,10 @@ def test_distinct_moves_survive_the_filter():
 
 
 def test_choose_template_duplicate_is_keyed_on_template_id():
-    """A re-pitched template is repetition however it's re-worded — and a
-    template the conversation has never seen is not."""
+    """
+    A re-pitched template is repetition however it's re-worded — and a template the
+    conversation has never seen is not.
+    """
     state = _state(template_ids=["metr-rct-v1"])
     repeat = _mv(
         "choose-template",
@@ -117,6 +94,26 @@ def test_choose_template_duplicate_is_keyed_on_template_id():
     assert _filter_repeated_moves((repeat, fresh), state) == (fresh,)
 
 
+def test_merge_duplicate_is_keyed_on_the_id_set():
+    """
+    The same pair of shapes is the same merge however it's re-worded; a genuinely
+    different combination is not repetition.
+    """
+    state = _state(merge_keys=["metr-rct-v1+survey-self-report-v1"])
+    repeat = _mv(
+        "merge-templates",
+        "Pair the telemetry shape with the survey for perception data.",
+        {"templateIds": ["survey-self-report-v1", "metr-rct-v1"], "reason": "x"},
+    )
+    fresh = _mv(
+        "merge-templates",
+        "Combine the telemetry shape with the multi-arm RCT instead.",
+        {"templateIds": ["metr-rct-v1", "multi-arm-rct-v1"], "reason": "y"},
+    )
+    kept = _filter_repeated_moves((repeat, fresh), state)
+    assert kept == (fresh,)
+
+
 def test_filter_is_a_no_op_without_state():
     """The stateless demo path (no study, no stored moves) is untouched."""
     moves = (_mv("add-measure", "Measure review latency."),)
@@ -124,9 +121,11 @@ def test_filter_is_a_no_op_without_state():
 
 
 def test_caution_never_blocks_the_section_move_that_addresses_it():
-    """Regression: an accepted ethics caution's wording must not stop the
-    ethics posture from ever being proposed — the section move that
-    addresses a caution naturally restates it, and cautions fill nothing."""
+    """
+    Regression: an accepted ethics caution's wording must not stop the ethics posture
+    from ever being proposed — the section move that addresses a caution naturally
+    restates it, and cautions fill nothing.
+    """
     caution = "Workspace snapshots may include personal or sensitive data."
     move = _mv(
         "set-parameter",
@@ -143,8 +142,10 @@ def test_caution_never_blocks_the_section_move_that_addresses_it():
 
 
 def test_a_repeated_caution_is_still_dropped():
-    """Caution-vs-caution (and caution-vs-content) repetition stays
-    suppressed — only the advisory→content direction is exempt."""
+    """
+    Caution-vs-caution (and caution-vs-content) repetition stays suppressed — only the
+    advisory→content direction is exempt.
+    """
     caution = "Workspace snapshots may include personal or sensitive data."
     echo = _mv(
         "caution",

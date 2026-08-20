@@ -6,15 +6,17 @@
 #
 # Railway is the sole deployment target. The container image is pushed to
 # GHCR and a Railway redeploy is triggered via the Railway API. The extension
-# .vsix is attached to the GitHub Release for manual installation.
+# The extension is distributed as a .vsix attached to the GitHub Release, and
+# only that way — TERN is deliberately not on the VS Code Marketplace. The
+# platform's pairing link therefore has to point participants at the release
+# page before it can hand them a vscode:// deep link, since a sideloaded
+# extension cannot be installed on demand the way a Marketplace one can
+# (platform/src/lib/extension.ts).
 #
 # Secrets (each step skips cleanly when its secret is unset; see RUNBOOK §9):
 #   RAILWAY_API_TOKEN      - Railway API token for demo redeploy
 #   RAILWAY_SERVICE_ID     - Railway service ID
 #   RAILWAY_ENVIRONMENT_ID - Railway environment ID (optional)
-#   VSCE_PAT               - VS Code Marketplace publish token (D27; full
-#                            releases only - the Marketplace rejects -rc.
-#                            pre-release semver, so those tags skip too)
 
 name: Release
 
@@ -31,10 +33,10 @@ jobs:
     name: Gates (pytest + ruff + extension + platform)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
 
@@ -44,7 +46,7 @@ jobs:
           uv run ruff check .
           uv run pytest
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -69,7 +71,7 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -80,7 +82,7 @@ jobs:
           docker build -f middleware/Dockerfile -t "$IMAGE:${{ github.ref_name }}" .
           docker push "$IMAGE:${{ github.ref_name }}"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -91,24 +93,6 @@ jobs:
         run: |
           npm ci
           npm run package
-
-      - name: Publish to VS Code Marketplace
-        working-directory: extension
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          if [ -z "$VSCE_PAT" ]; then
-            echo "VSCE_PAT not set - skipping Marketplace publish (RUNBOOK §9, D27)."
-            exit 0
-          fi
-          case "$TAG" in
-            *-rc.*)
-              echo "Pre-release tag ($TAG) - the Marketplace rejects this semver, skipping publish."
-              exit 0
-              ;;
-          esac
-          npx vsce publish -p "$VSCE_PAT"
 
       - name: Create GitHub Release
         env:

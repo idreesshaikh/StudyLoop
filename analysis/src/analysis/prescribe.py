@@ -1,14 +1,4 @@
-"""Deterministic prescription table (FR-TPL-6).
-
-Every design shape maps to exactly one row: the recommended test, effect
-size, correction, sample-size guidance, and a plain-language rationale.
-The table is LLM-free and keyed by design shape for use by the recommender
-engine in ``design_assistant.py``.
-
-Sources: Baltes et al., "Guidelines for Applied Machine Learning in Software
-Engineering" (arXiv:2508.15503); NFR-8 (no bare p-values); Kitchenham's
-evidence-grading for SE experiments.
-"""
+"""Deterministic prescription table (FR-TPL-6)."""
 
 from __future__ import annotations
 
@@ -22,16 +12,10 @@ class Prescription:
     design_shape: str
     test: str
     effect_size: str
-    correction: str  # e.g., "none", "bonferroni", "holm"
+    correction: str
     sample_size_guidance: str
     rationale: str
 
-
-# ---------------------------------------------------------------------------
-# Prescription table — keyed by design shape. Deterministic and LLM-free.
-# Every entry cites NFR-8 (honest statistics) and the underlying test
-# justification in ``analysis.stats``.
-# ---------------------------------------------------------------------------
 
 _TABLE: dict[str, Prescription] = {
     "two-group": Prescription(
@@ -148,13 +132,11 @@ _TABLE: dict[str, Prescription] = {
     ),
 }
 
-#: Canonical design shapes in display order.
 SHAPES = list(_TABLE.keys())
 
 
 def prescribe(design_shape: str) -> Prescription | None:
-    """Look up the prescription for a design shape. Returns None for unknown
-    shapes (callers should add an unsourced caution move)."""
+    """Look up the prescription for a design shape."""
     return _TABLE.get(design_shape)
 
 
@@ -168,18 +150,29 @@ def design_shapes() -> list[str]:
     return list(SHAPES)
 
 
-def shape_to_recipe_id(design_shape: str) -> str | None:
-    """Map a design shape to the parameterised recipe that implements it.
+_SHAPE_RECIPES = {
+    "two-group": "two-group-nonparametric",
+    "paired": "paired-nonparametric",
+    "proportion": "two-proportion",
+    "correlation": "correlation",
+}
 
-    Returns None for 'single-arm' (descriptive only) or unknown shapes.
-    """
-    mapping = {
-        "two-group": "two-group-nonparametric",
-        "paired": "paired-nonparametric",
-        "multi-group": "kruskal-wallis",
-        "multi-factorial": "art-anova",
-        "repeated-measures": "friedman",
-        "proportion": "two-proportion",
-        "correlation": "correlation",
-    }
-    return mapping.get(design_shape)
+
+def shape_to_recipe_id(design_shape: str) -> str | None:
+    """The built-in recipe that runs this shape's prescribed test, if any."""
+    return _SHAPE_RECIPES.get(design_shape)
+
+
+def runnable_shapes() -> list[str]:
+    """Design shapes whose prescribed test PHOENIX can run itself."""
+    return [s for s in SHAPES if s in _SHAPE_RECIPES]
+
+
+def shapes_from_recipe_ids(recipe_ids: set[str]) -> set[str]:
+    """Which design shapes a compiled analysis plan's recipe ids actually call
+    for — the inverse of `shape_to_recipe_id`, so a study's own
+    `analysisPlan[].recipes[]` (recipe ids, e.g. "paired-nonparametric") can
+    be read back as the shape(s) whose prescription to show, instead of the
+    full catalogue every study saw regardless of its own design."""
+    recipe_to_shape = {recipe: shape for shape, recipe in _SHAPE_RECIPES.items()}
+    return {recipe_to_shape[r] for r in recipe_ids if r in recipe_to_shape}
