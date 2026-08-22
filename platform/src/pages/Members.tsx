@@ -21,7 +21,10 @@ export function Members() {
     [api, slug],
   );
 
-  if (loading) {
+  // Only the first load blanks the page  -  a background reload (e.g. after
+  // creating an invitation) must not unmount an open dialog out from under
+  // the researcher mid-action.
+  if (loading && !data) {
     return (
       <div className="mx-auto flex max-w-reading flex-col gap-section p-gutter">
         <p className="flex items-center gap-2 type-body text-text-muted">
@@ -36,7 +39,7 @@ export function Members() {
   // The caller's role comes from their own memberships (the server enforces
   // regardless; this only decides which controls to show).
   const mine = (me?.memberships.find((m) => m.projectSlug === slug)?.role ??
-    "viewer") as Role;
+    "member") as Role;
 
   return (
     <div className="mx-auto flex max-w-reading flex-col gap-section p-gutter">

@@ -5,7 +5,7 @@ import io
 import itertools
 import json
 import logging
-import queue
+import os
 import re
 import secrets
 import tempfile
@@ -18,7 +18,16 @@ from pathlib import Path
 from urllib.parse import quote as _urlquote
 
 import yaml
-from fastapi import Depends, FastAPI, Form, Header, HTTPException, Request, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    Form,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import (
     FileResponse,
     PlainTextResponse,
@@ -40,16 +49,13 @@ from middleware import (
     authz,
     compiler,
     corpus_enrich,
+    corpus_importer,
     design_assistant,
     elicitation,
     enrollment,
-    ethics_package,
-    evolution,
-    manifest,
     matching,
     paper_index,
     pdf,
-    presence,
     semantic_scholar,
     template_registry,
     template_repertoire,
@@ -58,14 +64,12 @@ from middleware import demo as demo_mod
 from middleware.db import (
     CORPUS_STUDY_ID,
     IMPLICIT_PROJECT_ID,
-    Amendment,
     ApprovalEvent,
     Compilation,
     ConversationTurn,
     DesignMoveRow,
     EnrollmentToken,
     Event,
-    Finding,
     Invitation,
     Membership,
     MetricRow,
@@ -80,8 +84,6 @@ from middleware.db import (
     SessionOpen,
     StoredFile,
     Study,
-    StudyEvolution,
-    TemplateSubmission,
     UserProfile,
     get_engine,
     make_session_factory,
@@ -132,14 +134,6 @@ class EventBatch(BaseModel):
     events: list[StudyEventIn]
 
 
-class FindingIn(BaseModel):
-    source: str = ""
-    kind: str = ""
-    requirementId: str = ""
-    message: str
-    context: dict = Field(default_factory=dict)
-    status: str = "open"
-
 
 class RecipeRunIn(BaseModel):
     """One recipe run recorded by the analysis runner."""
@@ -162,13 +156,6 @@ class PaperLinksIn(BaseModel):
 
     targets: list[str] = Field(default_factory=list)
 
-
-class AssistantIn(BaseModel):
-    """One knowledge-assistant turn (FR-LIT-4)."""
-
-    question: str
-    history: list[dict] = Field(default_factory=list)
-    model: str | None = None
 
 
 class MatchIn(BaseModel):
@@ -214,15 +201,6 @@ class ApproveIn(BaseModel):
     rationale: str = ""
 
 
-class ReapprovalIn(BaseModel):
-    """
-    Record the updated ethics artifact that lifts a consent-relevant amendment's session
-    pause (FR-CONV-4.2, F4.1).
-    """
-
-    artifact: str = ""
-
-
 class SessionStartIn(BaseModel):
     """
     Open a data-collection session under the study's current protocol revision
@@ -240,25 +218,15 @@ class TemplateInstantiateIn(BaseModel):
     title: str = ""
 
 
-class TemplateSubmitIn(BaseModel):
-    """Submit a third-party template for registry review (FR-TPL-5)."""
-
-    name: str = Field(min_length=1, max_length=200)
-    templateYaml: str = Field(min_length=1)
-
-
-class TemplateDecisionIn(BaseModel):
-    """Owner decision on a template submission (FR-TPL-5)."""
-
-    status: str = Field(pattern=r"^(approved|rejected)$")
-    reviewComment: str = ""
-
 
 class MintTokensIn(BaseModel):
     """Mint a batch of enrollment (pairing) tokens for a study (FR-INST-20)."""
 
     count: int = 1
     grain: str = "participant"
+    # Per-mint capture-config overrides, layered on the protocol-derived defaults for
+    # every token in the batch. ``{"toggles": [{"instrument", "path", "value"}, ...]}``.
+    overrides: dict | None = None
 
 
 class RedeemIn(BaseModel):
@@ -310,6 +278,21 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+def _slug_from_text(text: str, max_len: int) -> str:
+    """A URL-safe id from free text  -  a project or study name, often a whole
+    typed sentence (e.g. the "describe your study" opening question) rather
+    than a short title. A hard character cut lands mid-word as often as not
+    ("...debuggin"), which then sits as the study's permanent id; back off to
+    the last word boundary within the limit instead, keeping the hard cut
+    only when the text has no boundary to back off to at all."""
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    if len(slug) <= max_len:
+        return slug
+    truncated = slug[:max_len]
+    boundary = truncated.rfind("-")
+    return truncated[:boundary] if boundary > 0 else truncated
+
+
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
     clock = clock or (lambda: datetime.now(UTC))
@@ -324,17 +307,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
 
     def _resolve_study_protocol(s: Session, study_id: str) -> dict | None:
         """
-        Resolve a study's protocol, most-specific source first: an approved snapshot,
-        then the compiled draft, then the boot protocol (the single-facilitator fallback
-        for a study never taken through the design conversation).
+        Resolve a study's protocol: the compiled draft, then the boot protocol (the
+        single-facilitator fallback for a study never taken through the design
+        conversation).
         """
         import yaml
 
-        from middleware.db import ProtocolDraftRow, StudyEvolution
+        from middleware.db import ProtocolDraftRow
 
-        evo = s.get(StudyEvolution, study_id)
-        if evo is not None and evo.approved_yaml:
-            return yaml.safe_load(evo.approved_yaml)
         draft = s.get(ProtocolDraftRow, study_id)
         if draft is not None and draft.yaml:
             return yaml.safe_load(draft.yaml)
@@ -349,7 +329,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
 
     app = FastAPI(title="Study ingestion middleware", version="0.1.0")
 
-    manifest.setup_manifest_route(app, auth_mode=auth.resolve_mode(settings))
+    # The repository ships the full corpus, so a fresh local database should not
+    # silently degrade every grounded template into "seen in 0 papers". Import it in
+    # a daemon thread so the health endpoint and the shell become usable immediately.
+    # Test databases stay hermetic; operators can force either behavior explicitly.
+    bootstrap_override = os.environ.get("MIDDLEWARE_CORPUS_BOOTSTRAP")
+    default_db = settings.db_path is not None and (
+        Path(settings.db_path).name == "middleware.sqlite3"
+    )
+    should_bootstrap = (
+        bootstrap_override.lower() not in {"0", "false", "no"}
+        if bootstrap_override is not None
+        else bool(settings.database_url or default_db)
+    )
+    if should_bootstrap:
+        corpus_importer.start_background_import(settings.db_url, session_factory)
 
     if settings.cors_origins:
         from fastapi.middleware.cors import CORSMiddleware
@@ -373,25 +367,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def now() -> str:
         return clock().isoformat(timespec="milliseconds")
 
-    def log_finding(
-        s: Session,
-        source: str,
-        requirement_id: str,
-        message: str,
-        context: dict,
-        *,
-        kind: str = "",
-    ) -> None:
-        s.add(
-            Finding(
-                at=now(),
-                source=source,
-                kind=kind,
-                requirement_id=requirement_id,
-                message=message,
-                context=context,
-            )
-        )
 
     def check_study_id(study_id: str) -> None:
         if check.study_id is not None and study_id != check.study_id:
@@ -482,13 +457,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
 
         inserted = store_events(s, rows, received)
         if flagged:
-            log_finding(
-                s,
-                source="ingest/events",
-                requirement_id="FR-ING-6",
-                message=f"{flagged}/{len(rows)} events stored with integrity flags",
-                context={"sessions": sorted({r["session_id"] for r in rows})},
-                kind="integrity-flag",
+            log.warning(
+                "%d/%d events stored with integrity flags (sessions: %s)",
+                flagged,
+                len(rows),
+                ", ".join(sorted({r["session_id"] for r in rows})),
             )
         return {
             "received": len(rows),
@@ -512,13 +485,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             flags_by_row.append(flags)
         inserted = store_metric_rows(s, rows, received, flags_by_row)
         if flagged:
-            log_finding(
-                s,
-                source="ingest/metrics",
-                requirement_id="FR-ING-6",
-                message=f"{flagged}/{len(rows)} metric rows stored with flags",
-                context={},
-                kind="integrity-flag",
+            log.warning(
+                "%d/%d metric rows stored with integrity flags", flagged, len(rows)
             )
         return {
             "received": len(rows),
@@ -565,16 +533,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         return {"id": record.id, "sha256": digest, "duplicate": False}
 
 
-    @app.get(
-        "/studies/{study_id}/sessions",
-        dependencies=[Depends(require_project_for_study("view"))],
-    )
-    def list_sessions(study_id: str, s: Session = Depends(db)) -> list[dict]:
+    def _session_scope(study_id: str):
+        """
+        A predicate for "this session_id belongs to this study".
+
+        Sessions are attributed through ``SessionOpen``/``SessionBlock``; events
+        and metric rows carry only a ``session_id``, so any query that reads
+        them per-study MUST go through this. `/studies/{id}/status` did not, and
+        returned every session in the database for whichever study was asked  -
+        one project's Data tab listing another's participants. Shared by both
+        readers so they cannot drift apart again.
+        """
         scoped = union(
             select(SessionOpen.session_id).where(SessionOpen.study_id == study_id),
             select(SessionBlock.session_id).where(SessionBlock.study_id == study_id),
         )
-
         # Multi-tenant (clerk) never adopts them: an unattributable session there could
         # have come from anyone, which is precisely the leak this scoping closes.
         adopt_unattributed = settings.auth != "clerk" and check.study_id == study_id
@@ -583,6 +556,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         def in_this_study(column):
             here = column.in_(scoped)
             return or_(here, column.notin_(mapped)) if adopt_unattributed else here
+
+        return in_this_study
+
+    @app.get(
+        "/studies/{study_id}/sessions",
+        dependencies=[Depends(require_project_for_study("view"))],
+    )
+    def list_sessions(study_id: str, s: Session = Depends(db)) -> list[dict]:
+        in_this_study = _session_scope(study_id)
 
         out = {}
         event_rows = s.execute(
@@ -677,12 +659,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "sources": [{"source": src, **summaries[src]} for src in sorted(summaries)],
         }
 
-    @app.get(
-        "/studies/{study_id}/dataset",
-        dependencies=[Depends(require_project_for_study("view"))],
-    )
-    def dataset(study_id: str, format: str = "json", s: Session = Depends(db)):
-        """The joined one-timeline export all legs share (FR-ING-4)."""
+    def _joined_rows(s: Session) -> list[dict]:
+        """
+        The joined one-timeline rows (FR-ING-4), in-process.
+
+        Shared by the dataset export and the dry run's plan validation, so the
+        statistics a dry run reports are computed over exactly the rows a
+        researcher would download  -  not a second, drifting join.
+        """
         rows = [
             {
                 "source": e.source,
@@ -711,6 +695,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             for m in s.scalars(select(MetricRow))
         ]
         rows.sort(key=lambda r: (r["ts"], r["source"], r["seq"] or 0))
+        return rows
+
+    @app.get(
+        "/studies/{study_id}/dataset",
+        dependencies=[Depends(require_project_for_study("view"))],
+    )
+    def dataset(study_id: str, format: str = "json", s: Session = Depends(db)):
+        """The joined one-timeline export all legs share (FR-ING-4)."""
+        rows = _joined_rows(s)
         if format == "json":
             return {"studyId": study_id, "rows": rows}
         if format == "csv":
@@ -777,6 +770,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 {"name": p["name"], "gates": list(p.get("gates", []))}
                 for p in proto["phases"]
             ],
+            # The resolved protocol as-is, for surfaces that render the whole
+            # document rather than this card's summary of it. The conversation's
+            # draft rail is the reason: it could only obtain a protocol from
+            # `/conversation/compile`, which needs a contribute capability, so
+            # every viewer  -  and every visitor to the read-only demo  -  saw an
+            # empty "no design shape yet" rail over a fully compiled protocol.
+            # Additive: the summary fields above are unchanged.
+            "document": proto,
         }
 
     @app.get(
@@ -790,11 +791,17 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if proto is None:
             raise HTTPException(404, f"no protocol for study {study_id!r}")
 
+        # Every read below is scoped to this study's sessions; without it the
+        # status document described the whole database (see `_session_scope`).
+        in_this_study = _session_scope(study_id)
+
         seqs_by_session: dict[str, dict[str, list[int]]] = defaultdict(
             lambda: defaultdict(list)
         )
         for sid, src, seq in s.execute(
-            select(Event.session_id, Event.source, Event.seq)
+            select(Event.session_id, Event.source, Event.seq).where(
+                in_this_study(Event.session_id)
+            )
         ):
             seqs_by_session[sid][src].append(seq)
 
@@ -802,7 +809,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         flagged_events: dict[str, int] = defaultdict(int)
         for sid, flags in s.execute(
             select(Event.session_id, Event.flags).where(
-                func.json_array_length(Event.flags) > 0
+                func.json_array_length(Event.flags) > 0,
+                in_this_study(Event.session_id),
             )
         ):
             flagged_events[sid] += 1
@@ -816,7 +824,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 Event.condition,
                 func.count(),
                 func.max(Event.received_at),
-            ).group_by(Event.session_id, Event.participant_id, Event.condition)
+            )
+            .where(in_this_study(Event.session_id))
+            .group_by(Event.session_id, Event.participant_id, Event.condition)
         ):
             agg = _session_gap_facts(seqs_by_session[sid])
             sessions[sid] = {
@@ -838,7 +848,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 MetricRow.participant_id,
                 MetricRow.condition,
                 func.count(),
-            ).group_by(
+            )
+            .where(in_this_study(MetricRow.session_id))
+            .group_by(
                 MetricRow.session_id, MetricRow.participant_id, MetricRow.condition
             )
         ):
@@ -1056,9 +1068,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def list_papers(study_id: str, s: Session = Depends(db)) -> list[dict]:
         """The study's paper set."""
 
+        study_protocol = _resolve_study_protocol(s, study_id)
         proto_refs = {
             entry.get("paperRef")
-            for entry in (protocol_doc or {}).get("literature", [])
+            for entry in (study_protocol or {}).get("literature", [])
         }
         links_by_ref: dict[str, list[str]] = defaultdict(list)
         for ref, target in s.execute(
@@ -1236,16 +1249,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
 
     def harvest_edges(s: Session, study_id: str, paper_ref: str) -> int:
         """Fetch and store the paper's graph neighbourhood (FR-LIT-2)."""
+        # Adding the same paper again should be a local idempotent read, not another
+        # three remote calls. The persistent response cache handles individual URLs;
+        # this guard handles the more common whole-paper repeat.
+        if s.scalar(
+            select(PaperEdge.id).where(
+                PaperEdge.study_id == study_id,
+                PaperEdge.src_ref == paper_ref,
+            )
+        ) is not None:
+            return 0
         try:
             edges = semantic_scholar.fetch_edges(paper_ref, fetch=cached_fetch(s))
         except semantic_scholar.SemanticScholarError as exc:
-            log_finding(
-                s,
-                "papers/graph",
-                "FR-LIT-2",
-                f"edge harvest failed for {paper_ref}: {exc}",
-                {},
-            )
+            log.warning("edge harvest failed for %s: %s", paper_ref, exc)
             return 0
         n = 0
         _engine = get_engine()
@@ -1285,12 +1302,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 n += len(s.execute(stmt.returning(PaperEdge.id)).fetchall())
         return n
 
+    def harvest_edges_in_background(study_id: str, paper_ref: str) -> None:
+        """Enrich after the paper has already become visible to the researcher."""
+        with session_factory() as background_session:
+            harvest_edges(background_session, study_id, paper_ref)
+            background_session.commit()
+
     @app.post(
         "/studies/{study_id}/papers",
         dependencies=[Depends(require_project_for_study("contribute"))],
     )
     def ingest_paper(
-        study_id: str, body: PaperIngestIn, s: Session = Depends(db)
+        study_id: str,
+        body: PaperIngestIn,
+        background_tasks: BackgroundTasks,
+        s: Session = Depends(db),
     ) -> dict:
         """
         Ingest one paper by arXiv id / DOI (FR-LIT-1 id path): fetch S2 metadata, index
@@ -1308,11 +1334,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         except semantic_scholar.SemanticScholarError as exc:
             raise HTTPException(502, f"Semantic Scholar: {exc}") from exc
         upsert_paper(s, study_id, record, source="id")
-        edges = harvest_edges(s, study_id, record["paperRef"])
+        # Release the request transaction before the background session opens its
+        # enrichment transaction. This matters for SQLite, where a response that is
+        # already ready can still hold the writer lock until dependency cleanup.
+        s.commit()
+        # Metadata is the blocking part of the add action. The neighbourhood is useful
+        # but not required to confirm the paper, so let the graph catch up in a fresh
+        # session after this response is sent.
+        background_tasks.add_task(
+            harvest_edges_in_background, study_id, record["paperRef"]
+        )
         return {
             "paperRef": record["paperRef"],
             "title": record["title"],
-            "edges": edges,
+            "edges": 0,
+            "edgesPending": True,
         }
 
     @app.post(
@@ -1583,14 +1619,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         s.execute(stmt)
         _seed_links(s, study_id, corpus_row.paper_ref)
         adopted = _adopt_corpus_edges(s, study_id, corpus_row.paper_ref)
-        harvested = harvest_edges(s, study_id, corpus_row.paper_ref)
         return {
             "studyId": study_id,
             "paperRef": corpus_row.paper_ref,
             "title": corpus_row.title,
             "tier": corpus_row.tier,
             "addedVia": "match",
-            "edges": adopted + harvested,
+            "edges": adopted,
         }
 
     @app.get(
@@ -1630,135 +1665,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         for target in wanted:
             s.add(PaperLink(study_id=study_id, paper_ref=paper_ref, target=target))
         return {"paperRef": paper_ref, "links": wanted}
-
-    @app.get(
-        "/studies/{study_id}/assistant/config",
-        dependencies=[Depends(require_project_for_study("view"))],
-    )
-    def assistant_config(study_id: str) -> dict:
-        """
-        Whether the assistant is configured and which Mistral model tiers the platform
-        may pick (D32 rev 2).
-        """
-
-        ready = assistant.configured()
-        return {
-            "configured": ready,
-            "models": list(assistant.MISTRAL_MODELS) if ready else [],
-            "defaultModel": assistant.MISTRAL_MODEL,
-        }
-
-    @app.get("/assistant/models")
-    def assistant_models() -> dict:
-        """The catalog of assistant model tiers the platform may pick (D32 rev 2)."""
-
-        return {
-            "configured": assistant.configured(),
-            "models": list(assistant.MISTRAL_MODELS),
-            "defaultModel": assistant.MISTRAL_MODEL,
-        }
-
-    @app.post(
-        "/studies/{study_id}/assistant",
-        dependencies=[Depends(require_project_for_study("contribute"))],
-    )
-    def knowledge_assistant(
-        study_id: str, body: AssistantIn, s: Session = Depends(db)
-    ) -> dict:
-        """Grounded Q&A over papers + protocol + dataset *aggregates* (FR-LIT-4)."""
-
-        client = assistant.make_client(body.model)
-        if client is None:
-            raise HTTPException(
-                503,
-                "knowledge assistant unavailable: set MISTRAL_API_KEY. "
-                "All other views work offline.",
-            )
-        # Scoped to THIS study: the full-text index spans every study and the whole
-        # corpus, so an unscoped search let the assistant answer from papers the study's
-        # own library had never adopted, and assert they were in it while the list and
-        # graph beside it showed nothing.
-        tools = assistant.build_tools(s, protocol_doc, study_id=study_id)
-        try:
-            return assistant.answer_question(
-                body.question, body.history, tools=tools, client=client
-            )
-        except Exception as exc:
-            raise HTTPException(502, f"assistant error: {exc}") from exc
-
-
-    @app.post("/findings")
-    def add_finding(finding: FindingIn, s: Session = Depends(db)) -> dict:
-        """Record one operational finding (FR-META-1)."""
-        s.add(
-            Finding(
-                at=now(),
-                source=finding.source,
-                kind=finding.kind,
-                requirement_id=finding.requirementId,
-                message=finding.message,
-                context=finding.context,
-                status=finding.status,
-            )
-        )
-        return {"ok": True}
-
-    @app.get("/findings", dependencies=[Depends(view_auth)])
-    def list_findings(s: Session = Depends(db)) -> list[dict]:
-        rows = s.scalars(select(Finding).order_by(Finding.id))
-        return [_finding_json(f) for f in rows]
-
-    @app.post(
-        "/studies/{study_id}/findings/scan",
-        dependencies=[Depends(require_project_for_study("view"))],
-    )
-    def scan_findings(study_id: str, s: Session = Depends(db)) -> dict:
-        """
-        Auto-write the read-detectable operational findings (FR-META-1): per-producer
-        seq gaps (FR-ING-3) and unsatisfied current-phase gate blocks (FR-PROT-3).
-        """
-
-        existing = {
-            (f.kind, json.dumps(f.context, sort_keys=True))
-            for f in s.scalars(select(Finding))
-        }
-        written = 0
-
-        def emit(kind: str, req: str, message: str, context: dict) -> None:
-            nonlocal written
-            key = (kind, json.dumps(context, sort_keys=True))
-            if key in existing:
-                return
-            existing.add(key)
-            log_finding(
-                s,
-                source="findings/scan",
-                requirement_id=req,
-                message=message,
-                context=context,
-                kind=kind,
-            )
-            written += 1
-
-        by: dict[tuple[str, str], list[int]] = defaultdict(list)
-        for sid, src, seq in s.execute(
-            select(Event.session_id, Event.source, Event.seq)
-        ):
-            by[(sid, src)].append(seq)
-        for (sid, src), seqs in by.items():
-            summary = _gap_summary(sorted(seqs))
-            if summary["gaps"]:
-                missing = summary["expected"] - summary["received"]
-                emit(
-                    "seq-gap",
-                    "FR-ING-3",
-                    f"{sid} ({src}): {len(summary['gaps'])} seq gap(s), "
-                    f"{missing} event(s) missing",
-                    {"session": sid, "source": src},
-                )
-
-        return {"written": written}
-
 
     @app.get("/schemas/event")
     def event_schema() -> dict:
@@ -1991,7 +1897,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             raise HTTPException(400, "name is required")
 
         # Phase 6: Implicit personal projects. If the caller creates a project named
-        # "Personal", check if they already have one — if so, return it (reusable).
+        # "Personal", check if they already have one  -  if so, return it (reusable).
         if name == "Personal":
             existing = s.scalar(
                 select(Project).join(Membership).where(
@@ -2001,19 +1907,24 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 )
             )
             if existing:
+                study_count = s.scalar(
+                    select(func.count())
+                    .select_from(Study)
+                    .where(Study.project_id == existing.id)
+                ) or 0
                 return {
                     "id": existing.id,
                     "slug": existing.slug,
                     "name": existing.name,
                     "role": "owner",
                     "createdAt": existing.created_at,
-                    "studyCount": len(existing.studies),
+                    "studyCount": study_count,
                 }
 
         chosen = str(body.get("slug", "")).strip()
         slug = chosen
         if not slug:
-            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:50]
+            slug = _slug_from_text(name, 50)
         if not slug:
             slug = secrets.token_hex(4)
         if chosen:
@@ -2110,24 +2021,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         member_rows = list(
             s.scalars(select(Membership).where(Membership.project_id == proj.id))
         )
-        # Membership only ever stores the bare identity_sub (a Clerk user id for hosted
-        # deployments) - resolve a human label from the invitation that brought each
-        # member in, where one exists, so the UI never has to show a raw "user_..."
-        # string as someone's name.
-        invited_by_ids = [m.invited_by for m in member_rows if m.invited_by]
-        invite_emails = {
-            inv.id: inv.email
-            for inv in (
-                s.scalars(select(Invitation).where(Invitation.id.in_(invited_by_ids)))
-                if invited_by_ids
-                else []
-            )
-        }
         members = [
             {
                 "identitySub": m.identity_sub,
                 "role": m.role,
-                "email": invite_emails.get(m.invited_by) if m.invited_by else None,
             }
             for m in member_rows
         ]
@@ -2158,14 +2055,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def create_study(slug: str, body: dict, s: Session = Depends(db)) -> dict:
         """
         Start a new study in this project (FR-PLAT-1 continued): the design conversation
-        needs a study row to attach its moves/drafts to before it can run — this is that
-        row, empty and pre-design, ready for the researcher to talk it into existence.
+        needs a study row to attach its moves/drafts to before it can run
+        -  this is that row, empty and pre-design, ready for the researcher to talk it
+        into existence.
         """
         proj = s.scalar(select(Project).where(Project.slug == slug))
         if proj is None:
             raise HTTPException(404, "project not found")
         name = str(body.get("name", "")).strip()
-        base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] if name else ""
+        base = _slug_from_text(name, 40) if name else ""
         if not base:
             base = "study"
         study_id = base
@@ -2219,8 +2117,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         ApprovalEvent,
         Compilation,
         ProtocolDraftRow,
-        StudyEvolution,
-        Amendment,
         SessionOpen,
     )
 
@@ -2235,7 +2131,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def delete_study(study_id: str, s: Session = Depends(db)) -> dict:
         """
         Delete a study and everything scoped to it (FR-PLAT-1): its conversation, design
-        moves, drafts, papers, enrollment, mining, and evolution records.
+        moves, drafts, papers, enrollment, and mining records.
         """
         study = s.get(Study, study_id)
         if study is None:
@@ -2367,7 +2263,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         role = str(body.get("role", "")).strip()
         if role not in authz.ROLES:
             raise HTTPException(400, f"role must be one of: {list(authz.ROLES)}")
-        # A member can invite peers (D40), but only an owner can mint an owner invite —
+        # A member can invite peers (D40), but only an owner can mint an owner invite  -
         # otherwise invite_member would be a backdoor to ownership.
         if role == authz.Role.OWNER.value:
             caller = s.scalar(
@@ -2506,7 +2402,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             index = n - 1
             # It used to be a bare round-robin over conditions, which is a
             # between-subjects assignment applied regardless of what the protocol
-            # declared — a within-subjects participant got one condition and never met
+            # declared  -  a within-subjects participant got one condition and never met
             # the other, so nobody was ever their own comparison.
             blocks = assign(protocol, index)
             condition = blocks[0].condition if blocks else conditions[0]
@@ -2518,6 +2414,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 participant_index=index,
                 condition=condition,
                 grain=body.grain,
+                capture_overrides=enrollment.clean_capture_overrides(body.overrides),
                 token=token,
                 expires_at=expires,
                 created_at=now(),
@@ -2582,7 +2479,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             if protocol is not None:
                 try:
                     cfg = enrollment.build_capture_config(
-                        protocol, r.participant_id, r.condition
+                        protocol,
+                        r.participant_id,
+                        r.condition,
+                        overrides=r.capture_overrides,
                     )
                     capture_config = {
                         "captureConfigVersion": cfg["captureConfigVersion"],
@@ -2601,6 +2501,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     "status": status,
                     "connectionString": enrollment.connection_string(base, r.token),
                     "captureConfig": capture_config,
+                    "captureOverrides": r.capture_overrides,
                 }
             )
         return out
@@ -2644,16 +2545,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         dependencies=[Depends(require_project_for_study("toggle_capture"))],
     )
     def apply_toggle(study_id: str, body: ToggleIn, s: Session = Depends(db)) -> dict:
-        """Apply one metric toggle as a protocol amendment (FR-DASH-11)."""
-        from middleware.db import Amendment, StudyEvolution
-
-        evo = s.get(StudyEvolution, study_id)
-        if evo is None:
-            evo = StudyEvolution(study_id=study_id, current_version=1)
-            s.add(evo)
-        before = yaml.safe_load(evo.approved_yaml) if evo.approved_yaml else None
-        if before is None:
-            before = _resolve_study_protocol(s, study_id)
+        """Apply one metric toggle to the protocol's instruments block (FR-DASH-11)."""
+        before = _resolve_study_protocol(s, study_id)
         if not before:
             raise HTTPException(404, "study not found")
         if not before.get("instruments"):
@@ -2684,50 +2577,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 422, f"toggle would produce an invalid protocol: {'; '.join(errors)}"
             )
 
-        relevant, reasons = evolution.consent_relevance(before, draft)
-        changes = evolution.change_summary(before, draft)
         new_yaml = yaml.safe_dump(draft, default_flow_style=False)
-
-        if relevant:
-            from_v = evo.current_version
-            to_v = from_v + 1
-            amend = Amendment(
-                id=secrets.token_hex(8),
-                study_id=study_id,
-                compilation_id="",
-                from_version=from_v,
-                to_version=to_v,
-                summary=changes[0] if changes else "metric toggle",
-                changes=changes,
-                rationale=body.rationale,
-                grounding=[],
-                consent_relevant=1,
-                consent_reasons=reasons,
-                approved_by="",
-                role="",
-                created_at=now(),
-            )
-            s.add(amend)
-            evo.current_version = to_v
-            evo.approved_yaml = new_yaml
-            evo.pending_reapproval = amend.id
-            evo.updated_at = now()
-            s.commit()
-            return {
-                "applied": True,
-                "requiresReapproval": True,
-                "amendmentId": amend.id,
-                "fromVersion": from_v,
-                "toVersion": to_v,
-                "consentReasons": reasons,
-            }
-        evo.approved_yaml = new_yaml
-        evo.updated_at = now()
+        row = s.get(ProtocolDraftRow, study_id)
+        if row is None:
+            row = ProtocolDraftRow(study_id=study_id)
+            s.add(row)
+        row.yaml = new_yaml
+        row.updated_at = now()
         s.commit()
-        return {
-            "applied": True,
-            "requiresReapproval": False,
-        }
+        return {"applied": True}
 
     @app.post("/pair/redeem")
     def pair_redeem(body: RedeemIn, request: Request, s: Session = Depends(db)) -> dict:
@@ -2769,7 +2627,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "sessionCredential": row.credential,
             "ingestEndpoint": f"{base}/ingest/events",
             "captureConfig": enrollment.build_capture_config(
-                protocol, row.participant_id, row.condition
+                protocol,
+                row.participant_id,
+                row.condition,
+                overrides=row.capture_overrides,
             ),
             "consentStatement": enrollment.consent_statement(protocol, row.condition),
             "contentPolicy": enrollment.content_policy(protocol),
@@ -2874,7 +2735,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     ) -> dict:
         """
         Session-boundary re-pull of the capture config (FR-INST-21): the extension
-        re-fetches this at the start of each session so a protocol amendment lands
+        re-fetches this at the start of each session so a protocol change lands
         without re-pairing.
         """
         row = resolve_credential(s, authorization)
@@ -2890,6 +2751,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             (block or {}).get("condition") or row.condition,
             task=task,
             block=block,
+            overrides=row.capture_overrides,
         )
 
     @app.get(
@@ -2909,7 +2771,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         two-sample t-test power (non-central t, equal per-group n, two-sided) across
         per-group n, plus the first n reaching the target power, per effect size.
         """
-        from analysis.power import two_sample_power_curve
+        from analysis.power import paired_power_curve, two_sample_power_curve
 
         try:
             sizes = [float(x.strip()) for x in effectSizes.split(",")]
@@ -2918,12 +2780,30 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 422, "effectSizes must be a comma-separated list of numbers"
             ) from exc
         try:
-            return two_sample_power_curve(
+            protocol = _resolve_study_protocol(s, study_id)
+            participants = (protocol or {}).get("participants", {})
+            design = (
+                participants.get("design", "")
+                if isinstance(participants, dict)
+                else ""
+            )
+            calculator = (
+                paired_power_curve
+                if str(design).lower() in {"within-subjects", "paired"}
+                else two_sample_power_curve
+            )
+            result = calculator(
                 sizes,
                 alpha=alpha,
                 power_target=powerTarget,
                 max_total_n=maxN,
             )
+            if not design:
+                result["note"] = (
+                    "No planned comparison yet. Describe the conditions and study "
+                    "design in Conversation before using recruitment planning."
+                )
+            return result
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
@@ -2959,7 +2839,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             s.close()
 
     KNOWN_PREF_KEYS = frozenset(
-        {"theme", "defaultAssistantModel", "savedViews"}
+        {"theme", "savedViews"}
     )
 
     @app.put(
@@ -3014,7 +2894,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def template_plan(template_id: str) -> dict:
         """
         The statistical-plan explainer (FR-TPL-2.3): each choice in plain language with
-        its why — never a bare test name.
+        its why  -  never a bare test name.
         """
         try:
             tpl = template_registry.load_template(template_id)
@@ -3034,13 +2914,22 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         The protocol repertoire (FR-TPL): design shapes ranked common → rare by how many
         corpus papers use them, each carrying its ranked references.
         """
-        entries = template_repertoire.rank_repertoire(
-            s, limit_refs=max(1, min(limitRefs, 20))
+        corpus = corpus_importer.corpus_status_for_session(s)
+        # Do not repeatedly scan a partially imported corpus. The client keeps the
+        # small readiness poll cheap and only asks for the full ranking once every
+        # manifest row is present, so partial matches can never look authoritative.
+        entries = (
+            template_repertoire.rank_repertoire(
+                s, limit_refs=max(1, min(limitRefs, 20))
+            )
+            if corpus["state"] == "ready"
+            else []
         )
         return {
             "repertoire": entries,
             "count": len(entries),
             "minReferenceConfidence": template_repertoire.MIN_REFERENCE_CONFIDENCE,
+            "corpus": corpus,
             "generatedAt": now(),
         }
 
@@ -3062,7 +2951,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     @app.get("/corpus/search")
     def corpus_search(q: str = "", limit: int = 8, s: Session = Depends(db)) -> dict:
         """
-        Search the corpus for papers (FR-LIT-9), not study-scoped — powers the "turn
+        Search the corpus for papers (FR-LIT-9), not study-scoped  -  powers the "turn
         this paper into a template" picker.
         """
         query = q.strip()
@@ -3079,7 +2968,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         How much of the corpus carries a real abstract, not just a title (FR-LIT-8
         quality).
         """
-        return corpus_enrich.enrichment_status_for_session(s)
+        return {
+            **corpus_importer.corpus_status_for_session(s),
+            **corpus_enrich.enrichment_status_for_session(s),
+        }
 
     @app.post("/templates/from-paper")
     def template_from_paper(body: dict, s: Session = Depends(db)) -> dict:
@@ -3121,11 +3013,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         the exact test, effect size, correction, and sample-size guidance, each with its
         rationale.
 
-        Without ``study_id`` this is the full reference table — every shape PHOENIX
+        Without ``study_id`` this is the full reference table  -  every shape PHOENIX
         knows how to prescribe, the browsable catalogue. With ``study_id``, it's
         filtered to the shape(s) that study's *own compiled protocol* actually calls
         for (read off ``analysisPlan[].recipes[]`` and mapped back through the same
-        shape→recipe table the compiler used to pick them) — "what analysis your
+        shape→recipe table the compiler used to pick them)  -  "what analysis your
         design calls for" was previously showing the full catalogue unconditionally
         on every study's Data tab, identical regardless of that study's actual
         design, which the researcher reads as bespoke guidance it isn't.
@@ -3144,193 +3036,24 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         for entry in (protocol or {}).get("analysisPlan") or []:
             recipe_ids.update(entry.get("recipes") or [])
         matched_shapes = shapes_from_recipe_ids(recipe_ids)
+        participants = (protocol or {}).get("participants", {})
+        participant_design = (
+            participants.get("design", "")
+            if isinstance(participants, dict)
+            else ""
+        )
+        # Domain-specific recipes answer the study's operational questions, while
+        # the prescription catalogue is keyed by statistical design shape. The
+        # protocol's participant design is the authoritative bridge when a
+        # recipe has no generic shape mapping.
+        if str(participant_design).lower() in {"within-subjects", "paired"}:
+            matched_shapes.add("paired")
         rows = [
             design_assistant.recommend_prescription(shape)
             for shape in design_shapes()
             if shape in matched_shapes
         ]
         return {"prescriptions": [r for r in rows if r is not None]}
-
-
-    def _owner_membership(identity: auth.Identity, s: Session) -> Membership | None:
-        """Check if the caller is an owner on the implicit project."""
-        from middleware.authz import has_role
-
-        m = s.scalar(
-            select(Membership).where(
-                Membership.project_id == IMPLICIT_PROJECT_ID,
-                Membership.identity_sub == identity.sub,
-            )
-        )
-        if m is not None and has_role(m.role, "manage_members"):
-            return m
-        return None
-
-    @app.post(
-        "/templates/submissions",
-        dependencies=[Depends(resolve_identity)],
-    )
-    def submit_template(
-        body: TemplateSubmitIn,
-        identity: auth.Identity = Depends(resolve_identity),
-        s: Session = Depends(db),
-    ) -> dict:
-        """Submit a third-party template YAML for registry review (FR-TPL-5)."""
-
-        try:
-            loaded = yaml.safe_load(body.templateYaml)
-            if not isinstance(loaded, dict):
-                raise ValueError("template YAML must be a mapping")
-            problems = template_registry.validate_template(loaded)
-        except yaml.YAMLError as exc:
-            raise HTTPException(422, f"invalid YAML: {exc}") from exc
-        except Exception as exc:
-            raise HTTPException(422, str(exc)) from exc
-        if problems:
-            raise HTTPException(
-                422, f"template validation failed: {'; '.join(problems)}"
-            )
-
-        row = TemplateSubmission(
-            submitter_sub=identity.sub,
-            name=body.name,
-            template_yaml=body.templateYaml,
-            status="pending",
-            created_at=now(),
-        )
-        s.add(row)
-        s.commit()
-        return {
-            "id": row.id,
-            "name": row.name,
-            "status": row.status,
-            "createdAt": row.created_at,
-        }
-
-    @app.get("/templates/submissions")
-    def list_template_submissions(
-        identity: auth.Identity = Depends(resolve_identity),
-        s: Session = Depends(db),
-    ) -> dict:
-        """List template submissions (FR-TPL-5)."""
-        owner = _owner_membership(identity, s)
-        if owner is not None:
-            rows = s.scalars(
-                select(TemplateSubmission).order_by(
-                    TemplateSubmission.created_at.desc()
-                )
-            )
-        else:
-            rows = s.scalars(
-                select(TemplateSubmission)
-                .where(TemplateSubmission.submitter_sub == identity.sub)
-                .order_by(TemplateSubmission.created_at.desc())
-            )
-        items = []
-        for r in rows:
-            items.append(
-                {
-                    "id": r.id,
-                    "name": r.name,
-                    "submitterSub": r.submitter_sub,
-                    "status": r.status,
-                    "reviewerSub": r.reviewer_sub or None,
-                    "reviewComment": r.review_comment or None,
-                    "createdAt": r.created_at,
-                    "reviewedAt": r.reviewed_at or None,
-                }
-            )
-        return {"submissions": items, "count": len(items)}
-
-    @app.get(
-        "/templates/submissions/{sub_id}",
-        dependencies=[Depends(resolve_identity)],
-    )
-    def get_template_submission(
-        sub_id: int,
-        identity: auth.Identity = Depends(resolve_identity),
-        s: Session = Depends(db),
-    ) -> dict:
-        """View a single template submission and its full YAML."""
-        row = s.scalar(
-            select(TemplateSubmission).where(TemplateSubmission.id == sub_id)
-        )
-        if row is None:
-            raise HTTPException(404, "submission not found")
-        owner = _owner_membership(identity, s)
-        if row.submitter_sub != identity.sub and owner is None:
-            raise HTTPException(403, "not your submission")
-        return {
-            "id": row.id,
-            "name": row.name,
-            "submitterSub": row.submitter_sub,
-            "status": row.status,
-            "templateYaml": row.template_yaml,
-            "reviewerSub": row.reviewer_sub or None,
-            "reviewComment": row.review_comment or None,
-            "createdAt": row.created_at,
-            "reviewedAt": row.reviewed_at or None,
-        }
-
-    @app.post(
-        "/templates/submissions/{sub_id}/decision",
-        dependencies=[Depends(resolve_identity)],
-    )
-    def decide_template_submission(
-        sub_id: int,
-        body: TemplateDecisionIn,
-        identity: auth.Identity = Depends(resolve_identity),
-        s: Session = Depends(db),
-    ) -> dict:
-        """Approve or reject a template submission (FR-TPL-5, owner only)."""
-        owner = _owner_membership(identity, s)
-        if owner is None:
-            raise HTTPException(403, "only project owners may review submissions")
-
-        row = s.scalar(
-            select(TemplateSubmission).where(TemplateSubmission.id == sub_id)
-        )
-        if row is None:
-            raise HTTPException(404, "submission not found")
-        if row.status != "pending":
-            raise HTTPException(409, f"submission already {row.status}")
-
-        row.status = body.status
-        row.reviewer_sub = identity.sub
-        row.review_comment = body.reviewComment
-        row.reviewed_at = now()
-
-        if body.status == "approved":
-            try:
-                loaded = yaml.safe_load(row.template_yaml)
-                if not isinstance(loaded, dict):
-                    raise ValueError("template YAML must be a mapping")
-                problems = template_registry.validate_template(loaded)
-                if problems:
-                    raise ValueError(f"validation failed: {'; '.join(problems)}")
-                repo = Path(__file__).resolve().parent.parent.parent.parent
-                reg_dir = repo / "templates" / "registry"
-                reg_dir.mkdir(parents=True, exist_ok=True)
-                slug = row.name.lower().replace(" ", "-").replace("/", "-")
-                dest = reg_dir / f"submission-{row.id}-{slug}.yaml"
-                if dest.exists():
-                    raise ValueError(f"file {dest.name} already exists in registry")
-                dest.write_text(
-                    yaml.safe_dump(loaded, sort_keys=False, default_flow_style=False)
-                )
-            except Exception as exc:
-                s.rollback()
-                raise HTTPException(422, str(exc)) from exc
-
-        s.commit()
-        return {
-            "id": row.id,
-            "name": row.name,
-            "status": row.status,
-            "reviewerSub": row.reviewer_sub,
-            "reviewComment": row.review_comment or None,
-            "reviewedAt": row.reviewed_at,
-        }
 
 
     def _conversation_seq(s: Session, study_id: str) -> int:
@@ -3365,13 +3088,18 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 steer=body.steer,
             )
         except design_assistant.ModelUnavailable as exc:
-            s.commit()
             log.info("design turn unanswered: %s", exc)
-            return {
-                "researcherTurnId": researcher.id,
-                "platformTurnId": "",
-                **design_assistant.holding_turn(str(exc)),
-            }
+            # Persisted like any other reply, not held in memory only. The
+            # unpersisted version was the researcher's own question surviving
+            # a reload while the platform's explanation of why it went
+            # unanswered did not  -  so the exact moment a plain answer mattered
+            # most was the one moment it was allowed to vanish. `source:
+            # "unavailable"` still marks it as neither grounded nor scripted;
+            # the client already renders that source as "Not answered"
+            # (StreamingTurn.tsx) rather than as a real reply.
+            return _persist_platform_turn(
+                s, study_id, researcher, design_assistant.holding_turn(str(exc))
+            )
         return _persist_platform_turn(s, study_id, researcher, reply)
 
     def _append_researcher_turn(
@@ -3441,9 +3169,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 )
             )
         s.commit()
-        presence.hub.publish(
-            study_id, "study", {"changed": "conversation", "turnId": platform.id}
-        )
         return {
             "researcherTurnId": researcher.id,
             "platformTurnId": platform.id,
@@ -3510,16 +3235,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 # close the stream with a normal `done` frame carrying the holding turn
                 # - an `error` frame would leave the thread looking broken rather than
                 # waiting.
-                s.commit()
+                #
+                # Persisted, same as the blocking endpoint's branch just above
+                # and for the same reason: unpersisted, a reload kept the
+                # researcher's question on screen and silently dropped the one
+                # sentence explaining why nothing answered it.
                 log.info("conversation turn unanswered: %s", exc)
-                yield _sse(
-                    "done",
-                    {
-                        "researcherTurnId": researcher.id,
-                        "platformTurnId": "",
-                        **design_assistant.holding_turn(str(exc)),
-                    },
+                payload = _persist_platform_turn(
+                    s, study_id, researcher, design_assistant.holding_turn(str(exc))
                 )
+                yield _sse("done", payload)
             except Exception as exc:
                 log.exception("streaming conversation turn failed")
                 s.rollback()
@@ -3532,44 +3257,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "Cache-Control": "no-store",
                 "X-Accel-Buffering": "no",
             },
-        )
-
-    @app.get(
-        "/studies/{study_id}/presence/stream",
-        dependencies=[Depends(require_project_for_study("view"))],
-    )
-    def presence_stream(
-        study_id: str,
-        identity: auth.Identity = Depends(resolve_identity),
-    ) -> StreamingResponse:
-        """Who else is in this study, and a push when it changes."""
-
-        def frames():
-            viewer = presence.hub.subscribe(
-                study_id, identity.sub, identity.display_name, now()
-            )
-            try:
-                yield _sse("hello", {"viewerId": viewer.viewer_id})
-                yield _sse("presence", {"viewers": presence.hub.viewers(study_id)})
-                while True:
-                    try:
-                        event, data = viewer.events.get(
-                            timeout=presence.KEEPALIVE_SECONDS
-                        )
-                    except queue.Empty:
-                        yield ": keepalive\n\n"
-                        continue
-                    yield _sse(event, data)
-                    if viewer.dropped:
-                        missed, viewer.dropped = viewer.dropped, 0
-                        yield _sse("dropped", {"count": missed})
-            finally:
-                presence.hub.unsubscribe(study_id, viewer.viewer_id)
-
-        return StreamingResponse(
-            frames(),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
 
     @app.get(
@@ -3603,6 +3290,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     "reason": str(mv.patch.get("reason") or ""),
                 }
             moves_by_turn[mv.turn_id].append(wire)
+
+        study_refs = set(
+            s.scalars(select(Paper.paper_ref).where(Paper.study_id == study_id))
+        )
+
+        def current_recommendations(recommendations: list | None) -> list:
+            return [
+                {
+                    **recommendation,
+                    "inStudy": recommendation.get("ref") in study_refs,
+                }
+                for recommendation in (recommendations or [])
+            ]
+
         return {
             "studyId": study_id,
             "turns": [
@@ -3614,14 +3315,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     "text": "" if t.redacted else t.text,
                     "redacted": bool(t.redacted),
                     "moves": moves_by_turn.get(t.id, []),
-                    "recommendations": t.recommendations or [],
+                    "recommendations": current_recommendations(t.recommendations),
                     "source": t.source,
                 }
                 for t in turns
             ],
             # Recomputed the same way a fresh turn computes it
-            # (`design_assistant.turn_stance`) — otherwise a reload blanks the line the
-            # UI keeps this for, until the next turn is sent.
+            # (`design_assistant.turn_stance`)  -  otherwise a reload blanks the line
+            # the UI keeps this for, until the next turn is sent.
             "understanding": elicitation.understanding_summary(
                 elicitation.assess_understanding(
                     design_assistant.researcher_texts(s, study_id)
@@ -3637,7 +3338,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         study_id: str, move_id: str, body: MoveDecisionIn, s: Session = Depends(db)
     ) -> dict:
         """
-        Accept, reject, or reopen ("proposed") a design move (FR-CONV-1.2) — undo is
+        Accept, reject, or reopen ("proposed") a design move (FR-CONV-1.2)  -  undo is
         just deciding "proposed" again.
         """
         if body.status not in ("accepted", "rejected", "proposed"):
@@ -3676,16 +3377,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 if got is not None:
                     adopted.append(got)
         s.commit()
-        presence.hub.publish(
-            study_id,
-            "study",
-            {
-                "changed": "move",
-                "moveId": move_id,
-                "status": mv.status,
-                "papersAdded": adopted,
-            },
-        )
         return {"moveId": move_id, "status": mv.status, "papersAdded": adopted}
 
     @app.post(
@@ -3754,7 +3445,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         membership: Membership = Depends(require_project_for_study("apply_draft")),
         s: Session = Depends(db),
     ) -> dict:
-        """Apply a compiled diff — the audited step (FR-CONV-3.3/F3.3)."""
+        """Apply a compiled diff  -  the audited step (FR-CONV-3.3/F3.3)."""
         comp = s.get(Compilation, body.compilationId)
         if comp is None or comp.study_id != study_id:
             raise HTTPException(404, "compilation not found")
@@ -3764,19 +3455,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "this draft did not pass validation and cannot be applied. "
                 f"Resolve: {comp.errors or comp.unresolved}",
             )
-
-        evo = s.get(StudyEvolution, study_id)
-        is_amendment = evo is not None and bool(evo.ethics_approved_at)
-        amendment_out: dict | None = None
-        if is_amendment:
-            if str(membership.role) != authz.Role.OWNER.value:
-                raise HTTPException(
-                    403,
-                    "This study has ethics approval, so changing its protocol "
-                    "is an amendment that only an owner may approve. Ask an "
-                    "owner to approve it.",
-                )
-            amendment_out = _record_amendment(s, evo, comp, body)
 
         s.add(
             ApprovalEvent(
@@ -3796,67 +3474,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         draft.compilation_id = comp.id
         draft.updated_at = now()
         s.commit()
-        presence.hub.publish(
-            study_id, "study", {"changed": "draft", "compilationId": comp.id}
-        )
-        out: dict = {"applied": True, "compilationId": comp.id}
-        if amendment_out is not None:
-            out["amendment"] = amendment_out
-        return out
-
-    def _record_amendment(
-        s: Session, evo: StudyEvolution, comp: Compilation, body: ApproveIn
-    ) -> dict:
-        """
-        Write the Amendment record for a post-ethics application and advance the study's
-        approved snapshot + revision.
-        """
-        before = yaml.safe_load(evo.approved_yaml) or {}
-        after = yaml.safe_load(comp.draft_yaml) or {}
-        relevant, reasons = evolution.consent_relevance(before, after)
-        changes = evolution.change_summary(before, after)
-        grounding = sorted(
-            {
-                ref
-                for mv in s.scalars(
-                    select(DesignMoveRow).where(DesignMoveRow.id.in_(comp.move_ids))
-                )
-                for g in (mv.grounding or [])
-                if (ref := g.get("ref")) and ref != "none"
-            }
-        )
-        from_v = evo.current_version
-        to_v = from_v + 1
-        amend = Amendment(
-            id=secrets.token_hex(8),
-            study_id=evo.study_id,
-            compilation_id=comp.id,
-            from_version=from_v,
-            to_version=to_v,
-            summary=changes[0] if changes else "protocol amendment",
-            changes=changes,
-            rationale=body.rationale,
-            grounding=grounding,
-            consent_relevant=int(relevant),
-            consent_reasons=reasons,
-            approved_by=body.approvedBy,
-            role=authz.Role.OWNER.value,
-            created_at=now(),
-        )
-        s.add(amend)
-        evo.current_version = to_v
-        evo.approved_yaml = comp.draft_yaml
-        if relevant:
-            evo.pending_reapproval = amend.id
-        evo.updated_at = now()
-        return {
-            "amendmentId": amend.id,
-            "fromVersion": from_v,
-            "toVersion": to_v,
-            "consentRelevant": relevant,
-            "consentReasons": reasons,
-            "requiresReapproval": relevant,
-        }
+        return {"applied": True, "compilationId": comp.id}
 
     @app.get(
         "/studies/{study_id}/conversation/export",
@@ -3864,8 +3482,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     )
     def export_elicitation(study_id: str, s: Session = Depends(db)) -> dict:
         """
-        The elicitation record (FR-CONV-6): the full chain from idea to specification —
-        turns, moves + grounding, compilations, approvals, and the current draft —
+        The elicitation record (FR-CONV-6): the full chain from idea to specification  -
+        turns, moves + grounding, compilations, approvals, and the current draft  -
         captured by construction, not reconstructed.
         """
         conv = get_conversation(study_id, s)
@@ -3894,24 +3512,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 select(ApprovalEvent).where(ApprovalEvent.study_id == study_id)
             )
         ]
-        amendments = [
-            _amendment_json(a)
-            for a in s.scalars(
-                select(Amendment)
-                .where(Amendment.study_id == study_id)
-                .order_by(Amendment.from_version)
-            )
-        ]
         draft = s.get(ProtocolDraftRow, study_id)
         return {
             "studyId": study_id,
             "turns": conv["turns"],
             "compilations": compilations,
             "approvals": approvals,
-            # The elicitation record now carries design and amendment history (FR-CONV-6
-            # extended by amendment hunks); redaction never unmakes a decision, so
-            # amendments survive a redacted turn intact.
-            "amendments": amendments,
             "currentDraft": draft.yaml if draft else "",
         }
 
@@ -3993,31 +3599,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             },
         )
 
-    @app.get(
-        "/studies/{study_id}/ethics-package",
-        dependencies=[Depends(require_project_for_study("view"))],
-    )
-    def download_ethics_package(study_id: str, s: Session = Depends(db)):
-        """The study's ethics package as a Markdown download."""
-        proto = _resolve_study_protocol(s, study_id)
-        if proto is None:
-            raise HTTPException(
-                409,
-                f"study {study_id!r} has no compiled protocol yet. "
-                "Approve a draft in the design conversation first",
-            )
-        body = ethics_package.build_ethics_package(proto)
-        return Response(
-            content=body.encode("utf-8"),
-            media_type="text/markdown; charset=utf-8",
-            headers={
-                "Content-Disposition": (
-                    f'attachment; filename="{study_id}-ethics-package.md"'
-                ),
-                "Cache-Control": "no-store",
-            },
-        )
-
 
     @app.post(
         "/studies/{study_id}/simulate",
@@ -4030,7 +3611,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         s: Session = Depends(db),
     ) -> dict:
         """Synthetic dry run: N synthetic participants through the real ingest path."""
-        from middleware.simulation import PROFILES, simulate_into
+        from middleware.simulation import PROFILES, run_plan_summary, simulate_into
 
         proto = _resolve_study_protocol(s, study_id)
         if proto is None:
@@ -4058,38 +3639,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             start=clock(),
         )
         outcome["studyId"] = study_id
+        # The half that answers the researcher's real question. `simulate_into`
+        # committed through the `db` dependency, so the rows are already there
+        # to analyse  -  and they are the same joined rows the dataset export
+        # hands back, not a parallel construction.
+        s.flush()
+        outcome["plan"] = run_plan_summary(proto, _joined_rows(s), study_id)
         return outcome
 
-
-    @app.post(
-        "/studies/{study_id}/ethics-approval",
-        dependencies=[Depends(require_project_for_study("freeze"))],
-    )
-    def approve_ethics(study_id: str, s: Session = Depends(db)) -> dict:
-        """
-        Record that the study's current draft has ethics approval (owner, FR-PLAT-2).
-        """
-        draft = s.get(ProtocolDraftRow, study_id)
-        if draft is None or not draft.yaml:
-            raise HTTPException(
-                409,
-                "approve a compiled protocol draft before recording ethics "
-                "approval. There is nothing to freeze yet.",
-            )
-        evo = s.get(StudyEvolution, study_id)
-        if evo is None:
-            evo = StudyEvolution(study_id=study_id, current_version=1)
-            s.add(evo)
-        evo.ethics_approved_at = now()
-        evo.approved_yaml = draft.yaml
-        evo.current_version = evo.current_version or 1
-        evo.pending_reapproval = ""
-        evo.updated_at = now()
-        s.commit()
-        return {
-            "ethicsApprovedAt": evo.ethics_approved_at,
-            "version": evo.current_version,
-        }
 
     @app.post(
         "/studies/{study_id}/sessions/start",
@@ -4098,9 +3655,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def start_session(
         study_id: str, body: SessionStartIn, s: Session = Depends(db)
     ) -> dict:
-        """
-        Open a data-collection session under the study's current revision (FR-CONV-4).
-        """
+        """Open a data-collection session under the study's protocol (FR-CONV-4)."""
         existing = s.get(SessionOpen, body.sessionId)
         if existing is not None:
             return {
@@ -4108,110 +3663,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "protocolVersion": existing.protocol_version,
                 "resumed": True,
             }
-        evo = s.get(StudyEvolution, study_id)
-        if evo is not None and evo.pending_reapproval:
-            raise HTTPException(
-                409,
-                "New sessions are paused: a consent-relevant amendment is "
-                "awaiting ethics re-approval. Upload the re-approval to resume; "
-                "already-collected data and any open sessions are unaffected.",
-            )
-        version = evo.current_version if evo is not None else 1
         s.add(
             SessionOpen(
                 session_id=body.sessionId,
                 study_id=study_id,
-                protocol_version=version,
+                protocol_version=1,
                 opened_at=now(),
             )
         )
         s.commit()
         return {
             "sessionId": body.sessionId,
-            "protocolVersion": version,
+            "protocolVersion": 1,
             "resumed": False,
         }
-
-    @app.post(
-        "/studies/{study_id}/reapproval",
-        dependencies=[Depends(require_project_for_study("freeze"))],
-    )
-    def record_reapproval(
-        study_id: str, body: ReapprovalIn, s: Session = Depends(db)
-    ) -> dict:
-        """
-        Record the updated ethics artifact that lifts a consent-relevant amendment's
-        session pause (owner, F4.1).
-        """
-        evo = s.get(StudyEvolution, study_id)
-        if evo is None or not evo.pending_reapproval:
-            raise HTTPException(
-                409, "no amendment on this study is awaiting re-approval."
-            )
-        amend = s.get(Amendment, evo.pending_reapproval)
-        if amend is not None:
-            amend.reapproval_artifact = body.artifact or "ethics-reapproval"
-            amend.reapproved_at = now()
-        evo.pending_reapproval = ""
-        evo.updated_at = now()
-        s.commit()
-        return {"reapproved": True, "amendmentId": amend.id if amend else ""}
-
-    @app.get(
-        "/studies/{study_id}/amendments",
-        dependencies=[Depends(require_project_for_study("view"))],
-    )
-    def list_amendments(study_id: str, s: Session = Depends(db)) -> dict:
-        """
-        The amendment history (FR-CONV-4.6): versions, summaries, approvers, artifacts —
-        a quiet record that evolution is normal.
-        """
-        evo = s.get(StudyEvolution, study_id)
-        amendments = [
-            _amendment_json(a)
-            for a in s.scalars(
-                select(Amendment)
-                .where(Amendment.study_id == study_id)
-                .order_by(Amendment.from_version)
-            )
-        ]
-        return {
-            "studyId": study_id,
-            "ethicsApprovedAt": evo.ethics_approved_at if evo else "",
-            "currentVersion": evo.current_version if evo else 1,
-            "pendingReapproval": evo.pending_reapproval if evo else "",
-            "amendments": amendments,
-        }
-
-    @app.get(
-        "/studies/{study_id}/amendments/{amendment_id}/summary",
-        dependencies=[Depends(require_project_for_study("view"))],
-    )
-    def amendment_summary(
-        study_id: str, amendment_id: str, s: Session = Depends(db)
-    ) -> PlainTextResponse:
-        """
-        The ethics-board amendment delta as Markdown (FR-CONV-4.3): what changed, why,
-        consent impact — generated deterministically from the amendment record (FR-ANA-6
-        style), the document S1 sends S3.
-        """
-        amend = s.get(Amendment, amendment_id)
-        if amend is None or amend.study_id != study_id:
-            raise HTTPException(404, "amendment not found")
-        doc = evolution.amendment_summary_doc(
-            study_id=study_id,
-            from_version=amend.from_version,
-            to_version=amend.to_version,
-            rationale=amend.rationale,
-            changes=amend.changes,
-            consent_relevant=bool(amend.consent_relevant),
-            consent_reasons=amend.consent_reasons,
-            grounding=amend.grounding,
-            approved_by=amend.approved_by,
-            approved_at=amend.created_at,
-        )
-        return PlainTextResponse(doc, media_type="text/markdown")
-
 
     @app.get("/health")
     def health() -> dict:
@@ -4333,42 +3798,6 @@ def _session_gap_facts(seqs_by_source: dict[str, list[int]]) -> dict:
         "complete": bool(completes) and all(completes),
     }
 
-
-def _amendment_json(a: Amendment) -> dict:
-    """
-    One amendment row as JSON (FR-CONV-4): version delta, summary, consent verdict +
-    reasons, approver, and the re-approval artifact once uploaded.
-    """
-    return {
-        "id": a.id,
-        "compilationId": a.compilation_id,
-        "fromVersion": a.from_version,
-        "toVersion": a.to_version,
-        "summary": a.summary,
-        "changes": a.changes,
-        "rationale": a.rationale,
-        "grounding": a.grounding,
-        "consentRelevant": bool(a.consent_relevant),
-        "consentReasons": a.consent_reasons,
-        "approvedBy": a.approved_by,
-        "role": a.role,
-        "reapprovalArtifact": a.reapproval_artifact or None,
-        "reapprovedAt": a.reapproved_at or None,
-        "at": a.created_at,
-    }
-
-
-def _finding_json(f: Finding) -> dict:
-    return {
-        "id": f.id,
-        "at": f.at,
-        "source": f.source,
-        "kind": f.kind,
-        "requirementId": f.requirement_id,
-        "message": f.message,
-        "context": f.context,
-        "status": f.status,
-    }
 
 
 def _event_json(e: Event) -> dict:

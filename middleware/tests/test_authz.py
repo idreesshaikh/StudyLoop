@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from middleware.app import create_app
+from middleware.app import _slug_from_text, create_app
 from middleware.auth import Identity
 from middleware.authz import CAPABILITIES, ROLE_RANK, Role, has_role
 from middleware.db import make_session_factory
@@ -70,7 +70,7 @@ def add_member(client, slug, owner, sub, role) -> None:
 
 def test_matrix_is_data_every_role_capability_pair():
     """
-    has_role agrees with the rank ordering for every capability × role — iterating the
+    has_role agrees with the rank ordering for every capability × role  -  iterating the
     dict is what makes an untested capability impossible.
     """
     for capability, required in CAPABILITIES.items():
@@ -126,9 +126,59 @@ def test_created_project_has_the_same_shape_as_a_listed_one(client):
     assert created["studyCount"] == 0
 
 
+def test_slug_from_text_backs_off_to_a_word_boundary():
+    """
+    A study name is often a whole typed sentence (the "describe your study"
+    opening question), not a short title  -  a hard character cut lands
+    mid-word as often as not, and that becomes the study's permanent id.
+    """
+    long = "Does AI pair programming change debugging time, comparing telemetry?"
+    assert _slug_from_text(long, 40) == "does-ai-pair-programming-change"
+    # No boundary within the limit at all: the hard cut is the only option.
+    assert _slug_from_text("supercalifragilisticexpialidocious", 10) == (
+        "supercalif"
+    )
+    # Short text well under the limit is untouched.
+    assert _slug_from_text("Hello World", 40) == "hello-world"
+
+
+def test_study_name_from_a_long_sentence_keeps_whole_words(client):
+    slug = make_project(client, "alice", "Sentence lab")
+    long = "Does AI pair programming change debugging time, comparing telemetry?"
+    made = client.post(
+        f"/projects/{slug}/studies", json={"name": long}, headers=bearer("alice")
+    )
+    assert made.status_code == 200, made.text
+    words = {w.strip(",?").lower() for w in long.split()}
+    last_word = made.json()["id"].split("-")[-1]
+    assert last_word in words
+
+
+def test_reposting_personal_reuses_the_existing_project(client):
+    """
+    Every "quick start" entry point posts {name: "Personal"} to land the caller in
+    their one implicit project  -  the second and later calls must return the same
+    project (with an accurate studyCount), not 500 on a nonexistent relationship.
+    """
+    first = client.post("/projects", json={"name": "Personal"}, headers=bearer("dee"))
+    assert first.status_code == 200, first.text
+
+    made = client.post(
+        f"/projects/{first.json()['slug']}/studies",
+        json={"name": "One"},
+        headers=bearer("dee"),
+    )
+    assert made.status_code == 200, made.text
+
+    second = client.post("/projects", json={"name": "Personal"}, headers=bearer("dee"))
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["studyCount"] == 1
+
+
 def test_delete_study_is_owner_only_and_removes_it(client):
     slug = make_project(client, "alice", "Lab")
-    add_member(client, slug, "alice", "rea", "researcher")
+    add_member(client, slug, "alice", "rea", "member")
     made = client.post(
         f"/projects/{slug}/studies", json={"name": "Doomed"}, headers=bearer("rea")
     )
@@ -146,17 +196,16 @@ def test_delete_study_is_owner_only_and_removes_it(client):
     assert gone.status_code == 404
 
 
-def test_a_studys_library_is_not_open_to_viewers(client):
-    """A viewer reads a study; they do not edit its library."""
+def test_a_studys_library_is_closed_to_non_members(client):
+    """A member edits a study's library; a stranger cannot even read it."""
     slug = make_project(client, "alice", "Lab")
-    add_member(client, slug, "alice", "rea", "researcher")
-    add_member(client, slug, "alice", "vic", "viewer")
+    add_member(client, slug, "alice", "rea", "member")
     study_id = client.post(
         f"/projects/{slug}/studies", json={"name": "Library"}, headers=bearer("alice")
     ).json()["id"]
     ref = "arxiv:2507.09089"
 
-    for sub in ("alice", "rea", "vic"):
+    for sub in ("alice", "rea"):
         assert (
             client.get(
                 f"/studies/{study_id}/papers/{ref}/links", headers=bearer(sub)
@@ -176,18 +225,17 @@ def test_a_studys_library_is_not_open_to_viewers(client):
     ):
         call = getattr(client, method)
         kwargs = {"json": {"targets": ["RQ-1"]}} if method == "put" else {}
-        assert call(path, headers=bearer("vic"), **kwargs).status_code == 403
-        # A researcher passes the gate (the DELETE then 404s on a paper that was never
-        # ingested — the point is which side of the gate they land).
+        # A member passes the gate (the DELETE then 404s on a paper that was never
+        # ingested  -  the point is which side of the gate they land).
         allowed = call(path, headers=bearer("rea"), **kwargs)
         assert allowed.status_code in (200, 404), allowed.text
+        assert call(path, headers=bearer("stranger"), **kwargs).status_code == 403
 
 
 def test_view_capability_across_roles(client):
     slug = make_project(client, "alice", "Lab")
-    add_member(client, slug, "alice", "rea", "researcher")
-    add_member(client, slug, "alice", "vic", "viewer")
-    for sub in ("alice", "rea", "vic"):
+    add_member(client, slug, "alice", "rea", "member")
+    for sub in ("alice", "rea"):
         assert client.get(f"/projects/{slug}", headers=bearer(sub)).status_code == 200
     stranger = client.get(f"/projects/{slug}", headers=bearer("stranger"))
     assert stranger.status_code == 403
@@ -195,34 +243,31 @@ def test_view_capability_across_roles(client):
 
 def test_manage_members_is_owner_only_with_uniform_403(client):
     slug = make_project(client, "alice", "Lab")
-    add_member(client, slug, "alice", "rea", "researcher")
-    add_member(client, slug, "alice", "vic", "viewer")
-    for sub in ("rea", "vic"):
-        res = client.patch(
-            f"/projects/{slug}/members/vic",
-            json={"role": "researcher"},
-            headers=bearer(sub),
-        )
-        assert res.status_code == 403
-        detail = res.json()["detail"]
-        assert detail and "role" in detail.lower()
+    add_member(client, slug, "alice", "rea", "member")
+    res = client.patch(
+        f"/projects/{slug}/members/rea",
+        json={"role": "owner"},
+        headers=bearer("rea"),
+    )
+    assert res.status_code == 403
+    detail = res.json()["detail"]
+    assert detail and "role" in detail.lower()
 
 
-def test_researcher_can_invite_but_not_mint_owner(client):
+def test_member_can_invite_but_not_mint_owner(client):
     slug = make_project(client, "alice", "Lab")
-    add_member(client, slug, "alice", "rea", "researcher")
-    add_member(client, slug, "alice", "vic", "viewer")
+    add_member(client, slug, "alice", "rea", "member")
 
     ok = client.post(
         f"/projects/{slug}/invitations",
-        json={"role": "researcher"},
+        json={"role": "member"},
         headers=bearer("rea"),
     )
     assert ok.status_code == 200
     assert ok.json()["url"].startswith("/invitations/")
-    assert ok.json()["role"] == "researcher"
+    assert ok.json()["role"] == "member"
 
-    # A researcher cannot escalate by inviting an owner.
+    # A member cannot escalate by inviting an owner.
     escalate = client.post(
         f"/projects/{slug}/invitations",
         json={"role": "owner"},
@@ -230,18 +275,10 @@ def test_researcher_can_invite_but_not_mint_owner(client):
     )
     assert escalate.status_code == 403
 
-    # A viewer cannot invite at all.
-    denied = client.post(
-        f"/projects/{slug}/invitations",
-        json={"role": "viewer"},
-        headers=bearer("vic"),
-    )
-    assert denied.status_code == 403
-
 
 def test_delete_is_owner_only(client):
     slug = make_project(client, "alice", "Lab")
-    add_member(client, slug, "alice", "rea", "researcher")
+    add_member(client, slug, "alice", "rea", "member")
     assert (
         client.request(
             "DELETE",
@@ -277,7 +314,7 @@ def test_delete_requires_typed_confirmation(client):
 
 def test_delete_project_removes_its_studies(client):
     """
-    studies.project_id carries a real FK with no ON DELETE CASCADE — Postgres (the
+    studies.project_id carries a real FK with no ON DELETE CASCADE  -  Postgres (the
     production database) 500s on a dangling reference if a project's studies aren't
     cascaded first.
     """
@@ -305,7 +342,7 @@ def test_cross_project_access_refused(client):
     p1 = make_project(client, "alice", "One")
     make_project(client, "bob", "Two")
     p2 = client.get("/projects", headers=bearer("bob")).json()[0]["slug"]
-    # Alice is not a member of Bob's project — she can't read or delete it.
+    # Alice is not a member of Bob's project  -  she can't read or delete it.
     assert client.get(f"/projects/{p2}", headers=bearer("alice")).status_code == 403
     assert (
         client.request(
@@ -334,7 +371,7 @@ def test_every_project_scoped_route_carries_the_choke_point(client):
         ("POST", "/invitations/{token}/accept"),
         ("GET", "/me"),
         # The participant's editor holds a session credential, never a project identity,
-        # so this one is gated on that credential instead (it 401s without it) — see
+        # so this one is gated on that credential instead (it 401s without it)  -  see
         # get_capture_config's docstring, FR-INST-21.
         ("GET", "/studies/{study_id}/capture-config"),
     }
@@ -399,13 +436,13 @@ def test_invitation_link_is_reusable_until_revoked(client):
     slug = make_project(client, "alice", "Lab")
     inv = client.post(
         f"/projects/{slug}/invitations",
-        json={"role": "researcher"},
+        json={"role": "member"},
         headers=bearer("alice"),
     ).json()
     token = inv["token"]
     first = client.post(f"/invitations/{token}/accept", headers=bearer("rea"))
     assert first.status_code == 200
-    # A second person can use the same link — sharing, not single-use.
+    # A second person can use the same link  -  sharing, not single-use.
     second = client.post(f"/invitations/{token}/accept", headers=bearer("bob"))
     assert second.status_code == 200
     home = client.get(f"/projects/{slug}", headers=bearer("alice")).json()
@@ -420,7 +457,7 @@ def test_expired_invitation_is_refused(client, tmp_path):
     slug = make_project(client, "alice", "Lab")
     inv = client.post(
         f"/projects/{slug}/invitations",
-        json={"role": "researcher"},
+        json={"role": "member"},
         headers=bearer("alice"),
     ).json()
     factory = make_session_factory(tmp_path / "authz.sqlite3")
@@ -616,9 +653,117 @@ def test_the_demo_project_cannot_be_written_to(client):
     )
 
 
+def test_status_only_reports_this_study_s_sessions(client):
+    """
+    `/status` read `Event` with no study scoping at all: it grouped every event
+    row in the database by session and returned the lot, so one project's Data
+    tab listed another project's sessions and participants. `/sessions` had
+    closed exactly this leak; `/status` answers the same question and never got
+    the same treatment. Both now share `_session_scope`.
+    """
+    from middleware.demo import DEMO_STUDY_ID, seed_demo
+
+    seed_demo(f"sqlite:///{client.db_path}")
+    client.post("/ingest/events", json=[_event(0, "S-sample-001", "P01")])
+
+    slug = make_project(client, "alice", "Other lab")
+    # `/status` needs a protocol before it will report anything, so this study
+    # is seeded with a minimal one  -  the leak being tested is about whose
+    # sessions come back, not about protocol resolution.
+    mine = client.post(
+        f"/projects/{slug}/studies",
+        json={
+            "name": "Mine",
+            "protocol": {
+                "protocolVersion": 4,
+                "study": {"id": "mine", "title": "Mine"},
+                "researchQuestions": [{"id": "RQ-1", "text": "A question?"}],
+                "conditions": ["ai-assisted"],
+                "participants": {"planned": 2, "design": "within-subjects"},
+                "phases": [{"name": "design", "gates": []}],
+            },
+        },
+        headers=bearer("alice"),
+    ).json()["id"]
+    client.post(
+        f"/studies/{mine}/sessions/start",
+        json={"sessionId": "S-mine-001"},
+        headers=bearer("alice"),
+    )
+    client.post("/ingest/events", json=[_event(0, "S-mine-001", "P09")])
+
+    mine_status = client.get(f"/studies/{mine}/status", headers=bearer("alice")).json()
+    assert [s["sessionId"] for s in mine_status["sessions"]] == ["S-mine-001"]
+
+    demo_status = client.get(
+        f"/studies/{DEMO_STUDY_ID}/status", headers=bearer("alice")
+    ).json()
+    assert "S-mine-001" not in [s["sessionId"] for s in demo_status["sessions"]]
+
+
+def test_the_demo_study_resolves_a_protocol(client):
+    """
+    The demo exists to be "one fully-built study anybody can look at", and every
+    panel that shows collected data  -  the whole Data tab, Planning, /status  -
+    gates on the study resolving a protocol. It never could: the seeder wrote a
+    project, a study row and session mappings but no protocol, and the boot
+    protocol (when one is loaded at all) is a different study id, so all three
+    resolution paths missed and /status 404'd on the one study seeded with real
+    sessions and metrics.
+    """
+    from middleware.demo import DEMO_STUDY_ID, seed_demo
+
+    seed_demo(f"sqlite:///{client.db_path}")
+
+    res = client.get(f"/studies/{DEMO_STUDY_ID}/protocol", headers=bearer("newcomer"))
+    assert res.status_code == 200, res.text
+    proto = res.json()
+    # The design the bundled sample sessions actually implement  -  P02 appears in
+    # both conditions, so a demo protocol claiming anything else would describe
+    # data the demo does not have.
+    assert proto["conditions"] == ["ai-assisted", "unassisted"]
+    assert proto["participants"]["design"] == "within-subjects"
+
+    status = client.get(f"/studies/{DEMO_STUDY_ID}/status", headers=bearer("newcomer"))
+    assert status.status_code == 200, status.text
+
+
+def test_the_demo_study_shows_the_design_record(client):
+    """The read-only demo includes the conversation it is meant to teach."""
+    from middleware.demo import DEMO_STUDY_ID, seed_demo
+
+    seed_demo(f"sqlite:///{client.db_path}")
+
+    conversation = client.get(
+        f"/studies/{DEMO_STUDY_ID}/conversation", headers=bearer("newcomer")
+    )
+    assert conversation.status_code == 200, conversation.text
+    turns = conversation.json()["turns"]
+    platform_turn = next(turn for turn in turns if turn["role"] == "platform")
+    assert platform_turn["source"] == "demo"
+    assert platform_turn["moves"]
+    assert platform_turn["recommendations"]
+
+
+def test_the_demo_study_shows_its_paired_prescription(client):
+    """Domain recipe IDs still resolve through the protocol's design shape."""
+    from middleware.demo import DEMO_STUDY_ID, seed_demo
+
+    seed_demo(f"sqlite:///{client.db_path}")
+
+    response = client.get(
+        f"/analysis/prescriptions?study_id={DEMO_STUDY_ID}",
+        headers=bearer("newcomer"),
+    )
+    assert response.status_code == 200, response.text
+    assert [row["designShape"] for row in response.json()["prescriptions"]] == [
+        "paired"
+    ]
+
+
 def test_the_demo_study_owns_the_sample_sessions(client):
     """
-    The seeded sample data belongs to the demo study, so it shows there — and nowhere
+    The seeded sample data belongs to the demo study, so it shows there  -  and nowhere
     else.
     """
     from middleware.demo import DEMO_STUDY_ID, seed_demo

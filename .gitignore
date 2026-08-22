@@ -34,9 +34,11 @@ shadow.git/
 
 # AI assistant state (local only)
 .claude/
+.codex/
 .agents/
 .impeccable/
 .playwright-mcp/
+skills-lock.json
 
 # Coverage artifacts (pytest-cov, CI metrics gate)
 .coverage
@@ -62,6 +64,8 @@ platform/.ds-shipped.css
 # Subagent-driven-development scratch: per-plan ledgers, briefs, review
 # packages. The git history is the record once a plan finishes.
 .superpowers/
+docs/superpowers/
+requirements/
 
 # Worked-example per-recipe outputs (docs/examples): figures, tables, and
 # per-recipe summaries regenerate with `python -m middleware simulate`;
@@ -71,3 +75,6 @@ docs/examples/pilot-2026/*/
 
 # Documentation site build output
 documentation/site/
+
+# Playwright CLI session logs/snapshots
+.playwright-cli/

@@ -19,7 +19,7 @@ import { STATE_BLOCK, STATE_LEGS, STATE_PENDING } from './pairing';
  *
  * Tree views rather than a webview, deliberately: they inherit VS Code's
  * theming, keyboard navigation, and screen-reader behaviour, which is most of
- * NFR-12's bar met by construction instead of re-implemented in HTML — and
+ * NFR-12's bar met by construction instead of re-implemented in HTML  -  and
  * they cannot execute anything, which matters on a surface that renders
  * server-supplied strings.
  *
@@ -32,12 +32,13 @@ import { STATE_BLOCK, STATE_LEGS, STATE_PENDING } from './pairing';
  *  own and cannot keep a finished session alive. */
 export interface SidebarSession {
   active: boolean;
+  /** The session is closed to capture while the end survey is on screen. */
+  ending?: boolean;
   paused: boolean;
-  remainingMs: number;
   participantId?: string;
   condition?: string;
   dataFile?: string;
-  /** Events written locally vs. mirrored upstream — a `seq` gap here is how
+  /** Events written locally vs. mirrored upstream  -  a `seq` gap here is how
    *  loss stays detectable (NFR-2), so it belongs on the participant's
    *  surface, not only in a log file. */
   written?: number;
@@ -57,13 +58,6 @@ const STATE_WORDS: Record<LegState, string> = {
   disabled: 'Off for this study',
   unavailable: 'Not part of this study',
 };
-
-function fmtRemaining(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
 
 /** One row. `kind` keeps the three providers' node types apart without a
  *  class hierarchy nobody needs. */
@@ -108,7 +102,7 @@ abstract class BaseProvider implements vscode.TreeDataProvider<Row> {
   protected abstract roots(): Row[];
 }
 
-/** View 1 — Session. The start/pause/end actions that were previously only
+/** View 1  -  Session. The start/pause/end actions that were previously only
  *  reachable through the status-bar quick-pick. */
 export class SessionView extends BaseProvider {
   constructor(
@@ -134,10 +128,28 @@ export class SessionView extends BaseProvider {
         ),
       ];
     }
+    if (s.ending) {
+      return [
+        new Row(
+          'Debrief in progress',
+          'Answer the questions to finish',
+          'comment-discussion',
+        ),
+        ...(s.participantId
+          ? [
+              new Row(
+                'You are',
+                `${s.participantId} · ${s.condition ?? ''}`.trim(),
+                'account',
+              ),
+            ]
+          : []),
+      ];
+    }
     const rows = [
       new Row(
         s.paused ? 'Paused' : 'Recording',
-        fmtRemaining(s.remainingMs) + ' left',
+        s.paused ? 'Timer paused' : 'Timer in status bar',
         s.paused ? 'debug-pause' : 'record',
       ),
     ];
@@ -173,7 +185,7 @@ export class SessionView extends BaseProvider {
   }
 }
 
-/** View 2 — Capture. All four legs, always. */
+/** View 2  -  Capture. All four legs, always. */
 export class CaptureView extends BaseProvider {
   constructor(private readonly context: vscode.ExtensionContext) {
     super();
@@ -233,7 +245,7 @@ export class CaptureView extends BaseProvider {
               ? t.currentValue
                 ? 'on'
                 : 'off'
-              : String(t.currentValue ?? '—'),
+              : String(t.currentValue ?? ' - '),
             t.consentRelevant ? 'shield' : undefined,
           ),
       );
@@ -261,7 +273,7 @@ export class CaptureView extends BaseProvider {
   }
 }
 
-/** View 3 — Data. Where it goes, and whether any of it went missing. */
+/** View 3  -  Data. Where it goes, and whether any of it went missing. */
 export class DataView extends BaseProvider {
   constructor(private readonly probe: SessionProbe) {
     super();
@@ -279,7 +291,7 @@ export class DataView extends BaseProvider {
       ),
       new Row(
         'Sent to the study server',
-        endpoint ? endpoint : 'not connected — local only',
+        endpoint ? endpoint : 'not connected  -  local only',
         endpoint ? 'cloud-upload' : 'circle-slash',
       ),
     ];

@@ -1,4 +1,4 @@
-/* Pure decision logic for the Obsidian-style constellation view — kept out
+/* Pure decision logic for the Obsidian-style constellation view  -  kept out
  * of the component so `verify-library.mjs` can assert every branch without
  * a DOM (the project has no component test tooling; see PROJECT_GUIDE /
  * docs/roadmap). `Constellation.tsx` is thin glue over these functions:
@@ -17,6 +17,19 @@ export const SETTLE_ALPHA0 = 0.35;
 export const SETTLE_DECAY_PER_FRAME = 0.94;
 export const SETTLE_MAX_MS = 1000;
 export const SETTLE_NODE_LIMIT = 150;
+/** Above this many nodes, always-on labels stop being legible and the view
+ * degrades to zoom-gated labels instead. Tuned well below `SETTLE_NODE_
+ * LIMIT`: a node without a parsed author list falls back to its title
+ * (Constellation.tsx's `nodeLabel`), which runs noticeably wider than an
+ * "Author, Year" string  -  at 150 nodes a real harvested neighbourhood
+ * (most of which lack authors) rendered as a solid wall of overlapping
+ * title text, worse than the zoom-gated behaviour it replaced. 40 keeps
+ * "always" for the genuinely small case (a new study and its first
+ * citations) legible; anything larger falls back to the pre-existing,
+ * already-legible hub-first zoom-gated reveal. */
+export const LABEL_ALWAYS_NODE_LIMIT = 40;
+
+export type LabelMode = "always" | "dense";
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -24,12 +37,12 @@ function clamp(v: number, lo: number, hi: number): number {
 
 /** Node size by degree, not raw citation count: hubs read as obviously
  * bigger, leaves stay dust-small, and a paper's centrality *to this study's
- * graph* is what's shown — not how well-cited it happens to be generally. */
+ * graph* is what's shown  -  not how well-cited it happens to be generally. */
 export function nodeRadius(degree: number): number {
   return clamp(NODE_RADIUS_MIN + 2.6 * Math.sqrt(Math.max(0, degree)), NODE_RADIUS_MIN, NODE_RADIUS_MAX);
 }
 
-/** Every node's neighbours, both directions — an edge kind doesn't matter
+/** Every node's neighbours, both directions  -  an edge kind doesn't matter
  * for adjacency, only for its rendered colour. */
 export function buildAdjacency(
   edges: { src: string; dst: string }[],
@@ -46,7 +59,7 @@ export function buildAdjacency(
   return adjacency;
 }
 
-/** The focused/hovered node plus its immediate neighbours — what lights up.
+/** The focused/hovered node plus its immediate neighbours  -  what lights up.
  * Empty when nothing is focused (the baseline, everything at rest). */
 export function activeNeighbourhood(
   focusRef: string | null,
@@ -66,9 +79,9 @@ export function nodeOpacity(ref: string, active: Set<string>): number {
 }
 
 /** An edge's state: `neutral` at rest, `incident` (touches the focused
- * node directly — reveal its real kind colour) or `dimmed` (anything else,
+ * node directly  -  reveal its real kind colour) or `dimmed` (anything else,
  * once something has focus) otherwise. Two neighbours of the focused node
- * that happen to cite each other are `dimmed`, not `incident` — "incident"
+ * that happen to cite each other are `dimmed`, not `incident`  -  "incident"
  * means touching the focus node itself, not merely inside its neighbourhood. */
 export function edgeState(
   src: string,
@@ -89,9 +102,10 @@ export function edgeOpacity(state: "neutral" | "incident" | "dimmed"): number {
 
 /** Whether a node's label shows: always for the selected node or the
  * current focus/neighbourhood (so a highlighted cluster reads by name), and
- * otherwise only once its rendered radius (`r * zoomK`) clears a threshold —
- * zooming in is what reveals more names, not a permanent label on every
- * ingested paper (illegible clutter once a neighbourhood runs to hundreds). */
+ * otherwise only once its rendered radius (`r * zoomK`) clears a threshold  -
+ * zooming in is what reveals more names. This is the *dense* mode's contract;
+ * below `LABEL_ALWAYS_NODE_LIMIT` nodes the view uses always-on labels
+ * (`labelMode`), never this zoom gate. */
 export function labelVisible(opts: {
   selected: boolean;
   inFocusNeighbourhood: boolean;
@@ -102,6 +116,14 @@ export function labelVisible(opts: {
   return opts.radius * opts.zoomK >= LABEL_ZOOM_THRESHOLD;
 }
 
+/** Which label treatment a graph of this size gets: always-on author+year
+ * labels (reference-manager-grade by default) below the node-count limit,
+ * zoom-gated labels above it where permanent labels would paint over each
+ * other. Deliberately a single, honest threshold rather than a per-node guess. */
+export function labelMode(nodeCount: number): LabelMode {
+  return nodeCount <= LABEL_ALWAYS_NODE_LIMIT ? "always" : "dense";
+}
+
 /** A deterministic per-node phase from its ref, so the idle drift has no
  * randomness (replay-stable) and doesn't depend on array order. */
 export function driftPhase(ref: string): number {
@@ -110,7 +132,7 @@ export function driftPhase(ref: string): number {
   return (h % 1000) / 1000 * Math.PI * 2;
 }
 
-/** Render-only per-node offset at time `t` (seconds) — never written back
+/** Render-only per-node offset at time `t` (seconds)  -  never written back
  * to any position state, so it cannot accumulate or diverge; a caller adds
  * this to a node's settled (x, y) purely for the current frame's paint. */
 export function driftOffset(ref: string, t: number): { dx: number; dy: number } {
@@ -122,17 +144,102 @@ export function driftOffset(ref: string, t: number): { dx: number; dy: number } 
 }
 
 /** The settle animation's alpha schedule: given the previous frame's alpha,
- * the next one — decays geometrically until it's negligible. Pure so the
+ * the next one  -  decays geometrically until it's negligible. Pure so the
  * schedule (and therefore roughly how many frames it takes) is assertable
  * without a rAF loop. */
 export function nextSettleAlpha(alpha: number): number {
   return alpha * SETTLE_DECAY_PER_FRAME;
 }
 
-/** Whether the bounded rAF settle should run at all for this graph size —
+/** Whether the bounded rAF settle should run at all for this graph size  -
  * skipped above the node limit (each frame is an O(n²) relaxStep) so a large
  * harvested neighbourhood never costs a dropped-frame animation for a
  * refinement that was already good enough after `layoutGraph`'s own solve. */
 export function shouldSettle(nodeCount: number): boolean {
   return nodeCount > 0 && nodeCount <= SETTLE_NODE_LIMIT;
+}
+
+/* ---- Lenses -----------------------------------------------------------
+ *
+ * A citation graph answers three different questions at once, and drawn all
+ * together it answers none of them clearly: what this study's papers cite,
+ * what cites them, and what merely resembles them are three separate reading
+ * tasks sharing one canvas. The lens is which of those three is on screen.
+ *
+ * The vocabulary is the researcher's, not the API's: `references` is *earlier
+ * work* (the study's papers point back at it), `citations` is *later work*
+ * (it points forward at the study's papers), `recommendations` is *similar
+ * work* (no direction, just resemblance). "All" stays the default, because a
+ * researcher opening the tab has not yet asked one of the three questions. */
+
+export type Lens = "all" | "references" | "citations" | "recommendations";
+
+export const LENSES: { id: Lens; label: string; hint: string }[] = [
+  {
+    id: "all",
+    label: "All",
+    hint: "Every relation at once: earlier, later, and similar work",
+  },
+  {
+    id: "references",
+    label: "Earlier work",
+    hint: "Papers your library cites  -  where this study's thinking comes from",
+  },
+  {
+    id: "citations",
+    label: "Later work",
+    hint: "Papers citing your library  -  what happened after",
+  },
+  {
+    id: "recommendations",
+    label: "Similar work",
+    hint: "Papers that resemble your library without citing it either way",
+  },
+];
+
+/** The edges a lens keeps. `all` is the identity, deliberately returning the
+ * same array so the common case allocates nothing. */
+export function lensEdges<E extends { kind: string }>(edges: E[], lens: Lens): E[] {
+  return lens === "all" ? edges : edges.filter((e) => e.kind === lens);
+}
+
+/**
+ * The nodes a lens keeps.
+ *
+ * Every ingested paper survives every lens, even when the lens leaves it with
+ * no edges at all: those are the study's own library  -  its anchors  -  and a
+ * lens that made a researcher's own papers vanish would read as data loss
+ * rather than as a filter. Suggestions are the opposite: one exists only as
+ * the far end of a harvested relation, so it survives only while the relation
+ * that introduced it does.
+ */
+export function lensNodes<N extends { paperRef: string; ingested: boolean }>(
+  nodes: N[],
+  edges: { src: string; dst: string; kind: string }[],
+  lens: Lens,
+): N[] {
+  if (lens === "all") return nodes;
+  const reachable = new Set<string>();
+  for (const e of lensEdges(edges, lens)) {
+    reachable.add(e.src);
+    reachable.add(e.dst);
+  }
+  return nodes.filter((n) => n.ingested || reachable.has(n.paperRef));
+}
+
+/**
+ * How many *suggested* papers each lens has to offer, for the control's own
+ * badges. Counting suggestions rather than nodes is the point: the number a
+ * researcher is choosing between is how much undiscovered work sits behind
+ * each question, and the papers already in the study are not that.
+ */
+export function lensCounts(
+  nodes: { paperRef: string; ingested: boolean }[],
+  edges: { src: string; dst: string; kind: string }[],
+): Record<Lens, number> {
+  const counts = {} as Record<Lens, number>;
+  for (const { id } of LENSES) {
+    counts[id] = lensNodes(nodes, edges, id).filter((n) => !n.ingested).length;
+  }
+  return counts;
 }

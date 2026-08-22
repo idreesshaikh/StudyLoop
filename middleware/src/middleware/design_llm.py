@@ -38,7 +38,7 @@ _PATCHABLE_SECTIONS = frozenset(
 )
 
 # Rendered into SYSTEM_PROMPT so the model's `patch.section` choices always match what
-# `_validate_patch` actually accepts — drifting these apart is exactly what silently
+# `_validate_patch` actually accepts  -  drifting these apart is exactly what silently
 # drops a move's patch (it still renders and can still be "accepted", but never lands in
 # the compiled draft).
 _SECTION_LIST = ", ".join(sorted(_PATCHABLE_SECTIONS))
@@ -59,7 +59,7 @@ SYSTEM_PROMPT = (
     "platform. A researcher describes a study idea in plain language. Help "
     "them DERIVE a good, methodologically sound protocol, ask a clarifying "
     "question when the idea is ambiguous, then propose concrete design moves "
-    "they accept or reject. Offer, don't lead.\n\n"
+    "they accept or reject.\n\n"
     "Each move's `proposal` is ONE specific, actionable sentence a researcher "
     "can accept as-is: name the concrete research question, measure, "
     "parameter, or design, never a vague gesture ('consider your measures'). "

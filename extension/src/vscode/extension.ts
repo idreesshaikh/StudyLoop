@@ -48,7 +48,7 @@ interface RunningStudy {
   session: StudySession;
   recorder: Recorder;
   sink: EventSink;
-  /** Set only when an HTTP endpoint is configured — the Data view's "not yet
+  /** Set only when an HTTP endpoint is configured  -  the Data view's "not yet
    *  sent" count has no meaning for a local-only session. */
   httpSink?: HttpSink;
   detector: StuckDetector;
@@ -81,12 +81,12 @@ function sidebarSession(): SidebarSession {
   const s = study;
   const conf = vscode.workspace.getConfiguration('tern');
   if (!s) {
-    return { active: false, paused: false, remainingMs: 0 };
+    return { active: false, paused: false };
   }
   return {
     active: true,
+    ending: s.ending,
     paused: s.session.paused,
-    remainingMs: s.session.remainingMs,
     participantId: conf.get<string>('participantId'),
     condition: conf.get<string>('condition'),
     dataFile: s.dataFile,
@@ -227,13 +227,13 @@ async function startSession(): Promise<void> {
 
   // The session id is minted here rather than inside StudySession so it can
   // be sent with the config re-pull below: the server assigns this session's
-  // task block against it, which makes the assignment idempotent — a re-pull
+  // task block against it, which makes the assignment idempotent  -  a re-pull
   // for a session already under way returns the same block instead of
   // advancing the participant past one.
   const plannedSessionId = newSessionId();
 
   // A session boundary is the only point capture config may change (wall
-  // #6) — re-pull it now, before the clock arms, and get this IDE's paired
+  // #6)  -  re-pull it now, before the clock arms, and get this IDE's paired
   // credential (if any) for the HttpSink.
   const credential = await refreshConfigAtSessionStart(
     extContext,
@@ -272,13 +272,18 @@ async function startSession(): Promise<void> {
       .map((i) => i.label)
       .join(', ') || 'none';
   const preflightChoice = await vscode.window.showInformationMessage(
-    `Session will capture: ${on}. Will NOT capture: ${off}. Begin?`,
+    'Ready to start this study session?',
     {
       modal: true,
-      detail: `Participant: ${participantId.trim()}, Condition: ${conditionPick.value}`,
+      detail: [
+        `Participant: ${participantId.trim()}`,
+        `Condition: ${conditionPick.label}`,
+        '',
+        `Will capture: ${on}`,
+        `Will not capture: ${off}`,
+      ].join('\n'),
     },
     'Begin session',
-    'Cancel',
   );
   if (preflightChoice !== 'Begin session') return;
 
@@ -328,7 +333,7 @@ interface BootConfig {
   fatigueIntervalMs: number;
   /** The session credential to send with ingest, if this IDE is paired. */
   credential?: string;
-  /** The id a fresh session must use — minted before the capture-config
+  /** The id a fresh session must use  -  minted before the capture-config
    *  re-pull so the server can assign this session's task block against it.
    *  Absent on a crash recovery, which keeps the id it is restoring. */
   plannedSessionId?: string;
@@ -502,7 +507,7 @@ function bootSession(boot: BootConfig): void {
         cur.recorder.record(type, payload);
         // Feed accepted AI chunks to the comprehension probe machine (Phase
         // 21, FR-INST-19). An ai-origin burst that survived the undo window
-        // is an "accepted chunk" — fire the state machine.
+        // is an "accepted chunk"  -  fire the state machine.
         if (
           type === 'edit_burst' &&
           payload.origin === 'ai' &&
@@ -550,7 +555,11 @@ function onTick(remaining: number): void {
   } else {
     statusBar.tick(remaining);
   }
-  sidebar.refresh();
+  // The status bar is the live second-by-second clock. Rebuilding all three
+  // tree providers here made the sidebar visibly flicker every second and
+  // caused an avoidable burst of accessibility work. The sidebar is refreshed
+  // at session start, pause/resume, and end instead; its countdown is
+  // intentionally secondary to the status bar.
   if (++s.ticksSinceSnapshot >= SNAPSHOT_EVERY_TICKS) {
     s.ticksSinceSnapshot = 0;
     persistSnapshot();
@@ -564,6 +573,8 @@ async function finishStudy(reason: 'elapsed' | 'manual'): Promise<void> {
   // real end, not a break, so the attention stream is flushed as 'session-end'.
   s.behavior?.pause('session-end');
   s.ending = true;
+  statusBar.debrief();
+  sidebar.refresh();
 
   // Freeze sensors so nothing fires during the debrief.
   s.detector.stop();
@@ -625,6 +636,7 @@ function pauseSession(): void {
   });
   persistSnapshot();
   statusBar.paused(s.session.remainingMs);
+  sidebar.refresh();
 }
 
 function resumeSession(): void {
@@ -640,6 +652,7 @@ function resumeSession(): void {
   });
   persistSnapshot();
   statusBar.tick(s.session.remainingMs);
+  sidebar.refresh();
 }
 
 function teardownStudy(resetStatusBar: boolean): void {
@@ -742,7 +755,7 @@ async function offerCrashRecovery(): Promise<void> {
   const startSeq = JsonlSink.lastSeqIn(snap.dataFile) + 1;
 
   // A crash-recovery resume continues the interrupted session, it does not
-  // start a new one — reuse the paired credential as-is, never re-pull
+  // start a new one  -  reuse the paired credential as-is, never re-pull
   // config here (wall #6: a running/resuming session is never reconfigured).
   const credential = await getStoredCredential(extContext);
 

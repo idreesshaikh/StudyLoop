@@ -27,11 +27,14 @@ def build_capture_config(
     producer: str = "overlay",
     task: dict | None = None,
     block: dict | None = None,
+    overrides: dict | None = None,
 ) -> dict:
     """The versioned, protocol-derived capture config for one producer."""
     if producer != "overlay":
         raise ValueError(f"unknown capture-config producer {producer!r}")
     settings = derive_overlay_settings(protocol, participant_id, condition, task)
+    if overrides:
+        settings = apply_capture_overrides(settings, overrides)
     config = {
         "captureConfigVersion": capture_config_version(protocol),
         "producer": producer,
@@ -41,6 +44,58 @@ def build_capture_config(
     if block is not None:
         config["block"] = block
     return config
+
+
+def apply_capture_overrides(settings: dict, overrides: dict) -> dict:
+    """
+    Layer mint-time toggle overrides on top of the derived ``tern.*`` settings.
+
+    ``overrides`` is ``{"toggles": [{"instrument", "path", "value"}, ...]}``
+    -  the same ``{instrument, path, value}`` triples ``TogglePopover`` sends. Each
+    triple addresses
+    one flat setting key ``{instrument}.{path[0]}.{path[1]}...``, so ``tern`` overrides
+    land exactly where ``derive_overlay_settings`` put them. Condition assignment stays
+    untouched: overrides only tune what an already-assigned condition captures.
+    """
+    if not overrides:
+        return settings
+    out = dict(settings)
+    for toggle in overrides.get("toggles") or []:
+        instrument = toggle.get("instrument")
+        path = toggle.get("path")
+        if not instrument or not isinstance(path, list) or not path:
+            continue
+        key = f"{instrument}.{'.'.join(str(p) for p in path)}"
+        out[key] = toggle.get("value")
+    return out
+
+
+def clean_capture_overrides(overrides: dict | None) -> dict | None:
+    """
+    Reduce a client-supplied overrides blob to the well-formed toggles only, so a stray
+    key or a non-list path can never be persisted and later read back as a toggle.
+    Returns ``None`` for an empty or malformed override set.
+    """
+    if not isinstance(overrides, dict):
+        return None
+    toggles = []
+    for entry in overrides.get("toggles") or []:
+        if not isinstance(entry, dict):
+            continue
+        instrument = entry.get("instrument")
+        path = entry.get("path")
+        if (
+            isinstance(instrument, str)
+            and instrument
+            and isinstance(path, list)
+            and path
+            and all(isinstance(p, str) and p for p in path)
+            and "value" in entry
+        ):
+            toggles.append(
+                {"instrument": instrument, "path": list(path), "value": entry["value"]}
+            )
+    return {"toggles": toggles} if toggles else None
 
 
 def enabled_instruments(settings: dict) -> list[dict]:
@@ -68,7 +123,7 @@ LEG_BEHAVIORAL = "behavioral"
 LEG_COGNITIVE = "cognitive"
 LEG_AGENT = "agent"
 
-# Only cites sources already in the corpus — never invents one.
+# Only cites sources already in the corpus  -  never invents one.
 _TOGGLE_CATALOG: list[dict] = [
     {
         "instrument": "tern",
@@ -106,7 +161,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "label": "IDE health stream",
         "description": (
             "Captures aggregate diagnostic counts (errors, warnings) and "
-            "build/test invocations — a content-free struggle proxy."
+            "build/test invocations  -  a content-free struggle proxy."
         ),
         "grounding": {"ref": "FR-INST-18", "source": "srs"},
     },
@@ -238,7 +293,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "path": ["captureVcsActivity"],
         "label": "Commit activity",
         "description": (
-            "Records your commits in the task repo as counts and timings — "
+            "Records your commits in the task repo as counts and timings  -  "
             "files changed, insertions, deletions. Never the message text."
         ),
         "grounding": {"ref": "FR-INST-17", "source": "srs"},
@@ -318,7 +373,7 @@ _LEG_SUMMARIES = {
     ),
     LEG_BEHAVIORAL: (
         "Behavioral",
-        "Records what you did in the editor — never what you wrote.",
+        "Records what you did in the editor  -  never what you wrote.",
     ),
     LEG_COGNITIVE: (
         "Cognitive",
@@ -367,7 +422,7 @@ def consent_statement(protocol: dict, condition: str) -> str:
         f'You are joining "{title}" in the {condition} condition. '
         f"While you work, this study captures aggregate signals from these "
         f"instruments: {instruments}. It never records raw code content, "
-        f"keystrokes, or clipboard text — only sizes, shapes, timings, and "
+        f"keystrokes, or clipboard text  -  only sizes, shapes, timings, and "
         f'salted hashes. Agent-conversation capture is set to "{policy}": '
         f"{policy_desc}. You appear in all data only as an anonymized ID. "
         f"You can stop the session at any time."

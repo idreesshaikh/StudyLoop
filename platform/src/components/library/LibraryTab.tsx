@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Upload, X, ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Surface } from "@/components/shell/Surface";
 import { Constellation } from "./Constellation";
-import { Assistant } from "./Assistant";
 import {
   studyApi,
   OfflineError,
@@ -12,10 +12,11 @@ import {
 } from "@/lib/studyApi";
 import { ingestIdForRef } from "@/lib/forceLayout";
 import { cn } from "@/lib/cn";
+import { paperIdentifier } from "@/lib/paperReference";
 
-/* The Library — the knowledge layer (FR-LIT-1/2/3/4). Live paper ingest (arXiv/DOI/PDF), the
- * citation constellation, protocol-element links, and the grounded assistant.
- * The corpus is the product's knowledge, not background reading — so this is a
+/* The Library  -  the knowledge layer (FR-LIT-1/2/3). Live paper ingest
+ * (arXiv/DOI/PDF), the citation constellation, and protocol-element links.
+ * The corpus is the product's knowledge, not background reading  -  so this is a
  * first-class study surface, not a side panel. */
 export function LibraryTab({ studyId }: { studyId: string }) {
   const [papers, setPapers] = useState<Paper[]>([]);
@@ -25,6 +26,7 @@ export function LibraryTab({ studyId }: { studyId: string }) {
   const [linkDraft, setLinkDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [edgesPending, setEdgesPending] = useState(false);
 
   const load = useCallback(async () => {
     const [ps, g] = await Promise.all([
@@ -38,6 +40,14 @@ export function LibraryTab({ studyId }: { studyId: string }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!edgesPending) return;
+    const timer = window.setTimeout(() => {
+      void load().finally(() => setEdgesPending(false));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [edgesPending, load]);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -60,7 +70,11 @@ export function LibraryTab({ studyId }: { studyId: string }) {
       : /^10\./.test(raw)
         ? { doi: raw }
         : { arxivId: raw };
-    run(() => studyApi.ingestPaper(studyId, id)).then(() => setIdInput(""));
+    run(async () => {
+      const result = await studyApi.ingestPaper(studyId, id);
+      setEdgesPending(Boolean(result.edgesPending));
+      return result;
+    }).then(() => setIdInput(""));
   }
 
   function uploadPdf(ev: React.ChangeEvent<HTMLInputElement>) {
@@ -77,14 +91,20 @@ export function LibraryTab({ studyId }: { studyId: string }) {
   const selectedNode = graph?.nodes.find((n) => n.paperRef === selected) ?? null;
 
   return (
-    <div className="split-rail h-full min-h-0 w-full flex-1">
-      <section
-        className="flex min-h-0 min-w-0 flex-col gap-stack overflow-y-auto overscroll-contain p-gutter"
-        tabIndex={0}
-        role="region"
-        aria-label="Library"
-      >
-        {/* Ingest bar — the live-fetch moment. */}
+    /* A Surface, like every other screen. This tab hand-rolled its own root,
+     * scroller, gutter and (absent) measure, which put it outside the layout
+     * contract entirely: it ran the full width of the window while Data and
+     * Planning sat centred at `work`, so moving between the four tabs of one
+     * workspace moved the content column under the researcher. `Surface`
+     * owns the clip, the scroll, the gutter, the rhythm and the measure  -
+     * and the keyboard-reachable region this markup was duplicating by hand.
+     *
+     * The escape from the contract was easy to miss while this tab still had
+     * a second panel beside it; with that gone the single column stretched to
+     * the whole window and the mismatch became the most visible thing about
+     * the workspace. */
+    <Surface measure="work" label="Library">
+        {/* Ingest bar  -  the live-fetch moment. */}
         <div className="flex flex-wrap items-center gap-2">
           <Input
             value={idInput}
@@ -115,13 +135,18 @@ export function LibraryTab({ studyId }: { studyId: string }) {
             service allows one request per second)…
           </p>
         )}
+        {edgesPending && !busy && (
+          <p className="type-caption text-text-muted" role="status">
+            Paper added. Its citation neighbourhood is filling in.
+          </p>
+        )}
         {note && (
           <p className="rounded-input border border-border bg-surface p-3 type-body text-text-muted">
             {note}
           </p>
         )}
 
-        {/* Library list — the study's primary paper set. Papers accepted from
+        {/* Library list  -  the study's primary paper set. Papers accepted from
             the design conversation's recommendations land here too. */}
         <div className="rounded-card border border-border bg-surface">
           <div className="flex items-center justify-between border-b border-border px-4 py-2">
@@ -130,9 +155,7 @@ export function LibraryTab({ studyId }: { studyId: string }) {
               {papers.length} {papers.length === 1 ? "paper" : "papers"}
             </span>
           </div>
-          {/* No inner max-h/scroll here — the panel has exactly one
-           * scroller (this section's own overflow-y-auto above). */}
-          <ul>
+          <ul className="max-h-64 overflow-y-auto">
             {papers.map((p) => (
               <li
                 key={p.paperRef}
@@ -146,7 +169,7 @@ export function LibraryTab({ studyId }: { studyId: string }) {
                   onClick={() => select(p.paperRef)}
                   title={p.title || p.paperRef}
                 >
-                  {p.title || p.paperRef}
+                  {p.title || "Untitled paper"}
                 </button>
                 {p.year && (
                   <span className="tabular type-caption text-text-muted">{p.year}</span>
@@ -169,121 +192,110 @@ export function LibraryTab({ studyId }: { studyId: string }) {
           </ul>
         </div>
 
-        {/* The constellation. */}
-        <div className="rounded-card border border-border bg-surface p-4">
-          <h3 className="mb-2 type-body font-medium text-text">
-            Citation constellation
-          </h3>
-          {graph && (
-            <Constellation graph={graph} selected={selected} onSelect={select} />
+        {/* Keep the selected paper paired with the graph so selecting a node
+            never sends the graph out of view before its action is reachable. */}
+        <div
+          className={cn(
+            "items-start gap-4",
+            selectedNode && "grid lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)]",
           )}
-        </div>
+        >
+          <div className="rounded-card border border-border bg-surface p-4">
+            <h3 className="mb-2 type-body font-medium text-text">
+              Citation constellation
+            </h3>
+            {graph && (
+              <Constellation graph={graph} selected={selected} onSelect={select} />
+            )}
+          </div>
 
-        {/* Selected-paper detail. */}
-        {selectedNode && (
-          <aside className="relative rounded-card border border-border bg-surface-raised p-4">
-            <button
-              className="absolute right-3 top-3 text-text-muted hover:text-text"
-              onClick={() => setSelected(null)}
-              aria-label="Close detail"
-            >
-              <X className="size-4" aria-hidden />
-            </button>
-            <h4 className="pr-6 font-medium text-text">
-              {selectedNode.title || selected}
-            </h4>
-            <p className="mt-0.5 type-caption text-text-muted">
-              {selected}
-              {selectedNode.year ? ` · ${selectedNode.year}` : ""}
-              {selectedNode.citationCount != null
-                ? ` · ${selectedNode.citationCount} citations`
-                : ""}
-            </p>
-            {selectedPaper ? (
-              <>
-                {selectedPaper.abstract && (
-                  <p className="mt-2 type-body leading-relaxed text-text-muted">
-                    {selectedPaper.abstract}
+          {/* Selected-paper detail. */}
+          {selectedNode && (
+            <aside className="relative rounded-card border border-border bg-surface-raised p-4 lg:sticky lg:top-4">
+              <button
+                className="absolute right-3 top-3 text-text-muted hover:text-text"
+                onClick={() => setSelected(null)}
+                aria-label="Close detail"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+              <h4 className="pr-6 font-medium text-text">
+                {selectedNode.title || selected}
+              </h4>
+              <p className="mt-0.5 type-caption text-text-muted">
+                {paperIdentifier(selectedPaper ?? { paperRef: selected ?? "" }) ?? "Library paper"}
+                {selectedNode.year ? ` · ${selectedNode.year}` : ""}
+                {selectedNode.citationCount != null
+                  ? ` · ${selectedNode.citationCount} citations`
+                  : ""}
+              </p>
+              {selectedPaper ? (
+                <>
+                  {selectedPaper.abstract && (
+                    <p className="mt-2 type-body leading-relaxed text-text-muted">
+                      {selectedPaper.abstract}
+                    </p>
+                  )}
+                  <label className="mt-3 block type-body text-text">
+                    Protocol links
+                    <Input
+                      value={linkDraft}
+                      onChange={(e) => setLinkDraft(e.target.value)}
+                      placeholder="RQ-1, metric:parameter_count, recipe:…"
+                      className="mt-1"
+                    />
+                  </label>
+                  <div className="mt-2 flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="subtle"
+                      disabled={busy}
+                      onClick={() =>
+                        run(() =>
+                          studyApi.setPaperLinks(
+                            studyId,
+                            selected!,
+                            linkDraft.split(",").map((t) => t.trim()).filter(Boolean),
+                          ),
+                        )
+                      }
+                    >
+                      Save links
+                    </Button>
+                    {selectedPaper.url && (
+                      <a
+                        href={selectedPaper.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-1 type-body text-accent hover:underline"
+                      >
+                        <ExternalLink className="size-3" aria-hidden /> open
+                      </a>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="mt-2">
+                  <p className="type-body text-text-muted">
+                    Suggested paper, not yet in the study.
                   </p>
-                )}
-                <label className="mt-3 block type-body text-text">
-                  Protocol links
-                  <Input
-                    value={linkDraft}
-                    onChange={(e) => setLinkDraft(e.target.value)}
-                    placeholder="RQ-1, metric:parameter_count, recipe:…"
-                    className="mt-1"
-                  />
-                </label>
-                <div className="mt-2 flex items-center gap-2">
                   <Button
                     size="sm"
                     variant="subtle"
+                    className="mt-2"
                     disabled={busy}
-                    onClick={() =>
-                      run(() =>
-                        studyApi.setPaperLinks(
-                          studyId,
-                          selected!,
-                          linkDraft.split(",").map((t) => t.trim()).filter(Boolean),
-                        ),
-                      )
-                    }
+                    onClick={() => {
+                      const id = ingestIdForRef(selected!);
+                      if (id) run(() => studyApi.ingestPaper(studyId, id));
+                    }}
                   >
-                    Save links
+                    <Plus aria-hidden /> Add to study
                   </Button>
-                  {selectedPaper.url && (
-                    <a
-                      href={selectedPaper.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-1 type-body text-accent hover:underline"
-                    >
-                      <ExternalLink className="size-3" aria-hidden /> open
-                    </a>
-                  )}
                 </div>
-              </>
-            ) : (
-              <div className="mt-2">
-                <p className="type-body text-text-muted">
-                  Suggested paper, not yet in the study.
-                </p>
-                <Button
-                  size="sm"
-                  variant="subtle"
-                  className="mt-2"
-                  disabled={busy}
-                  onClick={() => {
-                    const id = ingestIdForRef(selected!);
-                    if (id) run(() => studyApi.ingestPaper(studyId, id));
-                  }}
-                >
-                  <Plus aria-hidden /> Add to study
-                </Button>
-              </div>
-            )}
-          </aside>
-        )}
-      </section>
-
-      {/* The assistant rides alongside, full height — it owns its own
-       * scroller (Assistant.tsx), so this column doesn't need the old
-       * viewport-relative sticky hack (that math assumed the page, not the
-       * panel, was what scrolled). */}
-      <aside className="flex min-h-0 min-w-0 flex-col border-l border-border p-gutter">
-        <div className="hidden h-full min-h-0 lg:flex lg:flex-col">
-          <Assistant studyId={studyId} />
+              )}
+            </aside>
+          )}
         </div>
-        <details className="lg:hidden">
-          <summary className="cursor-pointer rounded-input border border-border bg-surface px-4 py-2 type-body font-medium text-text">
-            Assistant
-          </summary>
-          <div className="mt-2">
-            <Assistant studyId={studyId} />
-          </div>
-        </details>
-      </aside>
-    </div>
+    </Surface>
   );
 }

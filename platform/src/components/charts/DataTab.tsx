@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   CheckCircle2,
   AlertTriangle,
@@ -11,8 +12,11 @@ import { MetricStrip } from "./MetricStrip";
 import { SwimlaneTimeline } from "./SwimlaneTimeline";
 import { PrescriptionPanel } from "./PrescriptionPanel";
 import { DataProvenance } from "./DataProvenance";
+import { DryRunPlan } from "./DryRunPlan";
 import { Surface } from "@/components/shell/Surface";
 import { EmptyState } from "@/components/shell/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
 import {
   studyApi,
   OfflineError,
@@ -22,24 +26,25 @@ import {
 } from "@/lib/studyApi";
 import { cn } from "@/lib/cn";
 
-/* The Data surface — the study's collected data as honest shapes (NFR-8).
+/* The Data surface  -  the study's collected data as honest shapes (NFR-8).
  * Per-session
  * integrity (completeness, seq gaps, flags) and the metric distribution split
- * by condition. Nothing here animates — data is the celebration. */
+ * by condition. Nothing here animates  -  data is the celebration. */
 export function DataTab({ studyId }: { studyId: string }) {
   const [sessions, setSessions] = useState<SessionStatus[]>([]);
   const [conditions, setConditions] = useState<string[]>([]);
   const [rows, setRows] = useState<DatasetRow[]>([]);
   const [expandedSession, setExpandedSession] = useState<string | null>(null);
   const [seeded, setSeeded] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dryRun, setDryRun] = useState<{
-    report: { participants: number; sessions: number; events: number } | null;
+    report: Awaited<ReturnType<typeof studyApi.simulate>> | null;
     error: string | null;
     busy: boolean;
   }>({ report: null, error: null, busy: false });
 
-  const refresh = (live: boolean) => {
+  const refresh = (live: boolean, initial = false) => {
     Promise.all([studyApi.status(studyId), studyApi.dataset(studyId)])
       .then(([s, d]) => {
         if (!live) return;
@@ -50,12 +55,15 @@ export function DataTab({ studyId }: { studyId: string }) {
       })
       .catch((e: unknown) => {
         if (!live) return;
-        // A study that hasn't compiled a protocol yet has no data — that's a
+        // A study that hasn't compiled a protocol yet has no data  -  that's a
         // real, reachable state, not a fault. Surface it calmly instead of
         // letting the rejection blank the tab.
         setLoadError(
           e instanceof Error ? e.message : "Could not load this study's data.",
         );
+      })
+      .finally(() => {
+        if (live && initial) setLoading(false);
       });
   };
 
@@ -63,7 +71,20 @@ export function DataTab({ studyId }: { studyId: string }) {
     // If any read falls back to built-in sample data, say so honestly.
     const off = onSeededData(() => setSeeded(true));
     let live = true;
-    refresh(live);
+    // Re-arm the loading gate on every study switch, not just first mount  -
+    // `StudyHome` doesn't remount `DataTab` on a route change between two
+    // studies, so without this the stale `loading: false` from the previous
+    // study let its sessions/rows flash under the new study's tab for the
+    // gap between navigation and this fetch resolving. Clearing the arrays
+    // too, not just the flag: if the new study's fetch fails with anything
+    // other than "no protocol", the old study's sessions would otherwise
+    // still be sitting in state and render right alongside that error.
+    setLoading(true);
+    setSessions([]);
+    setConditions([]);
+    setRows([]);
+    setLoadError(null);
+    refresh(live, true);
     return () => {
       live = false;
       off();
@@ -95,6 +116,46 @@ export function DataTab({ studyId }: { studyId: string }) {
 
   const metricRows = rows;
 
+  /* A study whose protocol has never compiled has no data by definition  -  not
+   * three separate absences. The tab used to say so three times, in three
+   * dashed boxes of equal weight stacked down five hundred pixels: "no
+   * compiled protocol", then "no sessions", then "no metric rows carry
+   * cognitive_complexity"  -  the last two being consequences of the first, and
+   * the metric picker above them offering a choice that could not change
+   * anything. Three statements of one fact read as three faults.
+   *
+   * One precondition, said once, with the move that resolves it. */
+  const noProtocol =
+    !!loadError && loadError.toLowerCase().includes("no protocol");
+
+  if (loading) return null;
+
+  if (noProtocol) {
+    return (
+      <Surface measure="work" label="Data">
+        <EmptyState
+          line={
+            <>
+              Nothing has been collected yet: this study has no compiled
+              protocol. Design it in the conversation and apply the draft  -
+              its sessions, integrity flags and metrics appear here once
+              participants start running it.
+            </>
+          }
+          action={
+            <Button asChild size="sm">
+              {/* The tab lives in the URL, so this is a real link: it is
+                * back-navigable and shareable, not a state poke. */}
+              <Link to={{ search: "?tab=conversation" }}>
+                Open the design conversation
+              </Link>
+            </Button>
+          }
+        />
+      </Surface>
+    );
+  }
+
   return (
     <Surface measure="work" label="Data">
       {seeded && (
@@ -107,14 +168,12 @@ export function DataTab({ studyId }: { studyId: string }) {
           middleware to see this study's real sessions and metrics.
         </p>
       )}
+      {/* The no-protocol case returned above; anything reaching here is a
+        * genuine fault, so it is reported as one rather than as an absence. */}
       {loadError && (
-        <EmptyState
-          line={
-            loadError.toLowerCase().includes("no protocol")
-              ? "This study has no compiled protocol yet. Finish the design conversation first, and its sessions and metrics appear here."
-              : `Couldn't load this study's data. ${loadError}`
-          }
-        />
+        <Notice kind="problem">
+          Couldn&apos;t load this study&apos;s data. {loadError}
+        </Notice>
       )}
 
       {/* Before any data exists, the provenance decision comes first: collect
@@ -147,6 +206,7 @@ export function DataTab({ studyId }: { studyId: string }) {
           </p>
         </div>
       )}
+      {dryRun.report?.plan && <DryRunPlan plan={dryRun.report.plan} />}
       {dryRun.error && (
         <p className="type-caption text-critical" role="alert">
           {dryRun.error}
@@ -205,7 +265,7 @@ export function DataTab({ studyId }: { studyId: string }) {
                         <>
                           <AlertTriangle className="size-3" aria-hidden />
                           {s.missingEvents > 0
-                            ? `${s.missingEvents} events missing`
+                            ? `${s.missingEvents} event${s.missingEvents === 1 ? "" : "s"} missing`
                             : "in progress"}
                           {s.flagKinds.length > 0 && ` · ${s.flagKinds.join(", ")}`}
                         </>
@@ -228,7 +288,7 @@ export function DataTab({ studyId }: { studyId: string }) {
         )}
       </section>
 
-      {/* Metrics and the prescription that reads them sit close together —
+      {/* Metrics and the prescription that reads them sit close together  -
           they're one analytical unit, tighter than the section gap. */}
       <div className="flex flex-col gap-stack">
         <section className="flex flex-col gap-stack">

@@ -14,6 +14,7 @@ import { memberLabel } from "@/lib/memberLabel";
 import { ApiError } from "@/lib/api.ts";
 import { resolveRole, roleOrNull } from "@/lib/role";
 import { cn } from "@/lib/cn";
+import { humanSlug } from "@/lib/slug";
 
 /* Project home: its studies, and a preview of who's on the team. */
 export function ProjectHome() {
@@ -34,7 +35,7 @@ export function ProjectHome() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
   // The list the page renders. Held locally so a delete can be applied
-  // optimistically and *rolled back* if the server refuses — the same shape
+  // optimistically and *rolled back* if the server refuses  -  the same shape
   // MembersTable uses. The previous version swallowed every error, so a 403,
   // a 404, or being offline all looked identical to nothing happening.
   type Study = NonNullable<typeof data>["studies"][number];
@@ -43,7 +44,7 @@ export function ProjectHome() {
     if (data) setStudies(data.studies);
   }, [data]);
 
-  // My role here — and whether that is known yet. Treating "still loading" as
+  // My role here  -  and whether that is known yet. Treating "still loading" as
   // "viewer" is what made the delete control appear a beat late, or seem to
   // be missing altogether.
   const roleState = resolveRole({
@@ -82,7 +83,7 @@ export function ProjectHome() {
     setCreateError("");
     try {
       const study = await api.createStudy(slug, studyName);
-      // Refresh `me` so the new study's membership/role resolves immediately —
+      // Refresh `me` so the new study's membership/role resolves immediately  -
       // otherwise role-gated controls (e.g. Mint links) stay hidden until an
       // unrelated refresh fires.
       await refresh();
@@ -95,7 +96,7 @@ export function ProjectHome() {
 
   // Only the *first* load blanks the page; a post-delete `reload()` refetch
   // shouldn't unmount the whole tree while `studies` already reflects the
-  // optimistic update — that remount was the delete-study flicker.
+  // optimistic update  -  that remount was the delete-study flicker.
   if (loading && !data) {
     return (
       <div className="mx-auto flex max-w-work flex-col gap-section p-gutter">
@@ -185,8 +186,12 @@ export function ProjectHome() {
                   <Link
                     to={`/p/${slug}/studies/${st.id}`}
                     className="type-body min-w-0 flex-1 truncate font-semibold text-text after:absolute after:inset-0"
+                    title={humanSlug(st.id)}
                   >
-                    {st.id}
+                    {/* A study has no title column  -  its id is its slug  -  so
+                      * this roster was listing raw addresses where a reader
+                      * expects names. The URL still carries the slug. */}
+                    {humanSlug(st.id)}
                   </Link>
                   <RoleGate
                     role={mine}
@@ -243,9 +248,15 @@ export function ProjectHome() {
           {/* Not accent-coloured. The one accent on a screen belongs to the
             * action that screen is for; a secondary link tinted the same
             * blue makes the researcher check two things to find one. */}
+          {/* `inline-block py-1 -my-1`: the same trick the extension-install
+            * link uses. At 12px caption type this sat 18px tall as a
+            * standalone navigation control, under the 24px target minimum,
+            * and it is not inside a sentence so the inline exception does not
+            * cover it. The padding buys the height back without moving
+            * anything, since the negative margin gives it straight back. */}
           <Link
             to={`/p/${slug}/members`}
-            className="type-caption text-text-muted underline decoration-border underline-offset-4 transition-colors duration-fast hover:text-text hover:decoration-control-edge"
+            className="type-caption -my-1 inline-block py-1 text-text-muted underline decoration-border underline-offset-4 transition-colors duration-fast hover:text-text hover:decoration-control-edge"
           >
             Manage members
           </Link>

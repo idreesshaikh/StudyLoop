@@ -1,18 +1,18 @@
 /* The study-data client. Talks to the ingestion middleware for the study
- * operational + knowledge endpoints — papers, the citation graph, the grounded
- * assistant, session status, and the dataset.
+ * operational + knowledge endpoints  -  papers, the citation graph, the grounded
+ * session status, and the dataset.
  *
  * Same-origin by default: in production the middleware serves this SPA (NFR-7),
  * so `''` resolves to :8000. Set VITE_API_BASE for a separate origin (needs
  * MIDDLEWARE_CORS_ORIGINS, FR-OPS-6). The bearer token comes from `api.ts`'s
- * shared `getAuthToken()` — the pasted-token fallback (`middleware.token` in
+ * shared `getAuthToken()`  -  the pasted-token fallback (`middleware.token` in
  * localStorage, matching MIDDLEWARE_TOKEN) or, in Clerk mode, the live Clerk
  * session JWT `AuthProvider` installs via `setTokenProvider`.
  *
  * Offline posture: the platform is explorable with no server (the hero demo,
  * `npm run dev` with nothing on :8000). Read endpoints fall back to a curated
  * seed so the constellation and charts still render beautifully; live actions
- * (ingest, assistant) raise `OfflineError`, which the UI shows as a calm
+ * (ingest) raise `OfflineError`, which the UI shows as a calm
  * "needs the running middleware" notice. Nothing load-bearing is cloud-owned. */
 
 import { ApiError, getAuthToken, notifyUnauthorized } from "./api.ts";
@@ -77,16 +77,26 @@ export interface PaperGraph {
   edges: GraphEdge[];
 }
 
-export interface AssistantAnswer {
-  answer: string;
-  citations: string[];
-  toolCalls: { tool: string; input: Record<string, unknown> }[];
+/** One recipe the dry run actually executed, with the statistic it produced. */
+export interface DryRunResult {
+  recipeId: string;
+  title: string;
+  rqs: string[];
+  answers: string[];
+  /** The recipe's own human-readable result  -  test, p-value, effect size, and
+   *  its own caveats. Rendered verbatim: the honesty is in the wording. */
+  summary: string;
 }
 
-export interface AssistantConfig {
-  configured: boolean;
-  models: string[];
-  defaultModel: string;
+/** The analysis plan, validated and run against the dry run's synthetic data. */
+export interface DryRunPlan {
+  planned: number;
+  ran: string[];
+  blocked: { recipeId: string; rq: string; reason: string }[];
+  errors?: Record<string, string>;
+  results: DryRunResult[];
+  /** Present only when the protocol has no analysis plan to validate yet. */
+  note?: string;
 }
 
 export interface DatasetRow {
@@ -114,7 +124,7 @@ export interface LiveSession {
   lastEventType: string;
   lastReceivedAt: string;
   lastSeq: number;
-  /** Events received per bucket, oldest first — the sparkline. */
+  /** Events received per bucket, oldest first  -  the sparkline. */
   rate: number[];
   gapCount: number;
   missingEvents: number;
@@ -166,7 +176,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
       credentials: "include",
     });
   } catch {
-    // Network down / no server — the offline branch decides what to do.
+    // Network down / no server  -  the offline branch decides what to do.
     throw new OfflineError();
   }
   if (!res.ok) {
@@ -184,7 +194,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
     return (await res.json()) as T;
   } catch {
     // A 200 that isn't real JSON (dev-server SPA fallback, misconfigured
-    // proxy) means there's no real API behind this origin — same offline
+    // proxy) means there's no real API behind this origin  -  same offline
     // posture as an unreachable server.
     throw new OfflineError();
   }
@@ -202,7 +212,7 @@ function post<T>(path: string, body: unknown): Promise<T> {
  * surface still renders (the constellation and charts are worth showing even
  * with nothing on :8000). Non-offline errors propagate. */
 // When the middleware is unreachable, reads fall back to built-in sample data
-// so the UI stays explorable — but that must never be mistaken for a live
+// so the UI stays explorable  -  but that must never be mistaken for a live
 // study's real data. Anything that falls back fires this signal so surfaces
 // (the Data tab) can say so honestly.
 type SeededListener = () => void;
@@ -231,7 +241,7 @@ async function liveOrSeed<T>(run: () => Promise<T>, seed: T): Promise<T> {
 
 /** Study-scoped reads: only the seeded demo study shows sample data when
  * offline. Every real study falls back to an honest *empty* value (it starts
- * from scratch), and — unlike the demo — does NOT raise the "seeded sample
+ * from scratch), and  -  unlike the demo  -  does NOT raise the "seeded sample
  * data" banner, because empty is the truth, not a stand-in. */
 async function liveOrSeedStudy<T>(
   study: string,
@@ -305,7 +315,7 @@ export const studyApi = {
       { studyId: study, nodes: [], edges: [] },
     ),
   ingestPaper: (study: string, id: { arxivId?: string; doi?: string }) =>
-    post<{ paperRef: string; title: string; edges: number }>(
+    post<{ paperRef: string; title: string; edges: number; edgesPending?: boolean }>(
       `/studies/${enc(study)}/papers`,
       id,
     ),
@@ -313,7 +323,7 @@ export const studyApi = {
     req<{ deleted: string }>(`/studies/${enc(study)}/papers/${enc(ref)}`, {
       method: "DELETE",
     }),
-  /** Corpus recommendations for a free-text query (FR-LIT-9) — drives the
+  /** Corpus recommendations for a free-text query (FR-LIT-9)  -  drives the
    * conversation's live recommender box. */
   matchPapers: (study: string, query: string, limit = 5) =>
     post<{ studyId: string; recommendations: Recommendation[] }>(
@@ -360,7 +370,7 @@ export const studyApi = {
     }
   },
   /** The byte-reproducible replication kit (FR-PROT-7), saved to disk.
-   *  Streamed straight to a blob — the archive is binary and can be large,
+   *  Streamed straight to a blob  -  the archive is binary and can be large,
    *  so it never goes through the JSON `req` path. */
   downloadReplicationKit: async (study: string) => {
     await saveAs(
@@ -368,20 +378,9 @@ export const studyApi = {
       `${study}-replication-kit.tar.gz`,
     );
   },
-  /** The ethics package (FR-AGENT-5, FR-ETH-4): design, tasks, what is
-   *  captured, and the exact consent text, generated from the protocol
-   *  alone. A 409 (no compiled protocol yet) surfaces as the same
-   *  `ApiError` every other study read does — the caller's existing catch
-   *  handles it, so nothing bespoke is needed here. */
-  downloadEthicsPackage: async (study: string) => {
-    await saveAs(
-      `/studies/${enc(study)}/ethics-package`,
-      `${study}-ethics-package.md`,
-    );
-  },
   /** The starter notebook + data dictionary, zipped: the curated handoff.
-   *  A loaded, documented dataframe with every planned recipe imported —
-   *  never run — so a researcher's own analysis starts from a known point
+   *  A loaded, documented dataframe with every planned recipe imported  -
+   *  never run  -  so a researcher's own analysis starts from a known point
    *  rather than a bare dataset export. */
   downloadNotebook: async (study: string) => {
     await saveAs(`/studies/${enc(study)}/notebook`, `${study}-notebook.zip`);
@@ -393,22 +392,6 @@ export const studyApi = {
       `${study}-elicitation-record.json`,
     );
   },
-  assistantConfig: (study: string) =>
-    liveOrSeed(
-      () => req<AssistantConfig>(`/studies/${enc(study)}/assistant/config`),
-      { configured: false, models: [], defaultModel: "" },
-    ),
-  assistant: (
-    study: string,
-    question: string,
-    history: { role: string; content: string }[],
-    model?: string,
-  ) =>
-    post<AssistantAnswer>(`/studies/${enc(study)}/assistant`, {
-      question,
-      history,
-      ...(model ? { model } : {}),
-    }),
   dataset: (study: string) =>
     liveOrSeedStudy(
       study,
@@ -450,7 +433,7 @@ export const studyApi = {
   /** The power/sensitivity curve (P2-2): exact two-sample t-test power
    * (non-central t, equal per-group n, two-sided) across per-group n, plus
    * the first n reaching the target power, per effect size. Planning math
-   * over the study's planned comparison — the payload carries its own model
+   * over the study's planned comparison  -  the payload carries its own model
    * and assumptions, so the panel renders them without hardcoding. Offline:
    * the demo study gets a normal-approximation stand-in of the same formula
    * (the seeded-data banner says so); real studies get an honest empty doc. */
@@ -477,9 +460,12 @@ export const studyApi = {
       emptyPowerDoc(),
     ),
   /** Synthetic dry run (FR-DRY-1): N simulated participants through the
-   * real ingest path — tokens minted, session blocks recorded, events and
-   * metrics stored exactly as a live capture would. The report states what
-   * landed. A live action: never seeded, offline raises `OfflineError`. */
+   * real ingest path  -  tokens minted, session blocks recorded, events and
+   * metrics stored exactly as a live capture would  -  and then the study's
+   * own analysis plan run over what landed. `plan` is the half that answers
+   * the researcher's real question: whether the statistics this design
+   * prescribes can actually be computed, before anyone sits down.
+   * A live action: never seeded, offline raises `OfflineError`. */
   simulate: (study: string, count = 10, profile = "mixed", seed?: number) =>
     post<{
       participants: number;
@@ -491,6 +477,7 @@ export const studyApi = {
       metricRows: number;
       tokensMinted: number;
       studyId: string;
+      plan: DryRunPlan;
     }>(`/studies/${enc(study)}/simulate`, {
       count,
       profile,
@@ -506,6 +493,24 @@ export const studyApi = {
       { sessions: SEED_SESSIONS, conditions: SEED_CONDITIONS },
       { sessions: [], conditions: [] },
     ),
+  /** The study's compiled protocol, read-only.
+   *
+   *  The conversation gets its protocol back from `/conversation/compile`,
+   *  which needs a contribute-level capability  -  so a viewer (and every
+   *  visitor to the read-only demo) got a 403 there and saw an empty
+   *  "no design shape yet" rail over a fully compiled protocol. This is the
+   *  view-capability twin of that call: no compilation, no write, just the
+   *  document of record. */
+  protocol: (study: string) =>
+    liveOrSeedStudy(
+      study,
+      () =>
+        req<{ document?: Record<string, unknown> }>(
+          `/studies/${enc(study)}/protocol`,
+        ).then((r) => r.document ?? null),
+      SEED_PROTOCOL,
+      null,
+    ),
   sessionEvents: (studyId: string, sessionId: string) =>
     liveOrSeedStudy(
       studyId,
@@ -519,7 +524,7 @@ export const studyApi = {
 //
 // A curated, corpus-consistent seed (the same landmark papers the design
 // conversation cites) so the constellation, library, and charts are
-// beautiful with no server — the platform's offline-explorable posture.
+// beautiful with no server  -  the platform's offline-explorable posture.
 
 const SEED_PAPERS: Paper[] = [
   seedPaper("corpus:trust-in-ai-code-generation", "Investigating and Designing for Trust in AI-powered Code Generation", 2024, 141, ["RQ-1", "measure:review-latency"]),
@@ -528,6 +533,44 @@ const SEED_PAPERS: Paper[] = [
   seedPaper("corpus:insecure-code-with-ai-assistants", "Do Users Write More Insecure Code with AI Assistants?", 2023, 302, ["measure:correctness"]),
   seedPaper("corpus:realhumaneval", "RealHumanEval: Measuring the Human Utility of Coding Assistants", 2024, 47, []),
 ];
+
+const SEED_PROTOCOL: Record<string, unknown> = {
+  protocolVersion: 4,
+  study: {
+    id: "demo-study",
+    title: "AI assistance and developer productivity: a within-subjects pilot",
+    researchers: ["Demo Researcher"],
+    ethicsRef: "Illustrative demo only. This is synthetic data.",
+  },
+  researchQuestions: [
+    "How does AI assistance affect task time and correctness?",
+    "How carefully do developers review AI-generated code before accepting it?",
+  ],
+  design: "Counterbalanced within-subjects comparison with matched maintenance tasks.",
+  participants: "Six developers, each completing both conditions.",
+  conditions: ["ai-assisted", "unassisted"],
+  measures: [
+    "task completion time",
+    "task correctness",
+    "self-reported fatigue",
+    "review latency and acceptance rate",
+  ],
+  instruments: {
+    tern: {
+      session: { durationMinutes: 60 },
+      fatigue: { intervalMinutes: 15 },
+      stuck: { enabled: true, thresholdSeconds: 90 },
+      metrics: { metricSet: "cognitive-load-9" },
+    },
+  },
+  analysisPlan: [
+    { rq: "RQ-P1", recipes: ["fatigue-by-condition", "stuck-episodes", "tlx-debrief"] },
+    { rq: "RQ-P2", recipes: ["code-quality-by-condition"] },
+    { rq: "RQ-P3", recipes: ["paste-behavior", "meyer-fragmentation"] },
+    { rq: "RQ-P4", recipes: ["ai-review-behavior", "ziegler-acceptance-rate"] },
+  ],
+  literature: SEED_PAPERS.slice(0, 3).map((paper) => ({ paperRef: paper.paperRef })),
+};
 
 function seedPaper(
   ref: string,
@@ -585,7 +628,7 @@ function seedGraph(study: string): PaperGraph {
   return { studyId: study, nodes, edges };
 }
 
-const SEED_CONDITIONS = ["ai-assisted", "unaided"];
+const SEED_CONDITIONS = ["ai-assisted", "unassisted"];
 
 // A small metric dataset (function-level) so the metric strip has a shape.
 const SEED_METRICS: DatasetRow[] = seedMetricRows();
@@ -595,8 +638,8 @@ function seedMetricRows(): DatasetRow[] {
   // Deterministic, plausible cognitive_complexity split: ai-assisted a touch
   // higher-variance (the kind of shape the study probes). No randomness.
   const cfg: [string, number[]][] = [
-    ["ai-assisted", [4, 6, 7, 9, 11, 13, 8, 15, 6, 10]],
-    ["unaided", [5, 6, 6, 7, 8, 8, 9, 7, 6, 10]],
+    ["ai-assisted", [4, 6, 7, 9, 11, 8]],
+    ["unassisted", [5, 6, 8, 7, 9, 10]],
   ];
   let seq = 0;
   for (const [condition, values] of cfg) {
@@ -604,8 +647,8 @@ function seedMetricRows(): DatasetRow[] {
       rows.push({
         source: "metrics",
         ts: "",
-        sessionId: `S-${condition}`,
-        participantId: `P${i + 1}`,
+          sessionId: `S-sample-${String(i * 2 + (condition === "ai-assisted" ? 1 : 2)).padStart(3, "0")}`,
+          participantId: `P${String(i + 1).padStart(2, "0")}`,
         condition,
         type: "function_metrics",
         seq: seq++,
@@ -686,14 +729,23 @@ const SEED_SESSION_EVENTS: import("./timeline").EventRow[] = [
   },
 ];
 
-const SEED_SESSIONS: SessionStatus[] = [
-  { sessionId: "S-ai-assisted", participantId: "P1", condition: "ai-assisted", events: 214, metricRows: 10, flaggedEvents: 0, flagKinds: [], gapCount: 0, missingEvents: 0, complete: true, lastReceivedAt: "2026-07-16T15:02:00.000Z" },
-  { sessionId: "S-unaided", participantId: "P1", condition: "unaided", events: 198, metricRows: 10, flaggedEvents: 1, flagKinds: ["unknown-condition"], gapCount: 1, missingEvents: 2, complete: false, lastReceivedAt: "2026-07-16T15:40:00.000Z" },
-];
+const SEED_SESSIONS: SessionStatus[] = Array.from({ length: 12 }, (_, i) => ({
+  sessionId: `S-sample-${String(i + 1).padStart(3, "0")}`,
+  participantId: `P${String(Math.floor(i / 2) + 1).padStart(2, "0")}`,
+  condition: i % 2 === 0 ? "ai-assisted" : "unassisted",
+  events: 48 + (i % 4) * 7,
+  metricRows: 2,
+  flaggedEvents: i === 3 ? 1 : 0,
+  flagKinds: i === 3 ? ["sequence-gap"] : [],
+  gapCount: i === 3 ? 1 : 0,
+  missingEvents: i === 3 ? 2 : 0,
+  complete: i !== 3,
+  lastReceivedAt: `2026-07-${String(16 + Math.floor(i / 4)).padStart(2, "0")}T15:02:00.000Z`,
+}));
 
 
 // Offline fallback for the prescription table (the live values come from the
-// analysis engine at /analysis/prescriptions). Kept short — the two shapes a
+// analysis engine at /analysis/prescriptions). Kept short  -  the two shapes a
 // small-N developer study most often lands on.
 const SEED_PRESCRIPTIONS: Prescription[] = [
   {
@@ -714,16 +766,13 @@ const SEED_PRESCRIPTIONS: Prescription[] = [
   },
 ];
 
-// Offline stand-in for the power curve (P2-2). The live payload is exact
-// non-central-t math from the middleware; the stand-in uses the normal
-// approximation of the same two-sample t-test power formula, computed
-// deterministically at module load. It exists so the demo study still
-// renders with nothing on :8000 — the existing seeded-data banner says so.
+// Offline stand-in for the power curve (P2-2). The demo is within-subjects,
+// so this uses the paired-difference approximation used by its live model.
 function normCdf(x: number): number {
   return 0.5 * (1 + erf(x / Math.SQRT2));
 }
 
-// Abramowitz & Stegun 7.1.26 — good to ~1.5e-7, plenty for a stand-in.
+// Abramowitz & Stegun 7.1.26  -  good to ~1.5e-7, plenty for a stand-in.
 function erf(x: number): number {
   const t = 1 / (1 + 0.3275911 * Math.abs(x));
   const y =
@@ -747,20 +796,20 @@ function seedPowerDoc(opts: {
   const maxTotalN = opts.maxN ?? 120;
   const sizes = opts.effectSizes ?? [0.2, 0.5, 0.8];
   const zCrit = Z_ALPHA[alpha] ?? 1.9599639845;
-  const maxPerGroup = Math.floor(maxTotalN / 2);
+  const maxParticipants = maxTotalN;
   const curves: PowerCurve[] = [];
   const requiredN: PowerRequirement[] = [];
   for (const d of sizes) {
     const points: PowerPoint[] = [];
-    for (let n = 2; n <= maxPerGroup; n += 1) {
+    for (let n = 2; n <= maxParticipants; n += 1) {
       const power = Math.min(
         1,
         Math.max(
           0,
-          1 - normCdf(zCrit - d * Math.sqrt(n / 2)) + normCdf(-zCrit - d * Math.sqrt(n / 2)),
+          1 - normCdf(zCrit - d * Math.sqrt(n)) + normCdf(-zCrit - d * Math.sqrt(n)),
         ),
       );
-      points.push({ nPerGroup: n, totalN: 2 * n, power: Math.round(power * 1e6) / 1e6 });
+      points.push({ nPerGroup: n, totalN: n, power: Math.round(power * 1e6) / 1e6 });
     }
     const reached = points.find((p) => p.power >= powerTarget);
     requiredN.push({
@@ -773,7 +822,7 @@ function seedPowerDoc(opts: {
     curves.push({ effectSize: d, points });
   }
   return {
-    model: "two-sample t-test, independent means, equal per-group n, two-sided",
+    model: "paired t-test, within-subjects differences, two-sided",
     alpha,
     powerTarget,
     maxTotalN,
