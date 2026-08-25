@@ -13,11 +13,31 @@ import { OfflineError } from "./studyApi.ts";
 import { openingTurn } from "./conversationOpening.ts";
 import { isDemoStudy } from "./demo.ts";
 
+export type DecisionTrigger = {
+  moveId: string;
+  action: "accepted" | "rejected" | "noted";
+};
+
+type ConversationReply = {
+  researcherTurnId: string;
+  platformTurnId: string;
+  text: string;
+  moves: Record<string, unknown>[];
+  recommendations: Recommendation[];
+  source?: "llm" | "scripted" | "unavailable";
+  understanding?: Understanding;
+};
+
 const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
 
 async function authHeaders(): Promise<Record<string, string>> {
   const token = await getAuthToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function newRequestId(): string {
+  return globalThis.crypto?.randomUUID?.() ??
+    `conversation-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -107,6 +127,19 @@ function mapPatch(raw: unknown): DesignMove["patch"] {
       value: patch.value,
     };
   }
+  if (
+    patch.op === "set-field" &&
+    Array.isArray(patch.path) &&
+    patch.path.every((part) => typeof part === "string") &&
+    patch.path.length > 0 &&
+    "value" in patch
+  ) {
+    return {
+      op: "set-field",
+      path: patch.path as string[],
+      value: patch.value,
+    };
+  }
   if (typeof patch.section === "string" && (patch.op === "append" || patch.op === "set")) {
     return {
       section: patch.section as keyof ProtocolDraft,
@@ -155,6 +188,25 @@ function mapTurn(raw: Record<string, unknown>): Turn {
   };
 }
 
+function demoDecisionReply(
+  decision: DecisionTrigger,
+): ConversationReply {
+  const actionText =
+    decision.action === "rejected"
+      ? "Understood. That proposal stays out of the draft. What should be different: the participants, the task, or the comparison?"
+      : decision.action === "noted"
+        ? "I’ve noted that caution beside the draft. What will each participant actually do during the session?"
+        : "That choice is now part of the draft. What will each participant actually do during the session?";
+  return {
+    researcherTurnId: `demo-decision-${decision.moveId}-${Date.now()}`,
+    platformTurnId: `demo-followup-${decision.moveId}-${Date.now()}`,
+    text: actionText,
+    moves: [],
+    recommendations: [],
+    source: "scripted",
+  };
+}
+
 const DEMO_CONVERSATION: Turn[] = [
   {
     turnId: "demo-turn-researcher",
@@ -169,7 +221,7 @@ const DEMO_CONVERSATION: Turn[] = [
     role: "platform",
     author: "Platform",
     source: "llm",
-    text: "Start with a within-subjects comparison: each developer completes matched maintenance tasks with AI assistance and without it. That lets the comparison use each developer as their own control. I would measure task time, correctness, and review behaviour. The evidence below is grounded in the corpus.",
+    text: "A within-subjects comparison fits this question because the same developer can be compared across matched maintenance tasks with and without AI assistance.",
     moves: [
       {
         moveId: "demo-move-design",
@@ -291,20 +343,29 @@ export const conversationApi = {
      * agent-facing API, both still post a valid turn without it; the server
      * falls back to the account's declared profile. */
     steer?: SteerLevel,
+    decision?: DecisionTrigger,
+    requestId?: string,
   ): Promise<{ turns: Turn[]; understanding?: Understanding }> {
-    const reply = await post<{
-      researcherTurnId: string;
-      platformTurnId: string;
-      text: string;
-      moves: Record<string, unknown>[];
-      recommendations: Recommendation[];
-      source?: "llm" | "scripted" | "unavailable";
-      understanding?: Understanding;
-    }>(`/studies/${encodeURIComponent(studyId)}/conversation/turns`, {
-      text,
-      author,
-      ...(steer == null ? {} : { steer: steerStop(steer).id }),
-    });
+    let reply: ConversationReply;
+    try {
+      reply = await post<ConversationReply>(
+        `/studies/${encodeURIComponent(studyId)}/conversation/turns`,
+        {
+          text,
+          author,
+          ...(steer == null ? {} : { steer: steerStop(steer).id }),
+          ...(decision ? { decision } : {}),
+          ...(requestId ? { requestId } : {}),
+        },
+      );
+    } catch (error) {
+      /* The demo is intentionally useful without a middleware process. Its
+       * decision cards still need to demonstrate the same interaction as a
+       * live study, but normal demo messages must remain honest about offline
+       * model access. */
+      if (!(isDemoStudy(studyId) && decision)) throw error;
+      reply = demoDecisionReply(decision);
+    }
     const researcher: Turn = {
       turnId: reply.researcherTurnId,
       role: "researcher",
@@ -338,6 +399,8 @@ export const conversationApi = {
     author = "You",
     onToken?: (fragment: string) => void,
     steer?: SteerLevel,
+    decision?: DecisionTrigger,
+    requestId = newRequestId(),
   ): Promise<{ turns: Turn[]; understanding?: Understanding }> {
     let done: {
       researcherTurnId: string;
@@ -363,6 +426,8 @@ export const conversationApi = {
             text,
             author,
             ...(steer == null ? {} : { steer: steerStop(steer).id }),
+            ...(decision ? { decision } : {}),
+            requestId,
           }),
         },
       );
@@ -391,7 +456,7 @@ export const conversationApi = {
       }
       if (!done) throw new Error("stream ended without a turn");
     } catch {
-      return this.sendTurn(studyId, text, author, steer);
+      return this.sendTurn(studyId, text, author, steer, decision, requestId);
     }
 
     const researcher: Turn = {
@@ -414,11 +479,16 @@ export const conversationApi = {
     return { turns: [researcher, platform], understanding: done.understanding };
   },
 
-  decide(studyId: string, moveId: string, status: MoveStatus) {
-    return post<{ moveId: string; status: string }>(
-      `/studies/${encodeURIComponent(studyId)}/conversation/moves/${encodeURIComponent(moveId)}/decision`,
-      { status, decidedBy: "Researcher" },
-    );
+  async decide(studyId: string, moveId: string, status: MoveStatus) {
+    try {
+      return await post<{ moveId: string; status: string }>(
+        `/studies/${encodeURIComponent(studyId)}/conversation/moves/${encodeURIComponent(moveId)}/decision`,
+        { status, decidedBy: "Researcher" },
+      );
+    } catch (error) {
+      if (isDemoStudy(studyId)) return { moveId, status };
+      throw error;
+    }
   },
 
   compile(studyId: string, baseYaml?: string | null): Promise<CompileResult> {

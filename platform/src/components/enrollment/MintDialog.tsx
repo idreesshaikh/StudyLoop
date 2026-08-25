@@ -115,9 +115,8 @@ export function MintDialog({ studyId, onMinted }: { studyId: string; onMinted: (
       setMinted(rows);
       onMinted();
     } catch (e) {
-      // Surface the server's reason instead of a silent no-op  -  the common case
-      // is the 409 "clear the ethics gate first" (production keeps that gate;
-      // set MIDDLEWARE_DEV_MODE to mint on an unapproved study while testing).
+      // Surface the server's reason instead of a silent no-op. Ethics approval is
+      // external to PHOENIX and must never be presented as an app gate.
       setError(e instanceof ApiError ? e.message : "Could not mint links. Check your connection and try again.");
     } finally {
       setMinting(false);
@@ -172,7 +171,7 @@ export function MintDialog({ studyId, onMinted }: { studyId: string; onMinted: (
             </div>
 
             {switches.length > 0 && (
-              <div className="flex flex-col gap-2 rounded-input border border-border bg-bg p-3">
+              <div className="flex max-h-[min(32rem,50dvh)] flex-col gap-2 overflow-y-auto overscroll-contain rounded-input border border-border bg-bg p-3">
                 <p className="type-caption text-text-muted">
                   Capture config for these links, defaulted to the protocol. Any
                   switch you change here applies to all {count} link

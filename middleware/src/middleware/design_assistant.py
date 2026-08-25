@@ -16,7 +16,9 @@ from middleware.template_registry import list_templates
 
 log = logging.getLogger(__name__)
 
-_LLM_HISTORY_TURNS = 20
+# The accepted/rejected move ledger and compiled draft carry the durable state. Keep
+# only a short conversational window so old prose cannot make every reply slower.
+_LLM_HISTORY_TURNS = 12
 
 _STATE_MOVE_CAP = 30
 
@@ -54,8 +56,8 @@ def holding_turn(reason: str, stance: dict | None = None) -> dict:
 
 NO_MODEL = (
     "The design conversation needs a language model, and none is configured. "
-    "Set MISTRAL_API_KEY on the middleware and reload. Everything else on "
-    "the platform works without one."
+    "Set MISTRAL_API_KEY on the middleware and reload. "
+    "Everything else on the platform works without one."
 )
 MODEL_SILENT = (
     "I couldn't reach the model just now, so this turn went unanswered. "
@@ -299,6 +301,14 @@ def _load_history(s: Session, study_id: str | None) -> list[dict]:
             continue
         moves = moves_by_turn.get(row.id, [])
         content = row.text or ""
+        # Card decisions are already represented structurally by the move status and
+        # the current request's ``decision`` payload. Replaying the synthetic
+        # “I accepted …” researcher echo wastes context and encourages the model to
+        # echo it back as if it were a new research idea.
+        if row.role == "researcher" and content.lower().startswith(
+            ("i accepted:", "i rejected the proposed", "i noted the caution")
+        ):
+            continue
         if moves:
             lines = [
                 f"- [{mv.kind}] {mv.proposal}"
@@ -360,6 +370,7 @@ def turn_stance(
     study_id: str | None = None,
     profile: str | None = None,
     steer: str | None = None,
+    decision: dict | None = None,
 ) -> dict:
     """What this turn is, how much is understood, and what may be proposed."""
     prior = researcher_texts(s, study_id)
@@ -378,6 +389,7 @@ def turn_stance(
     # A profile the caller declared is an account fact and outranks the dial; the dial's
     # implied register only fills in for someone who never set one.
     declared = profile if profile in elicitation.PROFILES else None
+    decision_action = (decision or {}).get("action")
     return {
         "intent": intent,
         "steer": steer if steer in elicitation.STEER_LEVELS else None,
@@ -385,13 +397,15 @@ def turn_stance(
         "understanding": elicitation.understanding_summary(understanding),
         "nextQuestion": elicitation.next_question(understanding),
         "namedDesign": named_design,
+        "decisionAction": decision_action,
         # An explicit ask lowers the gate but never removes it; a follow-up question
         # never opens it, because "why did you pick that?" is not "pick one".
         "mayProposeDesign": named_design
         or elicitation.ready_for_design(
             understanding, requested=intent == "design-request"
         ),
-        "mayProposeMoves": intent != "followup-question"
+        "mayProposeMoves": not decision_action
+        and intent != "followup-question"
         and elicitation.proposals_permitted(steer),
     }
 
@@ -413,8 +427,8 @@ def _slot_directive(state: dict | None) -> str:
         return f"{complete}\n\n{advice}" if advice else complete
     fillable = [s for s in outstanding if s["valueType"] != "derived"]
     lines = [
-        "PROTOCOL SLOTS STILL OUTSTANDING (the draft cannot compile until "
-        "each is filled): " + ", ".join(s["label"] for s in outstanding) + "."
+        "PROTOCOL SLOTS STILL OPEN (the draft can be saved and reviewed while "
+        "these are unresolved): " + ", ".join(s["label"] for s in outstanding) + "."
     ]
     if fillable:
         described = "; ".join(
@@ -428,8 +442,9 @@ def _slot_directive(state: dict | None) -> str:
             + ". Propose a fill only when the researcher has actually told "
             "you the value, or when you are proposing a sensible default and "
             "say so plainly in the reply text. Never invent a sample size or "
-            "a session length and present it as theirs. Otherwise ask for the "
-            "first one, in your own words: " + fillable[0]["question"]
+            "a session length and present it as theirs. Offer the first one only "
+            "if the researcher has not redirected or deferred. If they defer, "
+            "leave it open and help with another useful choice."
         )
     if advice:
         lines.append(advice)
@@ -444,7 +459,34 @@ def _directive(stance: dict, state: dict | None = None) -> str:
         elicitation.steer_guidance(stance.get("steer")),
     ]
 
-    if stance["intent"] == "followup-question":
+    if stance.get("decisionAction"):
+        action = stance["decisionAction"]
+        lines.append(
+            "THIS IS AN AUTOMATIC FOLLOW-UP TO A CARD DECISION. The researcher "
+            f"just {action} the move identified in the design state. Do not "
+            "propose any move in this response. Return an empty `moves` array. "
+            "For accepted or noted, acknowledge the choice briefly and ask at "
+            "most one useful next question only if the researcher has not "
+            "redirected or deferred. Do not force the first outstanding decision "
+            "or a prescribed order. For rejected, explain what the proposal was "
+            "trying to solve in one short sentence, then ask one focused question "
+            "only when it will let you offer a better fit. Do "
+            "not re-propose or restate the rejected move. The response must be "
+            "useful even if the researcher only answers that one question."
+        )
+        lines.append(_slot_directive(state))
+        return "\n\n".join(lines)
+
+    if stance["intent"] == "needs-scaffolding":
+        lines.append(
+            "THE RESEARCHER IS STUCK. Explain the first missing facet in plain "
+            "language with two or three concrete examples tied to this study. "
+            "Do not repeat the generic question verbatim. Offer one clear next "
+            "choice and, when a safe concrete measure or task can help, propose "
+            "one actionable move card for them to accept or reject. Do not invent "
+            "a value they have not supplied."
+        )
+    elif stance["intent"] == "followup-question":
         lines.append(
             "THIS TURN IS A QUESTION ABOUT WHAT YOU ALREADY SAID. Answer it "
             "directly in `text`, naming the specific move you proposed and the "
@@ -457,11 +499,30 @@ def _directive(stance: dict, state: dict | None = None) -> str:
         lines.append(
             "STILL UNKNOWN about this study: "
             + ", ".join(understanding["missingLabels"])
-            + ". Ask about the first of those. One question, in your own "
-            "words, informed by what they have already told you. A good "
-            "next question is: "
+            + ". Offer one of these as the next focus only if it is useful. "
+            "Ask one question in your own words, informed by what they have "
+            "already told you. A good next question is: "
             + (stance["nextQuestion"] or "(none)")
         )
+        if stance["intent"] == "followup-question":
+            lines.append(
+                "Answer the question before doing anything else. Do not attach "
+                "a new design move to this explanation."
+            )
+        elif stance["intent"] == "needs-scaffolding":
+            lines.append(
+                "Use an explanation plus concrete options, not another open-ended "
+                "request for the same missing facet."
+            )
+        else:
+            lines.append(
+                "ONE STEP ONLY. Help the researcher with one useful facet, not "
+                "necessarily the first missing facet. Reflect their idea briefly, "
+                "then ask one question only when needed. If their latest message "
+                "contains one concrete task, measure, "
+                "research question, or protocol value, record only that safe "
+                "fact as one move. Do not propose a design shape yet."
+            )
     else:
         lines.append(
             "You now know who takes part, what they do, what is compared, "
@@ -499,11 +560,165 @@ def _directive(stance: dict, state: dict | None = None) -> str:
     return "\n\n".join(lines)
 
 
+def _scaffolding_turn(
+    stance: dict, papers: list[dict], state: dict | None = None
+) -> Turn:
+    """Give a stuck researcher a useful explanation and one visible next move.
+
+    This is intentionally deterministic. A low-information reply is the one place
+    where asking the model to improvise is least reliable: it can mirror the same
+    unanswered question forever. The card remains a proposal, so the researcher is
+    still the person who decides what enters the protocol.
+    """
+    understanding = stance.get("understanding") or {}
+    if not understanding.get("known"):
+        return Turn(
+            text=(
+                "Start with the question you want to answer, in plain language. "
+                "For example: does AI assistance change how junior developers debug "
+                "code? What do you want to find out?"
+            ),
+            moves=(),
+        )
+    missing = understanding.get("missing") or []
+    if not missing:
+        return Turn(
+            text=(
+                "The study is understood enough to make a design choice. "
+                "What would you like to settle next?"
+            ),
+            moves=(),
+        )
+    facet = missing[0]
+    copy: dict[str, tuple[str, ProposedMove | None]] = {
+        "population": (
+            "A practical starting population is junior engineers who already use AI "
+            "coding tools. This records who the study is about without guessing a "
+            "sample size.",
+            ProposedMove(
+                "set-parameter",
+                "participants[]",
+                "Recruit junior engineers who regularly use AI coding tools.",
+                {
+                    "section": "participants",
+                    "op": "append",
+                    "value": "junior engineers who regularly use AI coding tools",
+                },
+                (),
+            ),
+        ),
+        "task": (
+            "A concrete task keeps the study reproducible: have participants complete "
+            "a small bug-fixing task on a shared project.",
+            ProposedMove(
+                "declare-task",
+                "tasks[]",
+                "Have participants complete a small bug-fixing task on a shared "
+                "project.",
+                {
+                    "title": "Complete a small bug-fixing task on a shared project",
+                    "description": (
+                        "Participants diagnose and fix the same kind of project issue."
+                    ),
+                },
+                (),
+            ),
+        ),
+        "comparison": (
+            "That is okay. A comparison is what you put side by side: for example, "
+            "AI-assisted work versus unassisted work, or the same people before and "
+            "after using AI. Which comparison matches your aim?",
+            None,
+        ),
+        "outcome": (
+            "Measure correctness alongside task time because it "
+            "shows whether the completed work is actually right, using passed tests "
+            "and substantive defects.",
+            ProposedMove(
+                "add-measure",
+                "measures[]",
+                "Measure solution correctness by counting passed test cases and "
+                "substantive defects.",
+                {
+                    "section": "measures",
+                    "op": "append",
+                    "value": (
+                        "solution correctness: passed test cases and "
+                        "substantive defects"
+                    ),
+                },
+                tuple(p["ref"] for p in papers[:1] if p.get("ref")),
+            ),
+        ),
+        "constraints": (
+            "That is okay. Practical constraints are the limits that make the study "
+            "real, such as session length, setting, or data you can access. Which "
+            "limit should we plan around first?",
+            None,
+        ),
+    }
+    text, move = copy.get(
+        facet,
+        (
+            "That is okay. We can leave that choice open and work on whichever "
+            "thread is useful next: who takes part, what they do, what is compared, "
+            "or what we measure.",
+            None,
+        ),
+    )
+    if move and not _filter_repeated_moves((move,), state):
+        # A rejected or still-pending suggestion must not be shown again as if
+        # the researcher never answered. Keep the next turn useful by naming
+        # the actual choice instead of looping the same example.
+        if facet == "task":
+            text = (
+                "The example task is only a starting point, and I will not repeat it. "
+                "What is the actual work: writing code, debugging a defect, or "
+                "AI-generated code?"
+            )
+        elif facet == "population":
+            text = (
+                "The participant example is only a starting point, and I will not "
+                "repeat it. "
+                "Who can you realistically recruit, and roughly how many people?"
+            )
+        elif facet == "outcome":
+            text = (
+                "The correctness measure is only a starting point, and I will not "
+                "repeat it. Which result matters most here: time, correctness, "
+                "review quality, or understanding?"
+            )
+        move = None
+    return Turn(text=text, moves=(move,) if move else ())
+
+
+def _move_section(move: ProposedMove) -> str:
+    """Return the protocol section a move would touch, when it has one."""
+    if move.kind == "choose-template" or move.kind == "merge-templates":
+        return "design"
+    patch = move.patch or {}
+    if patch.get("section"):
+        return str(patch["section"])
+    path = patch.get("path")
+    if isinstance(path, list) and path:
+        return str(path[0])
+    return (move.target or "").removeprefix("protocol.").split(".")[0]
+
+
 def _permitted_moves(
-    moves: tuple[ProposedMove, ...], stance: dict
+    moves: tuple[ProposedMove, ...], stance: dict, state: dict | None = None
 ) -> tuple[ProposedMove, ...]:
-    """Apply the stance to a script's moves  -  the enforcement half."""
-    kept = []
+    """Apply the stance to a script's moves  -  the enforcement half.
+
+    The model is instructed to make one proposal at a time, but that rule must
+    also hold when a provider returns a verbose turn or an older prompt is in
+    use. Keep one permitted move, with a grounded caution taking priority over
+    an action when both are present. A risk is the decision the researcher
+    needs to see before accepting a new protocol choice.
+    """
+    if stance.get("decisionAction"):
+        return ()
+    candidates = []
     for move in moves:
         if not stance["mayProposeMoves"] and move.kind != "caution":
             log.info(
@@ -521,8 +736,31 @@ def _permitted_moves(
                 "held back %s: the study isn't understood yet", move.kind
             )
             continue
-        kept.append(move)
-    return tuple(kept)
+        if (
+            stance.get("steer") == "assists"
+            and move.kind != "caution"
+            and _move_section(move) in set((state or {}).get("filled") or [])
+        ):
+            # Assists is the structural-gap stop: it may fill a section the
+            # draft has not covered, but it should not keep pitching choices
+            # the researcher has already settled.
+            log.info("held back %s: assists only fills an empty section", move.kind)
+            continue
+        candidates.append(move)
+
+    if not candidates:
+        return ()
+    chosen = next(
+        (move for move in candidates if move.kind == "caution"),
+        candidates[0],
+    )
+    chosen = (chosen,) if chosen is not None else ()
+    if len(candidates) > len(chosen):
+        log.info(
+            "held back %d move(s): the conversation offers one decision at a time",
+            len(candidates) - len(chosen),
+        )
+    return chosen
 
 
 def _move_key_text(proposal: str, patch: dict | None) -> str:
@@ -618,9 +856,15 @@ def _load_design_state(s: Session, study_id: str | None) -> dict | None:
     has_merged = any(
         m["kind"] == "merge-templates" and m["status"] == "accepted" for m in moves
     )
+    # Ethics posture is useful when the researcher wants to record it, but it is
+    # optional metadata rather than a gap the assistant should chase as part of the
+    # core design path.
+    conversation_sections = tuple(
+        section for section in compiler.SECTIONS if section != "ethics"
+    )
     filled = [
         sec
-        for sec in compiler.SECTIONS
+        for sec in conversation_sections
         if sections[sec]
         or (
             sec == "design"
@@ -628,7 +872,7 @@ def _load_design_state(s: Session, study_id: str | None) -> dict | None:
         )
         or (sec == "instruments" and has_instrument)
     ]
-    empty = [sec for sec in compiler.SECTIONS if sec not in filled]
+    empty = [sec for sec in conversation_sections if sec not in filled]
     buckets: dict[str, list[dict]] = {"accepted": [], "rejected": [], "proposed": []}
     key_texts: list[str] = []
     advisory_texts: list[str] = []
@@ -703,15 +947,35 @@ def respond(
     history: list[dict] | None = None,
     profile: str | None = None,
     steer: str | None = None,
+    decision: dict | None = None,
 ) -> dict:
     """One platform turn responding to researcher ``text``."""
-    if client is None:
-        raise ModelUnavailable(NO_MODEL)
     stance = turn_stance(
-        s, text, study_id=study_id, profile=profile, steer=steer
+        s,
+        text,
+        study_id=study_id,
+        profile=profile,
+        steer=steer,
+        decision=decision,
     )
     state = _load_design_state(s, study_id)
-    papers, templates, history = _retrieve(s, text, study_id, history)
+    papers, templates, history = _retrieve(
+        s, text, study_id, history, decision=decision
+    )
+    if stance["intent"] == "needs-scaffolding":
+        return _assemble(
+            s,
+            text,
+            _scaffolding_turn(stance, papers, state),
+            llm_recommendations=papers,
+            seq=seq,
+            study_id=study_id,
+            client=client,
+            stance=stance,
+            state=state,
+        )
+    if client is None:
+        raise ModelUnavailable(NO_MODEL)
     from middleware import design_llm
 
     directive = _directive(stance, state)
@@ -742,19 +1006,54 @@ def respond(
 
 
 def _retrieve(
-    s: Session, text: str, study_id: str | None, history: list[dict] | None
+    s: Session,
+    text: str,
+    study_id: str | None,
+    history: list[dict] | None,
+    *,
+    decision: dict | None = None,
 ) -> tuple[list[dict], list[dict], list[dict]]:
     """
     The deterministic retrieval every LLM turn is constrained to cite (papers,
     templates, history)  -  run *before* the model is asked anything, so the model can
     only select from what was actually retrieved.
     """
-    papers = matching.match_papers(s, text, study_id=study_id, limit=8, use_llm=False)
-    templates = recommend_templates(text, support=corpus_support(s))
     # An explicit history (the stateless demo passes the visitor's own prior turns)
     # wins; otherwise load it from the study's stored turns.
     if history is None:
         history = _load_history(s, study_id)
+    if decision is not None:
+        # Accept/reject text is an audit event, not a new research idea. Searching
+        # it was how tiny fragments such as "let" displaced the study's useful
+        # literature with accidental papers in the recommender rail.
+        return [], [], history
+    researcher_context = [
+        item["content"]
+        for item in history
+        if item.get("role") == "user" and item.get("content")
+    ]
+    # Recommendations belong to the study, not only to the latest answer. Keeping
+    # just four recent turns meant that a long design conversation eventually forgot
+    # "novice developers", "bug fixing", or "NASA-TLX" and fell back to generic
+    # papers whose titles merely contained "code". Keep the opening idea as an anchor
+    # and a bounded recent window so retrieval stays topical without growing forever.
+    anchors = researcher_context[:2]
+    recent = researcher_context[-8:]
+    retrieval_parts = list(dict.fromkeys((*anchors, *recent, text)))
+    retrieval_query = " ".join(retrieval_parts).strip()[:6000]
+    papers = matching.match_papers(
+        s,
+        retrieval_query,
+        study_id=study_id,
+        limit=8,
+        use_llm=False,
+        # Query expansion is itself an LLM request. Running it immediately
+        # before the design response doubled conversation latency, while the
+        # deterministic FTS ladder already gives the response a grounded menu.
+        # The standalone corpus search can still opt into expansion.
+        expand=False,
+    )
+    templates = recommend_templates(text, support=corpus_support(s))
     return papers, templates, history
 
 
@@ -768,15 +1067,38 @@ def respond_streaming(
     history: list[dict] | None = None,
     profile: str | None = None,
     steer: str | None = None,
+    decision: dict | None = None,
 ):
     """:func:`respond`, yielding the reply's prose as the model writes it."""
-    if client is None:
-        raise ModelUnavailable(NO_MODEL)
     stance = turn_stance(
-        s, text, study_id=study_id, profile=profile, steer=steer
+        s,
+        text,
+        study_id=study_id,
+        profile=profile,
+        steer=steer,
+        decision=decision,
     )
     state = _load_design_state(s, study_id)
-    papers, templates, history = _retrieve(s, text, study_id, history)
+    papers, templates, history = _retrieve(
+        s, text, study_id, history, decision=decision
+    )
+    if stance["intent"] == "needs-scaffolding":
+        turn = _scaffolding_turn(stance, papers, state)
+        if turn.text:
+            yield turn.text
+        return _assemble(
+            s,
+            text,
+            turn,
+            llm_recommendations=papers,
+            seq=seq,
+            study_id=study_id,
+            client=client,
+            stance=stance,
+            state=state,
+        )
+    if client is None:
+        raise ModelUnavailable(NO_MODEL)
     from middleware import design_llm
 
     directive = _directive(stance, state)
@@ -822,13 +1144,32 @@ def _assemble(
     against retrieved rows, recommendations, and the design recommender's
     prescription/figures.
     """
+    had_model_moves = bool(turn.moves)
     kept = _filter_repeated_moves(turn.moves, state)
     if kept != turn.moves:
         turn = Turn(turn.text, kept, turn.match_query)
+    permitted = _permitted_moves(kept, stance, state)
+    if (
+        not permitted
+        and not had_model_moves
+        and stance.get("mayProposeMoves")
+        and stance.get("intent") != "followup-question"
+    ):
+        # The model's prose is still valuable, but a prose-only turn leaves the
+        # researcher with nothing to decide. Use the same constrained
+        # scaffolding card as the explicit "what?" path, then run it through
+        # the exact same repetition and steer gates as model-authored moves.
+        guided = _scaffolding_turn(stance, llm_recommendations or [], state)
+        guided_kept = _filter_repeated_moves(guided.moves, state)
+        guided_permitted = _permitted_moves(guided_kept, stance, state)
+        if guided_permitted:
+            turn = Turn(turn.text, guided_kept, turn.match_query)
+            kept = guided_kept
+            permitted = guided_permitted
     retrieved: set[str] = set()
 
     moves = []
-    for i, sm in enumerate(_permitted_moves(turn.moves, stance)):
+    for i, sm in enumerate(permitted):
         grounding = _resolve_grounding(s, sm.refs)
         if sm.kind == "choose-template" and not grounding and sm.patch:
             tid = sm.patch.get("templateId")

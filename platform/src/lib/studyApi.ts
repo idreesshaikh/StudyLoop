@@ -61,6 +61,7 @@ export interface GraphNode {
   title: string;
   authors?: string[];
   year: number | null;
+  abstract?: string;
   citationCount: number | null;
   ingested: boolean;
 }
@@ -68,7 +69,10 @@ export interface GraphNode {
 export interface GraphEdge {
   src: string;
   dst: string;
-  kind: "references" | "citations" | "recommendations";
+  /** ``harvested-via`` is the corpus provenance kind. The constellation maps
+   * it to the researcher-facing recommendations series at its presentation
+   * boundary, but the API type should still describe the wire response. */
+  kind: "references" | "citations" | "recommendations" | "harvested-via";
 }
 
 export interface PaperGraph {
@@ -105,6 +109,8 @@ export interface DatasetRow {
   sessionId: string;
   participantId: string;
   condition: string;
+  taskId?: string;
+  schemaVersion?: number;
   type: string;
   seq: number | null;
   flags: string[];
@@ -150,14 +156,38 @@ export interface SessionStatus {
   sessionId: string;
   participantId: string;
   condition: string;
+  taskId?: string;
   events: number;
   metricRows: number;
+  sourceCounts?: Record<string, number>;
   flaggedEvents: number;
   flagKinds: string[];
   gapCount: number;
   missingEvents: number;
   complete: boolean;
   lastReceivedAt: string | null;
+}
+
+export interface ProducerStatus {
+  source: string;
+  state: "enabled" | "disabled" | "external-required" | "unsupported" | "unavailable";
+  configured: boolean;
+  reason: string;
+  executor: string;
+  capabilities: Record<string, { state: string; available: boolean; reason: string }>;
+  adapter?: string;
+}
+
+export interface StudyStatusDoc {
+  studyId: string;
+  generatedAt: string;
+  conditions: string[];
+  plannedParticipants: number;
+  plannedSessionsPerParticipant: number;
+  sessions: SessionStatus[];
+  researchQuestions: { id: string; recipes: string[]; recipeRuns: string[] }[];
+  producers: Record<string, ProducerStatus>;
+  requiredProducers: string[];
 }
 
 // ------------------------------------------------------------------- transport
@@ -215,7 +245,7 @@ function post<T>(path: string, body: unknown): Promise<T> {
 // so the UI stays explorable  -  but that must never be mistaken for a live
 // study's real data. Anything that falls back fires this signal so surfaces
 // (the Data tab) can say so honestly.
-type SeededListener = () => void;
+type SeededListener = (study?: string) => void;
 const seededListeners = new Set<SeededListener>();
 
 export function onSeededData(listener: SeededListener): () => void {
@@ -223,8 +253,8 @@ export function onSeededData(listener: SeededListener): () => void {
   return () => seededListeners.delete(listener);
 }
 
-function notifySeeded(): void {
-  for (const l of seededListeners) l();
+function notifySeeded(study?: string): void {
+  for (const l of seededListeners) l(study);
 }
 
 async function liveOrSeed<T>(run: () => Promise<T>, seed: T): Promise<T> {
@@ -254,7 +284,7 @@ async function liveOrSeedStudy<T>(
   } catch (e) {
     if (e instanceof OfflineError) {
       if (isDemoStudy(study)) {
-        notifySeeded();
+        notifySeeded(study);
         return demoSeed;
       }
       return empty;
@@ -332,13 +362,42 @@ export const studyApi = {
     ),
   /** One-click accept of a recommendation into the study's Library, keeping
    * the match reason as elicitation evidence (FR-LIT-9.3). */
-  addPaperFromMatch: (study: string, ref: string, matchReason = "") =>
+  addPaperFromMatch: async (study: string, ref: string, matchReason = "") => {
+    try {
+      return await post<{
+        studyId: string;
+        paperRef: string;
+        title: string;
+        addedVia: string;
+        edges: number;
+        edgesPending: boolean;
+      }>(`/studies/${enc(study)}/papers/from-match`, { ref, matchReason });
+    } catch (error) {
+      /* A demo card is allowed to demonstrate the evidence hand-off without a
+       * middleware process. Keep the visible Library coherent with the seeded
+       * paper set, while real studies still surface every failed write. */
+      if (!isDemoStudy(study)) throw error;
+      const paper = SEED_PAPERS.find((candidate) => candidate.paperRef === ref);
+      return {
+        studyId: study,
+        paperRef: ref,
+        title: paper?.title ?? ref,
+        addedVia: "demo",
+        edges: 0,
+        edgesPending: false,
+      };
+    }
+  },
+  /** Add a graph suggestion from its already-harvested metadata. This avoids
+   * repeating a Semantic Scholar lookup when the provider is rate-limiting. */
+  addPaperFromGraph: (study: string, ref: string) =>
     post<{
       studyId: string;
       paperRef: string;
       title: string;
-      addedVia: string;
-    }>(`/studies/${enc(study)}/papers/from-match`, { ref, matchReason }),
+      edges: number;
+      edgesPending: boolean;
+    }>(`/studies/${enc(study)}/papers/from-graph`, { ref }),
   setPaperLinks: (study: string, ref: string, targets: string[]) =>
     req<{ paperRef: string; links: string[] }>(
       `/studies/${enc(study)}/papers/${enc(ref)}/links`,
@@ -422,14 +481,20 @@ export const studyApi = {
    * test, effect size, correction, sample-size guidance. Pass a `study`
    * to scope it to that study's own compiled analysis plan; omit it for
    * the full browsable catalogue of every shape PHOENIX can prescribe. */
-  prescriptions: (study?: string) =>
-    liveOrSeed(
-      () =>
-        req<{ prescriptions: Prescription[] }>(
-          `/analysis/prescriptions${study ? `?study_id=${enc(study)}` : ""}`,
-        ).then((d) => d.prescriptions),
-      SEED_PRESCRIPTIONS,
-    ),
+  prescriptions: (study?: string) => {
+    const run = () =>
+      req<{ prescriptions: Prescription[] }>(
+        `/analysis/prescriptions${study ? `?study_id=${enc(study)}` : ""}`,
+      ).then((d) => d.prescriptions);
+    // The unscoped catalogue is allowed to be useful offline. A study-scoped
+    // read is different: showing the catalogue's paired/two-group examples in
+    // a real study makes an empty design look as if it already has an analysis
+    // plan. Keep sample rows behind the demo boundary, just like dataset and
+    // status.
+    return study
+      ? liveOrSeedStudy(study, run, SEED_PRESCRIPTIONS, [])
+      : liveOrSeed(run, SEED_PRESCRIPTIONS);
+  },
   /** The power/sensitivity curve (P2-2): exact two-sample t-test power
    * (non-central t, equal per-group n, two-sided) across per-group n, plus
    * the first n reaching the target power, per effect size. Planning math
@@ -487,11 +552,31 @@ export const studyApi = {
     liveOrSeedStudy(
       study,
       () =>
-        req<{ sessions: SessionStatus[]; conditions: string[] }>(
+        req<StudyStatusDoc>(
           `/studies/${enc(study)}/status`,
         ),
-      { sessions: SEED_SESSIONS, conditions: SEED_CONDITIONS },
-      { sessions: [], conditions: [] },
+      {
+        studyId: study,
+        generatedAt: "",
+        conditions: SEED_CONDITIONS,
+        plannedParticipants: 0,
+        plannedSessionsPerParticipant: 1,
+        sessions: SEED_SESSIONS,
+        researchQuestions: [],
+        producers: {},
+        requiredProducers: [],
+      },
+      {
+        studyId: study,
+        generatedAt: "",
+        conditions: [],
+        plannedParticipants: 0,
+        plannedSessionsPerParticipant: 1,
+        sessions: [],
+        researchQuestions: [],
+        producers: {},
+        requiredProducers: [],
+      },
     ),
   /** The study's compiled protocol, read-only.
    *
@@ -834,6 +919,7 @@ function seedPowerDoc(opts: {
 function emptyPowerDoc(): PowerDoc {
   return {
     model: "two-sample t-test, independent means, equal per-group n, two-sided",
+    assumption: "Cohen's d is an exploration input, not an observed result.",
     alpha: 0.05,
     powerTarget: 0.8,
     maxTotalN: 120,

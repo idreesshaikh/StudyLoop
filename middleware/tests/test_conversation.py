@@ -105,6 +105,20 @@ def _compile(client: TestClient) -> dict:
     return r.json()
 
 
+def test_design_turn_uses_the_single_mistral_route(client, monkeypatch):
+    """Protocol-shaping replies do not select a provider tier at the call site."""
+    requested: list[str | None] = []
+
+    def capture_model(model=None):
+        requested.append(model)
+        return model_double.plausible()
+
+    monkeypatch.setattr(assistant, "make_client", capture_model)
+    _ask(client, "I want to study how developers review AI-generated code")
+    assert requested
+    assert all(model is None for model in requested)
+
+
 def test_over_trust_moves_are_grounded_only_in_retrieved(client):
     """F2.1: every move's grounding ref was retrieved this exchange."""
     reply = _ask(client, "I think junior developers over-trust AI-generated code")
@@ -116,7 +130,7 @@ def test_over_trust_moves_are_grounded_only_in_retrieved(client):
     assert grounded, "at least one move must be grounded"
     refs = {g["ref"] for g in grounded if g["ref"] != "none"}
     assert "corpus:trust-in-ai-code-generation" in refs
-    assert "corpus:insecure-code-with-ai-assistants" in refs
+    assert len(reply["moves"]) == 1
 
 
 def test_recommendations_surface_the_two_demo_papers(client):
@@ -270,6 +284,8 @@ def test_study_created_with_seeded_protocol_draft(client):
     export = client.get("/studies/seeded/conversation/export").json()
     assert "Seeded" in export["currentDraft"]
     assert "RQ-1" in export["currentDraft"]
+    assert "id: seeded" in export["currentDraft"]
+    assert "title: Seeded" in export["currentDraft"]
 
 
 def test_study_rejects_non_protocol_seed(client):
@@ -480,6 +496,64 @@ def test_llm_configured_and_healthy_produces_an_llm_sourced_turn(client, monkeyp
     assert grounded_refs == {"corpus:trust-in-ai-code-generation"}
 
 
+def test_prose_only_model_turn_gets_one_guided_decision_card(client, monkeypatch):
+    """A model's prose must still resolve into the platform's next decision."""
+    monkeypatch.setattr(assistant, "make_client", lambda *a, **k: model_double.silent())
+
+    turn = _ask(client, "I want to research how junior engineers use AI")
+
+    assert turn["source"] == "llm"
+    assert len(turn["moves"]) == 1
+    assert turn["moves"][0]["kind"] == "declare-task"
+    assert turn["moves"][0]["grounding"] == []
+
+
+def test_rejected_guided_card_turns_into_a_concrete_choice(client, monkeypatch):
+    """Rejecting a default must change the next turn instead of replaying it."""
+    monkeypatch.setattr(assistant, "make_client", lambda *a, **k: model_double.silent())
+
+    first = _ask(client, "I want to research how junior engineers use AI")
+    move = first["moves"][0]
+    _accept(client, move["moveId"], status="rejected")
+
+    next_turn = _ask(client, "what?")
+
+    assert next_turn["moves"] == []
+    assert "actual work" in next_turn["text"]
+    assert move["proposal"] not in next_turn["text"]
+
+
+def test_card_decision_can_trigger_one_empty_move_followup(client, monkeypatch):
+    """The card action is explicit context, not a fresh idea the model can misread."""
+    monkeypatch.setattr(
+        assistant,
+        "make_client",
+        lambda *a, **k: model_double.always(
+            {
+                "text": "The next decision is ready.",
+                "moves": [
+                    model_double.move(
+                        "add-measure", "measures", "A move that must be suppressed."
+                    )
+                ],
+            }
+        ),
+    )
+    first = _ask(client, "I want to research how junior engineers use AI")
+    move = first["moves"][0]
+    _accept(client, move["moveId"])
+
+    followup = client.post(
+        f"/studies/{STUDY}/conversation/turns",
+        json={
+            "text": f"I accepted: {move['proposal']}",
+            "decision": {"moveId": move["moveId"], "action": "accepted"},
+        },
+    )
+    assert followup.status_code == 200, followup.text
+    assert followup.json()["moves"] == []
+
+
 def test_a_provider_outage_yields_a_holding_turn_never_a_fake_one(
     client, monkeypatch
 ):
@@ -643,14 +717,17 @@ def test_design_state_reaches_the_llm(client, monkeypatch):
     The second turn's request carries the structured design state: the accepted and
     rejected moves by name, and the still-empty sections.
     """
-    reply = {
-        "text": "Two moves.",
-        "moves": [_LATENCY_MOVE, _CONDITIONS_MOVE],
-    }
+    reply = {"text": "One measure.", "moves": [_LATENCY_MOVE]}
     monkeypatch.setattr(assistant, "make_client", lambda *a, **k: _fake_llm(reply))
     turn = _ask(client, "junior developers over-trust AI code")
     _accept(client, turn["moves"][0]["moveId"])
-    _accept(client, turn["moves"][1]["moveId"], status="rejected")
+
+    comparison_reply = {"text": "One condition choice.", "moves": [_CONDITIONS_MOVE]}
+    monkeypatch.setattr(
+        assistant, "make_client", lambda *a, **k: _fake_llm(comparison_reply)
+    )
+    comparison = _ask(client, "what should we compare?")
+    _accept(client, comparison["moves"][0]["moveId"], status="rejected")
 
     captured: list = []
     monkeypatch.setattr(
@@ -817,10 +894,10 @@ def _read_move_order(client: TestClient) -> list[str]:
 
 
 def test_moves_keep_proposal_order_across_decisions(client, tmp_path):
-    """Accepting or undoing a card must not reorder the turn's cards."""
+    """The one surfaced card keeps its sequence across decisions."""
     reply = _ask(client, "I think junior developers over-trust AI-generated code")
     proposed = [m["moveId"] for m in reply["moves"]]
-    assert len(proposed) >= 2
+    assert len(proposed) == 1
 
     middle = proposed[len(proposed) // 2]
     _accept(client, middle, status="accepted")

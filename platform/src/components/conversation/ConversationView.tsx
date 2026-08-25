@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PanelRight, PanelRightClose, Send } from "lucide-react";
+import { Check, PanelRight, PanelRightClose, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { StreamingTurn } from "./StreamingTurn";
@@ -16,12 +16,18 @@ import {
   conversationApi,
   loadConversation,
   type CompileResult,
+  type DecisionTrigger,
 } from "@/lib/conversationApi";
 import { ApiError } from "@/lib/api";
 import { studyApi } from "@/lib/studyApi";
 import type { Understanding } from "@/lib/types";
 import { cn } from "@/lib/cn";
-import type { DesignMove, MoveStatus, Turn } from "@/lib/types";
+import {
+  MANDATORY_SLOTS,
+  type DesignMove,
+  type MoveStatus,
+  type Turn,
+} from "@/lib/types";
 import {
   DEFAULT_STEER,
   readSteer,
@@ -39,6 +45,62 @@ function firstProposed(turns: Turn[]): string | null {
   return null;
 }
 
+function compactText(text: string, max = 104): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function isDecisionEcho(text: string): boolean {
+  return /^(I )?(accepted|rejected|noted)\b/i.test(text.trim());
+}
+
+function HistoryRow({ turn }: { turn: Turn }) {
+  const decisions = turn.moves.filter((move) => move.status !== "proposed");
+  const label = turn.role === "researcher"
+    ? isDecisionEcho(turn.text)
+      ? "Decision recorded"
+      : "Your note"
+    : "Platform guidance";
+
+  return (
+    <li className="flex items-start gap-3 border-t border-border py-3 first:border-t-0">
+      <span
+        aria-hidden
+        className={cn(
+          "mt-1.5 size-1.5 shrink-0 rounded-dot",
+          turn.role === "researcher" ? "bg-accent" : "bg-border-strong",
+        )}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="type-caption font-medium text-text">{label}</span>
+          {decisions.length > 0 && (
+            <span className="type-legend text-text-muted">
+              {decisions.length} {decisions.length === 1 ? "choice" : "choices"}
+            </span>
+          )}
+        </div>
+        {decisions.length > 0 ? (
+          <ul className="mt-1 flex flex-col gap-1">
+            {decisions.map((move) => (
+              <li key={move.moveId} className="flex min-w-0 items-start gap-1.5 type-caption text-text-muted">
+                {move.status === "accepted" ? (
+                  <Check className="mt-0.5 size-3 shrink-0 text-accent" aria-hidden />
+                ) : (
+                  <span aria-hidden className="mt-1 size-2 shrink-0 rounded-dot border border-border-strong" />
+                )}
+                <span className="min-w-0">{compactText(move.proposal, 116)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-0.5 type-caption text-text-muted">{compactText(turn.text)}</p>
+        )}
+      </div>
+    </li>
+  );
+}
+
 export function ConversationView({
   studyId = "study",
   opening = "",
@@ -54,6 +116,7 @@ export function ConversationView({
   const [addedRefs, setAddedRefs] = useState<Set<string>>(new Set());
   const [live, setLive] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [conversationLoading, setConversationLoading] = useState(true);
   /* The reply's prose while it streams; null once the real turn lands. */
   const [streamingText, setStreamingText] = useState<string | null>(null);
   /* What the platform understands about the study so far (FR-CONV-10)  -  used
@@ -69,13 +132,17 @@ export function ConversationView({
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
-  const draftFolded = usePanel("draft");
+  const draftFolded = usePanel("draft", studyId);
   const [rail, setRail] = useState<RailId>(() => readRail(studyId));
   /* The one move the caret goes to, set only when a reply lands in answer
    * to something this researcher just sent. Never on a page they merely
    * opened, and never for a colleague's change arriving over the stream:
    * `a` and `r` decide a move from one unmodified keystroke. */
   const [focusMoveId, setFocusMoveId] = useState<string | null>(null);
+  /* A project-opening idea is already the researcher's first contribution. Keep
+   * the hand-off idempotent while the empty conversation is being replaced by
+   * the real LLM turn. */
+  const openingSubmitted = useRef<string | null>(null);
   /* How much the assistant drives this conversation (see lib/steer.ts).
    * Per-study and read lazily, so a reload lands back on the setting this
    * study was left at rather than on the default. */
@@ -132,24 +199,42 @@ export function ConversationView({
     let cancelled = false;
     loadConversation(studyId).then(({ turns: t, understanding: u }) => {
       if (!cancelled) {
-        const initial =
-          t.length === 1 && t[0].turnId === "opening"
-            ? [openingTurn(opening)]
-            : t;
-        setTurns(initial);
+        const emptyConversation = t.length === 1 && t[0].turnId === "opening";
+        const initial = emptyConversation ? [openingTurn(opening)] : t;
+        const openingText = opening.trim();
+        const openingKey = `${studyId}:${openingText}`;
+        if (
+          emptyConversation &&
+          openingText &&
+          openingSubmitted.current !== openingKey
+        ) {
+          openingSubmitted.current = openingKey;
+          setTurns([]);
+          /* Let the empty state settle for one frame, then hand the opening
+           * idea to the same streaming path as every later turn. The platform
+           * greeting is therefore generated by the configured assistant, not
+           * a static sentence that forces the researcher to start twice. */
+          queueMicrotask(() => {
+            if (!cancelled) void sendText(openingText);
+          });
+        } else {
+          setTurns(initial);
+        }
         setUnderstanding(u);
         setLive(true);
+        setConversationLoading(false);
       }
     }).catch(() => {
       if (!cancelled) {
         setTurns([openingTurn()]);
         setLive(false);
+        setConversationLoading(false);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [studyId]);
+  }, [opening, studyId]);
 
   const allMoves: DesignMove[] = useMemo(
     () => turns.flatMap((t) => t.moves),
@@ -168,9 +253,21 @@ export function ConversationView({
    * and what they got instead was a single unanswered bubble above half a
    * screen of bare ground. A question you asked and nothing has answered is
    * still a blank plate. */
+  /* `opening` is a client-side prompt, not an answered turn. Treating it as
+   * conversation content made the durable first-run guide disappear before a
+   * researcher had written anything, especially on a newly created study. */
   const threadEmpty =
-    !turns.some((t) => t.role === "platform") && allMoves.length === 0;
+    !turns.some(
+      (t) => t.role === "platform" && t.turnId !== "opening",
+    ) && allMoves.length === 0;
+  const openingKey = `${studyId}:${opening.trim()}`;
+  const openingPending =
+    Boolean(opening.trim()) && openingSubmitted.current === openingKey;
   const clientDraft = useMemo(() => compileAll(allMoves), [allMoves]);
+  const missingCoreSlots = useMemo(
+    () => MANDATORY_SLOTS.filter((slot) => clientDraft[slot].length === 0),
+    [clientDraft],
+  );
 
   // The literature the conversation has surfaced, de-duplicated by ref, newest
   // turns first  -  the recommender rail's source. Refreshes as turns arrive.
@@ -189,7 +286,12 @@ export function ConversationView({
   }, [turns]);
 
   const refreshCompile = useCallback(async () => {
-    if (!live) return;
+    /* Do not let the protocol fallback race the conversation load. On a tab
+     * switch the seeded read-only document can arrive before the conversation
+     * does, which briefly paints a different rail and makes the workspace
+     * look like it blinked into another state. The first compile runs after
+     * the conversation settles, so both panes have one coherent hand-off. */
+    if (!live || conversationLoading) return;
     try {
       const result = await conversationApi.compile(studyId);
       setCompileResult(result);
@@ -208,7 +310,7 @@ export function ConversationView({
         setReadOnlyProtocol(null);
       }
     }
-  }, [live, studyId]);
+  }, [conversationLoading, live, studyId]);
 
   useEffect(() => {
     if (live) void refreshCompile();
@@ -235,7 +337,7 @@ export function ConversationView({
    * line the researcher already typed  -  in the "what do you want to find
    * out?" field on project creation  -  can be sent on arrival without being
    * round-tripped through the composer's state first. */
-  async function sendText(text: string) {
+  async function sendText(text: string, decision?: DecisionTrigger) {
     if (!text || busy) return;
 
     // "finish" / "wrap up" / "done" opens the protocol-review moment rather
@@ -287,13 +389,25 @@ export function ConversationView({
           "You",
           (fragment) => setStreamingText((prev) => prev + fragment),
           steer,
+          decision,
         );
         setStreamingText(null);
         setUnderstanding(appended.understanding);
-        setTurns((prev) => [
-          ...prev.filter((t) => t.turnId !== pendingId),
-          ...appended.turns,
-        ]);
+        setTurns((prev) => {
+          /* The first platform prompt is a real part of the user's reading
+           * path even though it is not stored as a researcher turn. Keep it
+           * in front of the first server response; replacing the optimistic
+           * pair wholesale made the user's first message appear to be the
+           * conversation opener, and made the opening prompt flash and vanish. */
+          const openingPrompt = prev.find((t) => t.turnId === "opening");
+          return [
+            ...(openingPrompt ? [openingPrompt] : []),
+            ...prev.filter(
+              (t) => t.turnId !== pendingId && t.turnId !== "opening",
+            ),
+            ...appended.turns,
+          ];
+        });
         setFocusMoveId(firstProposed(appended.turns));
       }
       scrollDown();
@@ -316,27 +430,34 @@ export function ConversationView({
     }
   }
 
-  function decide(moveId: string, status: MoveStatus) {
-    let previousStatus: MoveStatus | undefined;
-    const move = turns.flatMap((t) => t.moves).find((m) => m.moveId === moveId);
+  async function decide(
+    moveId: string,
+    status: MoveStatus,
+    renderedMove?: DesignMove,
+  ) {
+    const move =
+      renderedMove ?? turns.flatMap((t) => t.moves).find((m) => m.moveId === moveId);
+    if (!move || busy) return;
+    const previousStatus = move.status;
     setTurns((prev) =>
       prev.map((t) => ({
         ...t,
         moves: t.moves.map((m) => {
           if (m.moveId !== moveId) return m;
-          previousStatus = m.status;
           return { ...m, status };
         }),
       })),
     );
-    if (live) {
+    if (live && status !== "proposed") {
       // A rejected decision used to be swallowed, so the card showed a
       // decision the draft never received  -  the researcher would compile and
       // find the move missing with no explanation. Rolling back only this
       // one move (not the whole thread) matters once Undo exists: another
       // request can be in flight when this one fails, and a whole-thread
       // snapshot would wipe that unrelated activity too.
-      conversationApi.decide(studyId, moveId, status).catch(() => {
+      try {
+        await conversationApi.decide(studyId, moveId, status);
+      } catch {
         setTurns((prev) =>
           prev.map((t) => ({
             ...t,
@@ -347,8 +468,9 @@ export function ConversationView({
             ),
           })),
         );
-        setNote("That decision didn't reach the server. Try it again.");
-      });
+        setNote("This decision is still local. It didn't reach the server, so nothing was changed. Try again.");
+        return;
+      }
 
       // Accepting a move that cites papers is the researcher endorsing that
       // evidence, not just the move's text  -  the grounding chips already
@@ -374,6 +496,42 @@ export function ConversationView({
             );
           });
         }
+      }
+
+      /* A card is a hand-off, not a dead-end. Once the researcher resolves it,
+       * ask the assistant for exactly the next decision. The action is sent as
+       * structured context as well as readable history, so the model cannot
+       * mistake an acceptance for a new study idea or re-propose the card. */
+      const action: DecisionTrigger["action"] =
+        status === "rejected"
+          ? "rejected"
+          : move.kind === "caution"
+            ? "noted"
+            : "accepted";
+      const actionText =
+        action === "rejected"
+          ? `I rejected the proposed ${move.kind.replaceAll("-", " ")} move.`
+          : action === "noted"
+            ? `I noted the caution about ${move.proposal}`
+            : `I accepted: ${move.proposal}`;
+      try {
+        await sendText(actionText, { moveId, action });
+      } catch {
+        setNote("The decision was saved, but the next question could not be generated. Try sending a short reply to continue.");
+      }
+    } else if (live && status === "proposed") {
+      try {
+        await conversationApi.decide(studyId, moveId, status);
+      } catch {
+        setTurns((prev) =>
+          prev.map((t) => ({
+            ...t,
+            moves: t.moves.map((m) =>
+              m.moveId === moveId ? { ...m, status: previousStatus } : m,
+            ),
+          })),
+        );
+        setNote("This decision is still local. It didn't reach the server, so nothing was changed. Try again.");
       }
     }
   }
@@ -402,7 +560,7 @@ export function ConversationView({
   }
 
   async function applyDraft() {
-    if (!compileResult?.valid || applying) return;
+    if (!compileResult?.valid || missingCoreSlots.length > 0 || applying) return;
     setApplying(true);
     try {
       await conversationApi.approve(studyId, compileResult.compilationId);
@@ -416,71 +574,133 @@ export function ConversationView({
     }
   }
 
+  const activePlatformIndex = [...turns]
+    .map((turn, index) => ({ turn, index }))
+    .reverse()
+    .find(({ turn }) => turn.role === "platform" && turn.turnId !== "opening")?.index ?? -1;
+  const latestResearcherIndex = [...turns]
+    .map((turn, index) => ({ turn, index }))
+    .reverse()
+    .find(({ turn }) => turn.role === "researcher")?.index ?? -1;
+  const activeResearcherIndex = latestResearcherIndex > activePlatformIndex
+    ? latestResearcherIndex
+    : [...turns]
+        .map((turn, index) => ({ turn, index }))
+        .reverse()
+        .find(({ turn, index }) => turn.role === "researcher" && index < activePlatformIndex)?.index ?? -1;
+  const activePlatform = activePlatformIndex >= 0 ? turns[activePlatformIndex] : null;
+  const activeResearcherTurn = activeResearcherIndex >= 0 ? turns[activeResearcherIndex] : null;
+  // Accept/reject follow-ups are transport events for the assistant, not new ideas
+  // the researcher should have to read back as a speech bubble. They remain in the
+  // compact history as “Decision recorded” so the audit trail is intact.
+  const activeResearcher = activeResearcherTurn && !isDecisionEcho(activeResearcherTurn.text)
+    ? activeResearcherTurn
+    : null;
+  const historyTurns = turns
+    .filter((turn) => turn.turnId !== "opening")
+    .filter((turn) => turn !== activePlatform && turn !== activeResearcher);
+  const filledSections = MANDATORY_SLOTS.length - missingCoreSlots.length;
+  // This number describes the visible core study map, not schema validity. The
+  // server's unresolved list contains nested operational slots, so subtracting it
+  // from the human-facing sections produced impossible values such as “-3 / 7”.
+  const progressDone = filledSections;
+  const visibleCompile = compileResult && missingCoreSlots.length > 0
+    ? {
+        ...compileResult,
+        valid: false,
+        unresolved: [...new Set([...compileResult.unresolved, ...missingCoreSlots])],
+      }
+    : compileResult;
+  const displayedPlatform = activePlatform && missingCoreSlots.length > 0 &&
+      /protocol is complete.*ready to (?:compile|apply)/i.test(activePlatform.text)
+    ? {
+        ...activePlatform,
+        text: "The draft still needs a few sections before it can be reviewed and applied. Follow the next question in the study map to continue.",
+      }
+    : activePlatform;
+
   return (
     <div
       data-agent="conversation"
       className={cn("split-rail h-full", draftFolded && "rail-folded")}
     >
-      <section className="flex h-full min-h-0 min-w-0 flex-col">
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto scroll-smooth p-4 sm:p-6">
-          {/* The rail only looked slim because this column was unbounded  -
-           * centring the thread at the reading measure is what actually
-           * fixed it, not the rail's own width.
-           *
-           * `mt-auto` anchors the thread to the BOTTOM of the scroller while
-           * it is shorter than the viewport, and does nothing once it is
-           * taller. A record grows downward toward the hand writing it, so a
-           * two-line conversation belongs against the composer, not pinned to
-           * the top of 500px of bare ground  -  which is what a study opened
-           * from "Start a project" showed: one seeded turn floating alone
-           * above half a screen of empty grid. */}
-          <div className="mx-auto mt-auto flex w-full max-w-reading flex-col space-y-4">
-            {/* Above the turns, not after them. It is what is printed on the
-              * blank plate, so it belongs where the record starts  -  a
-              * researcher who arrived with an opening question already asked
-              * should read it before their own unanswered line, not under
-              * it. */}
-            {threadEmpty && <ConversationStart onUse={takeOpening} />}
-            {turns.map((t) => (
-              <StreamingTurn
-                key={t.turnId}
-                turn={t}
-                onDecide={decide}
-                focusMoveId={focusMoveId}
-              />
-            ))}
-            {busy && live && (
-              <div className="flex flex-col items-start gap-3" data-agent="conversation-thinking">
-                {streamingText && (
-                  <div className="max-w-[62ch] animate-in fade-in px-1 py-1 type-body duration-entrance">
-                    <span className="mb-1 block type-caption text-text-muted opacity-70">
-                      Platform
-                    </span>
-                    {/* The reply as it is being written. Live for a screen
-                     * reader too, but polite  -  it must not interrupt. */}
-                    <span
-                      className="whitespace-pre-wrap text-text"
-                      aria-live="polite"
-                      data-agent="conversation-streaming"
-                    >
-                      {streamingText}
-                    </span>
+      <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto scroll-smooth">
+          <header className="border-b border-border bg-surface px-4 py-4 sm:px-8 sm:py-5">
+            <div className="mx-auto flex w-full max-w-reading items-start justify-between gap-4">
+              <div>
+                <p className="type-legend text-accent">DESIGN SESSION</p>
+                <h2 className="mt-1 type-section text-text">Shape the study at your pace</h2>
+                <p className="mt-1 max-w-[52ch] type-caption text-text-muted">
+                  Answer the prompt, accept a useful suggestion, or leave a choice open and come back to it later.
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <span className="type-quantity-lg text-text">{progressDone}</span>
+                <span className="type-caption text-text-muted"> / {MANDATORY_SLOTS.length}</span>
+                <p className="type-legend mt-1 text-text-muted">core sections drafted</p>
+              </div>
+            </div>
+          </header>
+
+          <div className="mx-auto flex w-full max-w-reading flex-col gap-5 px-4 py-5 sm:px-8 sm:py-8">
+            {conversationLoading ? (
+              <div className="space-y-3 py-2" aria-busy="true" aria-label="Loading conversation">
+                <div className="h-3 w-24 animate-pulse rounded-full bg-border" />
+                <div className="h-4 w-4/5 animate-pulse rounded-full bg-border" />
+                <div className="h-4 w-3/5 animate-pulse rounded-full bg-border" />
+              </div>
+            ) : threadEmpty && !openingPending && !activeResearcher ? (
+              <ConversationStart onUse={takeOpening} />
+            ) : (
+              <div data-agent="conversation-active" className="flex flex-col gap-5">
+                {activeResearcher && (
+                  <div className="ml-auto max-w-[48ch] rounded-card border border-border bg-zone-9 px-3.5 py-2.5">
+                    <p className="type-caption text-text-muted">You</p>
+                    <p className="mt-0.5 type-body text-text">{compactText(activeResearcher.text, 240)}</p>
                   </div>
                 )}
-                {/* The model streams `text` before `moves` in the same
-                 * completion, so the prose can finish well before the move
-                 * cards are ready  -  this stays its own card, separate from
-                 * the reply bubble above, through that whole gap instead of
-                 * disappearing the moment text appears (which read as the
-                 * reply being done when it wasn't). */}
-                <div className="max-w-[62ch] animate-in fade-in px-1 py-1 type-body duration-entrance">
-                  <span className="inline-flex items-center gap-1 animate-pulse text-text-muted">
-                    <span className="size-1.5 rounded-full bg-text-muted" />
-                    <span className="size-1.5 rounded-full bg-text-muted" />
-                    <span className="size-1.5 rounded-full bg-text-muted" />
-                  </span>
-                </div>
+
+                {displayedPlatform && (
+                  <StreamingTurn
+                    turn={displayedPlatform}
+                    onDecide={decide}
+                    focusMoveId={focusMoveId}
+                    active
+                  />
+                )}
+
+                {busy && live && (
+                  <div className="flex flex-col items-start gap-3" data-agent="conversation-thinking">
+                    {streamingText && (
+                      <div className="max-w-bubble animate-in fade-in px-1 py-1 type-body duration-entrance">
+                        <span className="mb-1 block type-caption text-text-muted">Platform</span>
+                        <span className="whitespace-pre-wrap text-text" aria-live="polite" data-agent="conversation-streaming">
+                          {streamingText}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1 px-1 py-1 type-caption text-text-muted" aria-label="Platform is thinking">
+                      <span className="size-1.5 animate-pulse rounded-full bg-text-muted" />
+                      <span className="size-1.5 animate-pulse rounded-full bg-text-muted [animation-delay:var(--motion-fast)]" />
+                      <span className="size-1.5 animate-pulse rounded-full bg-text-muted [animation-delay:var(--motion-standard)]" />
+                      <span className="ml-1">Preparing the next decision</span>
+                    </div>
+                  </div>
+                )}
               </div>
+            )}
+
+            {historyTurns.length > 0 && (
+              <details className="border-t border-border pt-4" data-agent="conversation-history">
+                <summary className="type-control flex cursor-pointer items-center justify-between text-text-muted hover:text-text">
+                  <span>Earlier decisions</span>
+                  <span className="type-caption">{historyTurns.length} turns</span>
+                </summary>
+                <ol className="mt-2 border-b border-border">
+                  {historyTurns.map((turn) => <HistoryRow key={turn.turnId} turn={turn} />)}
+                </ol>
+              </details>
             )}
             <div ref={threadEnd} />
           </div>
@@ -488,7 +708,7 @@ export function ConversationView({
 
         {note && (
           <div className="border-t border-border bg-surface px-4 py-2 sm:px-6">
-            <Notice kind="offline" className="mx-auto max-w-reading">
+            <Notice kind="offline" className="mx-auto w-full max-w-bubble">
               {note}
             </Notice>
           </div>
@@ -502,16 +722,11 @@ export function ConversationView({
             send();
           }}
         >
-          {/* One command bar: the message is primary, the conversation mode is
-            * adjacent and compact, and send closes the row. The mode picker
-            * opens above its button, so the composer never grows a second
-            * permanent band or makes the input compete with a full-width
-            * slider. */}
-          <div className="mx-auto flex w-full max-w-reading items-end gap-2 rounded-card border border-control-edge bg-surface px-2.5 py-1.5 focus-within:border-accent">
+          <div className="mx-auto flex w-full max-w-reading items-end gap-1.5 rounded-card border border-control-edge bg-surface px-2.5 py-1.5 focus-within:border-accent">
             <textarea
               ref={composer}
-              className="type-body min-h-9 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-0 py-1.5 text-text placeholder:text-text-muted"
-              placeholder="What do you want to find out?"
+              className="type-body min-h-7 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-0 py-0.5 text-text placeholder:text-text-muted"
+              placeholder="Answer the prompt or add a detail…"
               value={input}
               rows={1}
               onChange={(e) => setInput(e.target.value)}
@@ -527,7 +742,7 @@ export function ConversationView({
             <Button
               type="submit"
               size="sm"
-              className="!size-10 !px-0"
+              className="!size-8 !px-0"
               data-agent="conversation-send"
               aria-label="Send"
               disabled={busy}
@@ -535,6 +750,9 @@ export function ConversationView({
               <Send aria-hidden />
             </Button>
           </div>
+          <p className="mx-auto mt-1.5 hidden w-full max-w-reading px-1 type-legend text-text-muted sm:block">
+            Enter to send · Shift + Enter for a new line
+          </p>
         </form>
       </section>
 
@@ -550,7 +768,7 @@ export function ConversationView({
           real icon strip that says what it is and reopens itself. */}
       <div
         className={cn(
-          "hidden min-h-0 flex-col border-l border-border-strong bg-surface transition-all duration-fast lg:flex",
+          "hidden min-h-0 min-w-0 flex-col border-l border-border-strong bg-surface transition-all duration-fast lg:flex",
           /* Expanded, the rail fills the track the grid gave it  -  it must not
            * name its own width. `.split-rail` sizes this column as
            * `clamp(--rail-min, --rail-share, --rail-max)`, and `--rail-share`
@@ -572,7 +790,7 @@ export function ConversationView({
               size="icon"
               aria-label="Show protocol draft"
               aria-expanded={false}
-              onClick={() => togglePanel("draft")}
+              onClick={() => togglePanel("draft", studyId)}
             >
               <PanelRight className="size-4" aria-hidden />
             </Button>
@@ -603,13 +821,13 @@ export function ConversationView({
               className="shrink-0"
               aria-label="Hide protocol draft"
               aria-expanded
-              onClick={() => togglePanel("draft")}
+              onClick={() => togglePanel("draft", studyId)}
             >
               <PanelRightClose className="size-4" aria-hidden />
             </Button>
           </div>
         )}
-        <div className={cn("min-h-0 flex-1 overflow-hidden", draftFolded && "hidden")}>
+        <div className={cn("min-h-0 min-w-0 flex-1 overflow-hidden", draftFolded && "hidden")}>
           {rail === "papers" ? (
             <RecommenderRail
               recommendations={recommendations}
@@ -619,11 +837,18 @@ export function ConversationView({
           ) : (
             <DraftRail
               understanding={understanding}
+              loading={conversationLoading}
               draft={clientDraft}
-              serverYaml={compileResult?.yaml}
-              protocol={compileResult?.protocol ?? readOnlyProtocol ?? undefined}
-              compileValid={compileResult?.valid}
-              unresolved={compileResult?.unresolved}
+              serverYaml={conversationLoading ? undefined : compileResult?.yaml}
+              protocol={
+                conversationLoading
+                  ? undefined
+                  : compileResult?.protocol ?? readOnlyProtocol ?? undefined
+              }
+              compileValid={visibleCompile?.valid}
+              unresolved={visibleCompile?.unresolved}
+              compileErrors={compileResult?.errors}
+              compileWarnings={compileResult?.warnings}
               /* A reader can see the record; only a contributor can change it,
                * so the actions stay off when the compile came back 403. */
               onApply={live && compileResult ? applyDraft : undefined}
@@ -645,7 +870,7 @@ export function ConversationView({
         open={showFinish}
         onOpenChange={setShowFinish}
         moves={allMoves}
-        compile={compileResult}
+        compile={visibleCompile}
         applying={applying}
         applied={applied}
         onApply={applyDraft}

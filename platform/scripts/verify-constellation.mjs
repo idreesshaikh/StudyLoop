@@ -43,6 +43,9 @@ import {
   lensEdges,
   lensNodes,
   lensCounts,
+  curateGraph,
+  MAX_SUGGESTED_NODES,
+  MAX_SUGGESTIONS_PER_ANCHOR,
 } from "../src/lib/constellationView.ts";
 
 let failures = 0;
@@ -232,6 +235,78 @@ ok("`all` counts every suggestion", counts.all === 3);
 ok("a lens with nothing harvested counts zero rather than going missing",
   lensCounts(LENS_NODES, [], "citations") &&
     lensCounts(LENS_NODES, []).citations === 0);
+
+// --------------------------------------------------------- graph curation
+const CURATED_NODES = [
+  { paperRef: "anchor-a", ingested: true, citationCount: 80 },
+  { paperRef: "anchor-b", ingested: true, citationCount: 60 },
+  ...Array.from({ length: 80 }, (_, i) => ({
+    paperRef: `suggestion-${i}`,
+    ingested: false,
+    citationCount: 100 - i,
+  })),
+];
+const CURATED_EDGES = CURATED_NODES.slice(2).map((node, i) => ({
+  src: i % 2 === 0 ? "anchor-a" : "anchor-b",
+  dst: node.paperRef,
+  kind: i % 3 === 0 ? "references" : i % 3 === 1 ? "citations" : "recommendations",
+}));
+const curated = curateGraph({ nodes: CURATED_NODES, edges: CURATED_EDGES });
+ok("graph curation keeps every ingested anchor", curated.nodes.filter((n) => n.ingested).length === 2);
+ok("graph curation caps the suggestion neighbourhood", curated.nodes.filter((n) => !n.ingested).length <= MAX_SUGGESTED_NODES);
+ok("graph curation caps each anchor's suggestions", CURATED_NODES.slice(0, 2).every((anchor) =>
+  curated.edges.filter((e) => e.src === anchor.paperRef || e.dst === anchor.paperRef).length <=
+    MAX_SUGGESTIONS_PER_ANCHOR));
+const discovered = curateGraph({
+  nodes: [{ paperRef: "own", ingested: true }, { paperRef: "via", ingested: false }],
+  edges: [{ src: "own", dst: "via", kind: "harvested-via" }],
+});
+ok("corpus discovery edges remain visible as recommendations",
+  discovered.edges.length === 1 && discovered.edges[0].kind === "recommendations");
+ok("graph curation drops unrelated internal edge kinds",
+  curateGraph({
+    nodes: [{ paperRef: "own", ingested: true }, { paperRef: "via", ingested: false }],
+    edges: [{ src: "own", dst: "via", kind: "internal-only" }],
+  }).edges.length === 0);
+
+const topicalAnchor = {
+  paperRef: "topical-anchor",
+  title: "AI code review by junior developers",
+  abstract: "How developers review generated code and understand software projects.",
+  ingested: true,
+  citationCount: 12,
+  year: 2024,
+};
+const famousButOffTopic = {
+  paperRef: "famous-language-paper",
+  title: "Attention Is All You Need",
+  abstract: "A transformer architecture for machine translation and language modeling.",
+  ingested: false,
+  citationCount: 100000,
+  year: 2017,
+};
+const topicalFreshPaper = {
+  paperRef: "fresh-code-review-paper",
+  title: "Reviewing AI-generated code with junior developers",
+  abstract: "A study of developer comprehension and software code review.",
+  ingested: false,
+  citationCount: 3,
+  year: 2026,
+};
+const topicalGraph = curateGraph({
+  nodes: [topicalAnchor, famousButOffTopic, topicalFreshPaper],
+  edges: [
+    { src: topicalAnchor.paperRef, dst: famousButOffTopic.paperRef, kind: "citations" },
+    { src: topicalAnchor.paperRef, dst: topicalFreshPaper.paperRef, kind: "citations" },
+  ],
+});
+ok(
+  "topical relevance leads the exploratory citation lane",
+  topicalGraph.nodes.some((n) => n.paperRef === topicalFreshPaper.paperRef) &&
+    topicalGraph.nodes.some((n) => n.paperRef === famousButOffTopic.paperRef) &&
+    topicalGraph.edges.findIndex((e) => e.dst === topicalFreshPaper.paperRef) <
+      topicalGraph.edges.findIndex((e) => e.dst === famousButOffTopic.paperRef),
+);
 
 console.log(
   failures === 0 ? "\n✓ all checks pass" : `\n✗ ${failures} check(s) failed`,

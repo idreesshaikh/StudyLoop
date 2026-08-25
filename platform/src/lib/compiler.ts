@@ -2,6 +2,7 @@ import {
   emptyDraft,
   isFieldPatch,
   isInstrumentPatch,
+  isStatisticsPatch,
   isSectionPatch,
   isTemplatePatch,
   type DesignMove,
@@ -47,8 +48,12 @@ export function compile(
       // move is what makes the instrument exist at all).
       continue;
     }
+    if (isStatisticsPatch(move.patch)) {
+      draft.statisticalPlan = [move.patch.recipeId];
+      continue;
+    }
     if (isFieldPatch(move.patch)) {
-      // Only participants.* maps onto one of the eight sections here  -  the
+      // Only participants.* maps onto one of the core sections here  -  the
       // other fillable slots (session.*, study.*) are administrative detail
       // this client-side preview does not track. This used to match none of
       // the type guards at all, so an accepted set-field move silently did

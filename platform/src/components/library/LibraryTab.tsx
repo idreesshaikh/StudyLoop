@@ -10,7 +10,6 @@ import {
   type Paper,
   type PaperGraph,
 } from "@/lib/studyApi";
-import { ingestIdForRef } from "@/lib/forceLayout";
 import { cn } from "@/lib/cn";
 import { paperIdentifier } from "@/lib/paperReference";
 
@@ -25,28 +24,68 @@ export function LibraryTab({ studyId }: { studyId: string }) {
   const [idInput, setIdInput] = useState("");
   const [linkDraft, setLinkDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [edgesPending, setEdgesPending] = useState(false);
 
   const load = useCallback(async () => {
-    const [ps, g] = await Promise.all([
-      studyApi.papers(studyId),
-      studyApi.papersGraph(studyId),
-    ]);
-    setPapers(ps);
-    setGraph(g);
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [ps, g] = await Promise.all([
+        studyApi.papers(studyId),
+        studyApi.papersGraph(studyId),
+      ]);
+      setPapers(ps);
+      setGraph(g);
+      return g;
+    } catch (error) {
+      setLoadError(
+        error instanceof OfflineError
+          ? error.message
+          : "The library could not be loaded. Try again.",
+      );
+      throw error;
+    } finally {
+      setLoading(false);
+    }
   }, [studyId]);
 
   useEffect(() => {
-    load();
+    void load().catch(() => undefined);
   }, [load]);
 
   useEffect(() => {
     if (!edgesPending) return;
-    const timer = window.setTimeout(() => {
-      void load().finally(() => setEdgesPending(false));
-    }, 1000);
-    return () => window.clearTimeout(timer);
+    let cancelled = false;
+    let timer: number | undefined;
+    let attempts = 0;
+
+    /* Edge harvesting runs after the add response and paces its three upstream
+     * requests. One retry was shorter than that work, so the map could stay at
+     * its two ingested nodes forever. Keep the loading state alive for a small,
+     * bounded window and stop early as soon as a real edge lands. */
+    const poll = async () => {
+      try {
+        const next = await load();
+        if (cancelled) return;
+        if (next.edges.length > 0 || attempts >= 5) {
+          setEdgesPending(false);
+          return;
+        }
+        attempts += 1;
+        timer = window.setTimeout(() => void poll(), 1000);
+      } catch {
+        if (!cancelled) setEdgesPending(false);
+      }
+    };
+
+    timer = window.setTimeout(() => void poll(), 1000);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [edgesPending, load]);
 
   async function run(fn: () => Promise<unknown>) {
@@ -145,6 +184,14 @@ export function LibraryTab({ studyId }: { studyId: string }) {
             {note}
           </p>
         )}
+        {loadError && (
+          <div className="flex items-center justify-between gap-3 rounded-input border border-border bg-surface p-3">
+            <p className="type-body text-text-muted">{loadError}</p>
+            <Button size="sm" variant="subtle" onClick={() => void load()}>
+              Try again
+            </Button>
+          </div>
+        )}
 
         {/* Library list  -  the study's primary paper set. Papers accepted from
             the design conversation's recommendations land here too. */}
@@ -156,7 +203,11 @@ export function LibraryTab({ studyId }: { studyId: string }) {
             </span>
           </div>
           <ul className="max-h-64 overflow-y-auto">
-            {papers.map((p) => (
+            {loading ? (
+              <li className="px-4 py-3 type-body text-text-muted" role="status">
+                Loading papers…
+              </li>
+            ) : papers.map((p) => (
               <li
                 key={p.paperRef}
                 className={cn(
@@ -184,7 +235,7 @@ export function LibraryTab({ studyId }: { studyId: string }) {
                 </button>
               </li>
             ))}
-            {papers.length === 0 && (
+            {!loading && papers.length === 0 && (
               <li className="px-4 py-3 type-body text-text-muted">
                 No papers yet: add one above.
               </li>
@@ -197,21 +248,30 @@ export function LibraryTab({ studyId }: { studyId: string }) {
         <div
           className={cn(
             "items-start gap-4",
-            selectedNode && "grid lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)]",
+            selectedNode &&
+              "grid min-h-0 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)]",
           )}
         >
-          <div className="rounded-card border border-border bg-surface p-4">
-            <h3 className="mb-2 type-body font-medium text-text">
-              Citation constellation
-            </h3>
-            {graph && (
-              <Constellation graph={graph} selected={selected} onSelect={select} />
-            )}
+          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-border bg-surface p-4">
+            <h3 className="type-subhead text-text">Literature map</h3>
+            <p className="mt-0.5 shrink-0 type-caption text-text-muted">
+              Relationships determine the constellation; year gives temporal context, node
+              size shows citation weight, and edge colour shows how papers are related.
+            </p>
+            {loading ? (
+              <div className="flex h-[var(--constellation-h)] items-center justify-center rounded-card bg-bg type-body text-text-muted" role="status">
+                Mapping your literature…
+              </div>
+            ) : graph ? (
+              <div className="min-h-0 flex-1">
+                <Constellation graph={graph} selected={selected} onSelect={select} />
+              </div>
+            ) : null}
           </div>
 
           {/* Selected-paper detail. */}
           {selectedNode && (
-            <aside className="relative rounded-card border border-border bg-surface-raised p-4 lg:sticky lg:top-4">
+            <aside className="relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-card border border-border bg-surface-raised p-4 lg:h-fit">
               <button
                 className="absolute right-3 top-3 text-text-muted hover:text-text"
                 onClick={() => setSelected(null)}
@@ -219,24 +279,37 @@ export function LibraryTab({ studyId }: { studyId: string }) {
               >
                 <X className="size-4" aria-hidden />
               </button>
-              <h4 className="pr-6 font-medium text-text">
-                {selectedNode.title || selected}
-              </h4>
-              <p className="mt-0.5 type-caption text-text-muted">
-                {paperIdentifier(selectedPaper ?? { paperRef: selected ?? "" }) ?? "Library paper"}
-                {selectedNode.year ? ` · ${selectedNode.year}` : ""}
-                {selectedNode.citationCount != null
-                  ? ` · ${selectedNode.citationCount} citations`
-                  : ""}
-              </p>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-2">
+                <h4 className="pr-6 font-medium text-text">
+                  {selectedNode.title || selected}
+                </h4>
+                <p className="mt-0.5 type-caption text-text-muted">
+                  {paperIdentifier(selectedPaper ?? { paperRef: selected ?? "" }) ?? "Library paper"}
+                  {selectedNode.year ? ` · ${selectedNode.year}` : ""}
+                  {selectedNode.citationCount != null
+                    ? ` · ${selectedNode.citationCount} citations`
+                    : ""}
+                </p>
+                {(selectedPaper?.abstract || selectedNode.abstract) ? (
+                  <p className="mt-2 type-body leading-relaxed text-text-muted">
+                    {selectedPaper?.abstract || selectedNode.abstract}
+                  </p>
+                ) : (
+                  <p className="mt-2 type-body text-text-muted">
+                    No abstract is available from the source yet.
+                  </p>
+                )}
+                {!selectedPaper && (
+                  <p className="mt-2 type-caption text-text-muted">
+                    Suggested paper, not yet in the study. Its preview is already warm
+                    and can be added without another provider request.
+                  </p>
+                )}
+              </div>
+
               {selectedPaper ? (
-                <>
-                  {selectedPaper.abstract && (
-                    <p className="mt-2 type-body leading-relaxed text-text-muted">
-                      {selectedPaper.abstract}
-                    </p>
-                  )}
-                  <label className="mt-3 block type-body text-text">
+                <div className="mt-3 shrink-0 border-t border-border pt-3">
+                  <label className="block type-body text-text">
                     Protocol links
                     <Input
                       value={linkDraft}
@@ -273,21 +346,23 @@ export function LibraryTab({ studyId }: { studyId: string }) {
                       </a>
                     )}
                   </div>
-                </>
+                </div>
               ) : (
-                <div className="mt-2">
-                  <p className="type-body text-text-muted">
-                    Suggested paper, not yet in the study.
-                  </p>
+                <div className="mt-3 shrink-0 border-t border-border pt-3">
                   <Button
                     size="sm"
                     variant="subtle"
-                    className="mt-2"
                     disabled={busy}
-                    onClick={() => {
-                      const id = ingestIdForRef(selected!);
-                      if (id) run(() => studyApi.ingestPaper(studyId, id));
-                    }}
+                    onClick={() =>
+                      run(async () => {
+                        const result = await studyApi.addPaperFromGraph(
+                          studyId,
+                          selected!,
+                        );
+                        setEdgesPending(Boolean(result.edgesPending));
+                        return result;
+                      })
+                    }
                   >
                     <Plus aria-hidden /> Add to study
                   </Button>

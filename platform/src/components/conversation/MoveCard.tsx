@@ -17,6 +17,7 @@ const KIND_LABEL: Record<DesignMove["kind"], string> = {
   "reconfigure-instrument": "Instrument setting",
   "add-measure": "Measure",
   "merge-templates": "Design merge",
+  "prescribe-statistics": "Analysis plan",
   caution: "Caution",
 };
 
@@ -33,7 +34,7 @@ export function MoveCard({
   autoFocus = false,
 }: {
   move: DesignMove;
-  onDecide: (moveId: string, status: MoveStatus) => void;
+  onDecide: (moveId: string, status: MoveStatus, move?: DesignMove) => void;
   /** True only for the first undecided move of a reply the researcher just
    *  asked for (see ConversationView)  -  never on a page they merely opened. */
   autoFocus?: boolean;
@@ -46,6 +47,8 @@ export function MoveCard({
   // compiler folds a patch-less move into the draft.
   const compiled = Boolean(move.patch);
   const decided = move.status !== "proposed";
+  const isMergedResearchQuestion =
+    move.kind === "add-rq" && move.status === "accepted" && compiled;
   /* Whether ANY citation stands behind this move. How strongly each one does
    * is carried by that citation's own printed score on its chip, so the card
    * needs the boolean and not the maximum. */
@@ -54,8 +57,8 @@ export function MoveCard({
   const onKey = useCallback(
     (e: React.KeyboardEvent) => {
       if (decided) return;
-      if (e.key === "a") onDecide(move.moveId, "accepted");
-      if (e.key === "r") onDecide(move.moveId, "rejected");
+      if (e.key === "a") onDecide(move.moveId, "accepted", move);
+      if (e.key === "r") onDecide(move.moveId, "rejected", move);
     },
     [decided, move.moveId, onDecide],
   );
@@ -89,6 +92,7 @@ export function MoveCard({
         move.status === "proposed" && "sheet-land",
         move.status === "accepted" && "duration-settle ease-sheet",
         move.status === "rejected" && "duration-standard",
+        isMergedResearchQuestion && "move-card-merged",
         /* No citation, no score: an undecided unsourced move wears the
          * open ring's dashed outline until the researcher rules on it. */
         !grounded && !decided && "held-back",
@@ -100,11 +104,11 @@ export function MoveCard({
         * once floating in the top-right corner where it read as a
         * notification dot rather than as evidence. The score belongs beside
         * the source it measures. */}
-      <CardContent className="flex flex-col gap-3 p-3">
+      <CardContent className="flex flex-col gap-1.5 p-2">
         <div className="min-w-0">
           <div
             className={cn(
-              "flex flex-col gap-2",
+              "flex flex-col gap-1.5",
               move.status === "accepted" && "opacity-70",
               move.status === "rejected" && "opacity-60",
             )}
@@ -117,10 +121,14 @@ export function MoveCard({
               <span
                 className={cn(
                   "type-legend",
-                  move.kind === "merge-templates" || compiled ? "text-grounded" : "text-text-muted",
+                  move.kind === "merge-templates" || isCaution ? "text-grounded" : "text-text-muted",
                 )}
               >
-                {move.kind === "merge-templates" || compiled ? "merged" : "noted"}
+                {move.kind === "merge-templates"
+                  ? "merged"
+                  : isCaution
+                    ? "noted"
+                    : "accepted"}
               </span>
             )}
             {move.status === "rejected" && (
@@ -129,7 +137,7 @@ export function MoveCard({
           </div>
 
           {move.kind === "merge-templates" && move.mergeData ? (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <p className="type-body leading-snug text-text">{move.proposal}</p>
               <p className="type-caption text-text-muted italic">{move.mergeData.reason}</p>
             </div>
@@ -151,7 +159,7 @@ export function MoveCard({
          * inherit the card's 40/60% fade and render see-through, which is
          * worse than not fading it. Citations stay fully legible regardless
          * of the card's decided state, same reasoning as the Undo button. */}
-        <div className="mt-2 flex min-w-0 flex-wrap items-start gap-1 border-t border-border pt-2">
+        <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1 border-t border-border pt-1">
           {move.grounding.length > 0 ? (
             move.grounding.map((g) => <GroundingChip key={g.ref} g={g} />)
           ) : (
@@ -161,51 +169,51 @@ export function MoveCard({
 
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2 sm:justify-end">
-        {!decided && (
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="subtle"
-              data-agent="move-accept"
-              className="min-h-9"
-              onClick={() => onDecide(move.moveId, "accepted")}
-            >
-              <Check aria-hidden />
-              {isCaution ? "Note it" : "Accept"}
-              {/* Drawn as a key cap, the same one the command hint in
-                * ProjectSwitcher wears. As a bare dimmed letter butted
-                * against the label it read as part of the sentence  -
-                * "Note it a…" had a reviewer asking "note it as what?" */}
-              <kbd className="type-legend ml-1 hidden rounded-chip border border-border px-1.5 py-0.5 text-text-muted sm:inline">a</kbd>
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              data-agent="move-reject"
-              className="min-h-9"
-              onClick={() => onDecide(move.moveId, "rejected")}
-            >
-              <X aria-hidden />
-              Reject<kbd className="type-legend ml-1 hidden rounded-chip border border-border px-1.5 py-0.5 text-text-muted sm:inline">r</kbd>
-            </Button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-1 sm:justify-end">
+          {!decided && (
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="subtle"
+                data-agent="move-accept"
+                className="!h-8 !px-2.5"
+                onClick={() => onDecide(move.moveId, "accepted", move)}
+              >
+                <Check aria-hidden />
+                {isCaution ? "Note it" : "Accept"}
+                {/* Drawn as a key cap, the same one the command hint in
+                  * ProjectSwitcher wears. As a bare dimmed letter butted
+                  * against the label it read as part of the sentence  -
+                  * "Note it a…" had a reviewer asking "note it as what?" */}
+                <kbd className="type-legend ml-1 hidden rounded-chip border border-border px-1.5 py-0.5 text-text-muted sm:inline">a</kbd>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                data-agent="move-reject"
+                className="!h-8 !px-2.5"
+                onClick={() => onDecide(move.moveId, "rejected", move)}
+              >
+                <X aria-hidden />
+                Reject<kbd className="type-legend ml-1 hidden rounded-chip border border-border px-1.5 py-0.5 text-text-muted sm:inline">r</kbd>
+              </Button>
+            </div>
+          )}
 
-        {decided && (
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              data-agent="move-undo"
-              className="min-h-9"
-              onClick={() => onDecide(move.moveId, "proposed")}
-            >
-              <Undo2 aria-hidden />
-              Undo
-            </Button>
-          </div>
-        )}
+          {decided && (
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                data-agent="move-undo"
+                className="!h-8 !px-2.5"
+                onClick={() => onDecide(move.moveId, "proposed", move)}
+              >
+                <Undo2 aria-hidden />
+                Undo
+              </Button>
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>

@@ -1,5 +1,6 @@
 """FastAPI ingestion service (FR-ING-1..6)."""
 
+import copy
 import csv
 import io
 import itertools
@@ -15,6 +16,7 @@ from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote as _urlquote
 
 import yaml
@@ -36,6 +38,10 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from protocol.assignment import assign, tasks_of
+from protocol.capture import (
+    producer_capabilities,
+    required_producers,
+)
 from protocol.errors import ProtocolError
 from protocol.export import build_kit
 from pydantic import BaseModel, Field
@@ -122,6 +128,7 @@ class StudyEventIn(BaseModel):
     mono: float = -1
     participantId: str = ""
     condition: str = ""
+    taskId: str = ""
     type: str = ""
     payload: dict = Field(default_factory=dict)
     source: str = ""
@@ -132,7 +139,6 @@ class EventBatch(BaseModel):
 
     source: str = ""
     events: list[StudyEventIn]
-
 
 
 class RecipeRunIn(BaseModel):
@@ -157,7 +163,6 @@ class PaperLinksIn(BaseModel):
     targets: list[str] = Field(default_factory=list)
 
 
-
 class MatchIn(BaseModel):
     """One idea → papers match request (FR-LIT-9)."""
 
@@ -172,12 +177,30 @@ class FromMatchIn(BaseModel):
     matchReason: str = ""
 
 
+class FromGraphIn(BaseModel):
+    """Add a paper whose metadata is already warm in the study's graph."""
+
+    ref: str
+
+
+class DecisionTriggerIn(BaseModel):
+    """The card action that caused an automatic assistant follow-up."""
+
+    moveId: str
+    action: Literal["accepted", "rejected", "noted"]
+
+
 class ConversationTurnIn(BaseModel):
     """One researcher turn (FR-CONV-1)."""
 
     text: str
     author: str = "Researcher"
     steer: str | None = None
+    decision: DecisionTriggerIn | None = None
+    # The browser reuses this key if it has to fall back from the streamed
+    # endpoint to the blocking endpoint. Without it, a committed stream can be
+    # followed by a second persisted copy of the same researcher turn.
+    requestId: str | None = None
 
 
 class MoveDecisionIn(BaseModel):
@@ -216,7 +239,6 @@ class TemplateInstantiateIn(BaseModel):
     parameters: dict = Field(default_factory=dict)
     studyId: str = ""
     title: str = ""
-
 
 
 class MintTokensIn(BaseModel):
@@ -367,7 +389,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def now() -> str:
         return clock().isoformat(timespec="milliseconds")
 
-
     def check_study_id(study_id: str) -> None:
         if check.study_id is not None and study_id != check.study_id:
             raise HTTPException(
@@ -393,7 +414,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if protocol_doc is None:
             raise HTTPException(404, "no protocol loaded; set MIDDLEWARE_PROTOCOL")
         return protocol_doc
-
 
     @app.post("/ingest/events")
     def ingest_events(
@@ -430,6 +450,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             elif bearer_present:
                 extra_flags.append("unauthenticated")
             flags = check.flags_for(pid, cond, e.v) + extra_flags
+            if block and e.taskId != block.task_id:
+                flags.append("task-mismatch")
             flagged += bool(flags)
             rows.append(
                 {
@@ -478,9 +500,31 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         flagged = 0
         flags_by_row: list[list[str]] = []
         for row in rows:
-            flags = check.flags_for(
-                str(row.get("participantId", "")), str(row.get("condition", "")), None
-            )
+            participant_id = str(row.get("participantId", ""))
+            condition = str(row.get("condition", ""))
+            session_id = str(row.get("sessionId", ""))
+            task_id = str(row.get("taskId", ""))
+            flags = check.flags_for(participant_id, condition, None)
+            if not session_id:
+                flags.append("missing-session")
+            if not row.get("metricId"):
+                flags.append("missing-metric-identity")
+            if not row.get("schemaVersion"):
+                flags.append("missing-schema-version")
+            if not row.get("timestamp"):
+                flags.append("missing-timestamp")
+            if row.get("source", "metrics") != "metrics":
+                flags.append("source-mismatch")
+            block = s.get(SessionBlock, session_id) if session_id else None
+            if block:
+                if participant_id and participant_id != block.participant_id:
+                    flags.append("credential-mismatch")
+                if condition and condition != block.condition:
+                    flags.append("condition-mismatch")
+                if task_id != block.task_id:
+                    flags.append("task-mismatch")
+            elif session_id:
+                flags.append("unknown-session")
             flagged += bool(flags)
             flags_by_row.append(flags)
         inserted = store_metric_rows(s, rows, received, flags_by_row)
@@ -532,7 +576,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         s.flush()
         return {"id": record.id, "sha256": digest, "duplicate": False}
 
-
     def _session_scope(study_id: str):
         """
         A predicate for "this session_id belongs to this study".
@@ -572,18 +615,25 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 Event.session_id,
                 Event.participant_id,
                 Event.condition,
+                Event.task_id,
                 func.count(),
                 func.min(Event.ts),
                 func.max(Event.ts),
             )
             .where(in_this_study(Event.session_id))
-            .group_by(Event.session_id, Event.participant_id, Event.condition)
+            .group_by(
+                Event.session_id,
+                Event.participant_id,
+                Event.condition,
+                Event.task_id,
+            )
         ).all()
-        for sid, pid, cond, n, first, last in event_rows:
+        for sid, pid, cond, task_id, n, first, last in event_rows:
             out[sid] = {
                 "sessionId": sid,
                 "participantId": pid,
                 "condition": cond,
+                "taskId": task_id,
                 "events": n,
                 "metricRows": 0,
                 "firstTs": first,
@@ -594,20 +644,25 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 MetricRow.session_id,
                 MetricRow.participant_id,
                 MetricRow.condition,
+                MetricRow.task_id,
                 func.count(),
             )
             .where(in_this_study(MetricRow.session_id))
             .group_by(
-                MetricRow.session_id, MetricRow.participant_id, MetricRow.condition
+                MetricRow.session_id,
+                MetricRow.participant_id,
+                MetricRow.condition,
+                MetricRow.task_id,
             )
         ).all()
-        for sid, pid, cond, n in metric_rows:
+        for sid, pid, cond, task_id, n in metric_rows:
             entry = out.setdefault(
                 sid,
                 {
                     "sessionId": sid,
                     "participantId": pid,
                     "condition": cond,
+                    "taskId": task_id,
                     "events": 0,
                     "metricRows": 0,
                     "firstTs": None,
@@ -615,6 +670,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 },
             )
             entry["metricRows"] = n
+            entry["taskId"] = entry.get("taskId") or task_id
         return sorted(out.values(), key=lambda e: e["sessionId"])
 
     @app.get(
@@ -674,6 +730,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "sessionId": e.session_id,
                 "participantId": e.participant_id,
                 "condition": e.condition,
+                "taskId": e.task_id,
+                "schemaVersion": e.v,
                 "type": e.type,
                 "seq": e.seq,
                 "flags": e.flags,
@@ -687,6 +745,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "sessionId": m.session_id,
                 "participantId": m.participant_id,
                 "condition": m.condition,
+                "taskId": m.task_id,
+                "schemaVersion": m.schema_version,
                 "type": m.table,
                 "seq": None,
                 "flags": m.flags,
@@ -730,7 +790,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 )
             return PlainTextResponse(buf.getvalue(), media_type="text/csv")
         raise HTTPException(400, "format must be 'json' or 'csv'")
-
 
     @app.get(
         "/studies/{study_id}/protocol",
@@ -798,12 +857,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         seqs_by_session: dict[str, dict[str, list[int]]] = defaultdict(
             lambda: defaultdict(list)
         )
+        source_counts_by_session: dict[str, dict[str, int]] = defaultdict(
+            lambda: defaultdict(int)
+        )
         for sid, src, seq in s.execute(
             select(Event.session_id, Event.source, Event.seq).where(
                 in_this_study(Event.session_id)
             )
         ):
             seqs_by_session[sid][src].append(seq)
+            source_counts_by_session[sid][src] += 1
 
         flag_kinds: dict[str, set[str]] = defaultdict(set)
         flagged_events: dict[str, int] = defaultdict(int)
@@ -817,24 +880,32 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             flag_kinds[sid].update(flags)
 
         sessions = {}
-        for sid, pid, cond, n, last_recv in s.execute(
+        for sid, pid, cond, task_id, n, last_recv in s.execute(
             select(
                 Event.session_id,
                 Event.participant_id,
                 Event.condition,
+                Event.task_id,
                 func.count(),
                 func.max(Event.received_at),
             )
             .where(in_this_study(Event.session_id))
-            .group_by(Event.session_id, Event.participant_id, Event.condition)
+            .group_by(
+                Event.session_id,
+                Event.participant_id,
+                Event.condition,
+                Event.task_id,
+            )
         ):
             agg = _session_gap_facts(seqs_by_session[sid])
             sessions[sid] = {
                 "sessionId": sid,
                 "participantId": pid,
                 "condition": cond,
+                "taskId": task_id,
                 "events": n,
                 "metricRows": 0,
+                "sourceCounts": dict(source_counts_by_session[sid]),
                 "flaggedEvents": flagged_events.get(sid, 0),
                 "flagKinds": sorted(flag_kinds.get(sid, ())),
                 "gapCount": agg["gapCount"],
@@ -842,16 +913,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "complete": agg["complete"],
                 "lastReceivedAt": last_recv,
             }
-        for sid, pid, cond, n in s.execute(
+        for sid, pid, cond, task_id, n in s.execute(
             select(
                 MetricRow.session_id,
                 MetricRow.participant_id,
                 MetricRow.condition,
+                MetricRow.task_id,
                 func.count(),
             )
             .where(in_this_study(MetricRow.session_id))
             .group_by(
-                MetricRow.session_id, MetricRow.participant_id, MetricRow.condition
+                MetricRow.session_id,
+                MetricRow.participant_id,
+                MetricRow.condition,
+                MetricRow.task_id,
             )
         ):
             entry = sessions.setdefault(
@@ -862,6 +937,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     "condition": cond,
                     "events": 0,
                     "metricRows": 0,
+                    "sourceCounts": {},
                     "flaggedEvents": 0,
                     "flagKinds": [],
                     "gapCount": 0,
@@ -871,6 +947,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 },
             )
             entry["metricRows"] = n
+            entry["taskId"] = entry.get("taskId") or task_id
+            entry["sourceCounts"]["metrics"] = n
 
         participants = proto.get("participants", {})
         within = participants.get("design") == "within-subjects"
@@ -902,6 +980,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 }
                 for rq in proto.get("researchQuestions", [])
             ],
+            "producers": producer_capabilities(proto),
+            "requiredProducers": required_producers(proto),
         }
 
     @app.get(
@@ -1060,7 +1140,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             for f in s.scalars(select(StoredFile).order_by(StoredFile.id))
         ]
 
-
     @app.get(
         "/studies/{study_id}/papers",
         dependencies=[Depends(require_project_for_study("view"))],
@@ -1103,7 +1182,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 select(Paper).where(Paper.study_id == study_id).order_by(Paper.id)
             )
         ]
-
 
     def cached_fetch(s: Session):
         """
@@ -1228,6 +1306,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "dst_title": edge.dst_title,
                 "dst_authors": edge.dst_authors,
                 "dst_year": edge.dst_year,
+                "dst_abstract": edge.dst_abstract,
                 "dst_citation_count": edge.dst_citation_count,
             }
             if _engine.dialect.name == "postgresql":
@@ -1252,12 +1331,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         # Adding the same paper again should be a local idempotent read, not another
         # three remote calls. The persistent response cache handles individual URLs;
         # this guard handles the more common whole-paper repeat.
-        if s.scalar(
-            select(PaperEdge.id).where(
-                PaperEdge.study_id == study_id,
-                PaperEdge.src_ref == paper_ref,
+        if (
+            s.scalar(
+                select(PaperEdge.id).where(
+                    PaperEdge.study_id == study_id,
+                    PaperEdge.src_ref == paper_ref,
+                    PaperEdge.kind.in_(("references", "citations", "recommendations")),
+                )
             )
-        ) is not None:
+            is not None
+        ):
             return 0
         try:
             edges = semantic_scholar.fetch_edges(paper_ref, fetch=cached_fetch(s))
@@ -1279,6 +1362,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     "dst_title": nb.get("title", ""),
                     "dst_authors": nb.get("authors") or None,
                     "dst_year": nb.get("year"),
+                    "dst_abstract": nb.get("abstract", ""),
                     "dst_citation_count": nb.get("citationCount"),
                 }
                 if _engine.dialect.name == "postgresql":
@@ -1334,6 +1418,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         except semantic_scholar.SemanticScholarError as exc:
             raise HTTPException(502, f"Semantic Scholar: {exc}") from exc
         upsert_paper(s, study_id, record, source="id")
+        adopted = _adopt_corpus_edges(s, study_id, record["paperRef"])
         # Release the request transaction before the background session opens its
         # enrichment transaction. This matters for SQLite, where a response that is
         # already ready can still hold the writer lock until dependency cleanup.
@@ -1347,7 +1432,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         return {
             "paperRef": record["paperRef"],
             "title": record["title"],
-            "edges": 0,
+            "edges": adopted,
             "edgesPending": True,
         }
 
@@ -1424,7 +1509,18 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )
         ):
             s.delete(link)
-        paper_index.deindex_paper(s, paper_ref)
+        # The FTS table is intentionally shared by the corpus and every study. A
+        # graph suggestion is only warm edge metadata until it is explicitly added;
+        # once added, deleting it from one study must not erase the same paper from
+        # another study or from the corpus search index.
+        has_another_copy = s.scalar(
+            select(Paper.id).where(
+                Paper.paper_ref == paper_ref,
+                Paper.id != deleted.id,
+            )
+        )
+        if has_another_copy is None:
+            paper_index.deindex_paper(s, paper_ref)
         return {"deleted": paper_ref}
 
     @app.get(
@@ -1450,9 +1546,72 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "title": p.title,
                 "authors": p.authors,
                 "year": p.year,
+                "abstract": p.abstract,
                 "citationCount": p.citation_count,
                 "ingested": True,
             }
+
+        # A harvested edge may point back to a corpus paper that has not been
+        # ingested into this study. The old response only materialised the
+        # destination stub, leaving that edge's source without a node. The
+        # client quite correctly refused to paint a path between a node and
+        # nothing, which made references, citations, and recommendations all
+        # appear to have vanished. Materialise both endpoints, preferring
+        # study metadata and then the shared corpus metadata when available.
+        endpoint_refs = {e.src_ref for e in edges} | {e.dst_ref for e in edges}
+        missing_refs = endpoint_refs - nodes.keys()
+        paper_metadata: dict[str, Paper] = {}
+        if missing_refs:
+            for p in s.scalars(
+                select(Paper).where(
+                    Paper.paper_ref.in_(missing_refs),
+                    Paper.study_id.in_([study_id, CORPUS_STUDY_ID]),
+                )
+            ):
+                if p.paper_ref not in paper_metadata or p.study_id == study_id:
+                    paper_metadata[p.paper_ref] = p
+
+        for ref in missing_refs:
+            p = paper_metadata.get(ref)
+            edge_metadata = next(
+                (
+                    edge
+                    for edge in reversed(edges)
+                    if edge.dst_ref == ref and edge.dst_title
+                ),
+                None,
+            )
+            title = (p.title if p else "") or (
+                edge_metadata.dst_title if edge_metadata else ""
+            )
+            authors = (
+                (p.authors if p else None)
+                or (edge_metadata.dst_authors if edge_metadata else None)
+                or []
+            )
+            year = (
+                p.year
+                if p and p.year is not None
+                else (edge_metadata.dst_year if edge_metadata else None)
+            )
+            abstract = (p.abstract if p else "") or (
+                edge_metadata.dst_abstract if edge_metadata else ""
+            )
+            citation_count = (
+                p.citation_count
+                if p and p.citation_count is not None
+                else (edge_metadata.dst_citation_count if edge_metadata else None)
+            )
+            nodes[ref] = {
+                "paperRef": ref,
+                "title": title,
+                "authors": authors,
+                "year": year,
+                "abstract": abstract,
+                "citationCount": citation_count,
+                "ingested": False,
+            }
+
         for e in edges:
             if e.dst_ref not in nodes:
                 nodes[e.dst_ref] = {
@@ -1460,6 +1619,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     "title": e.dst_title,
                     "authors": e.dst_authors or [],
                     "year": e.dst_year,
+                    "abstract": e.dst_abstract,
                     "citationCount": e.dst_citation_count,
                     "ingested": False,
                 }
@@ -1470,7 +1630,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 {"src": e.src_ref, "dst": e.dst_ref, "kind": e.kind} for e in edges
             ],
         }
-
 
     @app.post(
         "/studies/{study_id}/papers/match",
@@ -1485,7 +1644,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             body.query,
             study_id=study_id,
             limit=body.limit,
-            use_llm=assistant.configured(),
+            # Keep the interaction responsive and deterministic. The design
+            # conversation has its own model call; adding a second reranker and
+            # query-expansion call here made a paper recommendation block the
+            # next turn without improving the evidence trail reliably.
+            use_llm=False,
+            expand=False,
         )
         return {"studyId": study_id, "recommendations": recommendations}
 
@@ -1555,12 +1719,58 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         _adopt_corpus_edges(s, study_id, corpus_row.paper_ref)
         return corpus_row.paper_ref
 
+    def _warmed_graph_record(s: Session, study_id: str, paper_ref: str) -> dict | None:
+        """Build an ingest record from metadata already stored on a graph edge.
+
+        A graph suggestion is not an invitation to make another rate-limited metadata
+        request. The edge harvest already paid that cost and stores the preview fields
+        needed to make the node useful. This is also the graceful path when Semantic
+        Scholar is temporarily returning 429s.
+        """
+        edge = s.scalar(
+            select(PaperEdge)
+            .where(
+                PaperEdge.study_id == study_id,
+                PaperEdge.dst_ref == paper_ref,
+                PaperEdge.dst_title != "",
+            )
+            .order_by(PaperEdge.id.desc())
+        )
+        if edge is None:
+            return None
+        record = {
+            "paperRef": paper_ref,
+            "title": edge.dst_title,
+            "authors": edge.dst_authors or [],
+            "year": edge.dst_year,
+            "venue": "",
+            "abstract": edge.dst_abstract or "",
+            "doi": paper_ref.removeprefix("doi:"),
+            "arxivId": paper_ref.removeprefix("arxiv:"),
+            "url": "",
+            "citationCount": edge.dst_citation_count,
+            "itemType": "paper",
+            "source": "graph",
+        }
+        if paper_ref.startswith("arxiv:"):
+            record["url"] = f"https://arxiv.org/abs/{record['arxivId']}"
+        elif paper_ref.startswith("doi:"):
+            record["url"] = f"https://doi.org/{record['doi']}"
+        elif paper_ref.startswith("s2:"):
+            record["url"] = (
+                f"https://www.semanticscholar.org/paper/{paper_ref.removeprefix('s2:')}"
+            )
+        return record
+
     @app.post(
         "/studies/{study_id}/papers/from-match",
         dependencies=[Depends(require_project_for_study("contribute"))],
     )
     def add_paper_from_match(
-        study_id: str, body: FromMatchIn, s: Session = Depends(db)
+        study_id: str,
+        body: FromMatchIn,
+        background_tasks: BackgroundTasks,
+        s: Session = Depends(db),
     ) -> dict:
         """
         One-click ingest of a recommendation card (FR-LIT-9.3): the corpus row joins the
@@ -1619,6 +1829,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         s.execute(stmt)
         _seed_links(s, study_id, corpus_row.paper_ref)
         adopted = _adopt_corpus_edges(s, study_id, corpus_row.paper_ref)
+        # A corpus recommendation may carry provenance edges but not the full
+        # Semantic Scholar neighbourhood. Start the same enrichment used by
+        # direct ingest so accepting a recommendation grows the graph too.
+        s.commit()
+        background_tasks.add_task(
+            harvest_edges_in_background, study_id, corpus_row.paper_ref
+        )
         return {
             "studyId": study_id,
             "paperRef": corpus_row.paper_ref,
@@ -1626,6 +1843,101 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "tier": corpus_row.tier,
             "addedVia": "match",
             "edges": adopted,
+            "edgesPending": True,
+        }
+
+    @app.post(
+        "/studies/{study_id}/papers/from-graph",
+        dependencies=[Depends(require_project_for_study("contribute"))],
+    )
+    def add_paper_from_graph(
+        study_id: str,
+        body: FromGraphIn,
+        background_tasks: BackgroundTasks,
+        s: Session = Depends(db),
+    ) -> dict:
+        """Add a visible graph suggestion without repeating its upstream fetch.
+
+        The Library detail panel is backed by the same graph a researcher is reading.
+        If the node is already warm there, it must be actionable even when the remote
+        provider is rate-limited. Only a genuinely cold node falls back to a fresh S2
+        metadata request.
+        """
+        paper_ref = body.ref.strip()
+        if not paper_ref:
+            raise HTTPException(400, "paper ref is required")
+
+        existing = s.scalar(
+            select(Paper).where(
+                Paper.study_id == study_id, Paper.paper_ref == paper_ref
+            )
+        )
+        if existing is not None:
+            return {
+                "studyId": study_id,
+                "paperRef": paper_ref,
+                "title": existing.title,
+                "edges": 0,
+                "edgesPending": False,
+            }
+
+        adopted = _adopt_corpus_paper(
+            s, study_id, paper_ref, added_via="graph", match_reason=""
+        )
+        if adopted is not None:
+            has_edges = (
+                s.scalar(
+                    select(PaperEdge.id).where(
+                        PaperEdge.study_id == study_id,
+                        (PaperEdge.src_ref == paper_ref)
+                        | (PaperEdge.dst_ref == paper_ref),
+                    )
+                )
+                is not None
+            )
+            s.commit()
+            if not has_edges:
+                background_tasks.add_task(
+                    harvest_edges_in_background, study_id, paper_ref
+                )
+            title = (
+                s.scalar(
+                    select(Paper.title).where(
+                        Paper.study_id == study_id, Paper.paper_ref == paper_ref
+                    )
+                )
+                or paper_ref
+            )
+            return {
+                "studyId": study_id,
+                "paperRef": paper_ref,
+                "title": title,
+                "edges": 0,
+                "edgesPending": not has_edges,
+            }
+
+        record = _warmed_graph_record(s, study_id, paper_ref)
+        edges_pending = record is None
+        if record is None:
+            try:
+                record = semantic_scholar.fetch_paper(paper_ref, fetch=cached_fetch(s))
+            except semantic_scholar.SemanticScholarError as exc:
+                raise HTTPException(502, f"Semantic Scholar: {exc}") from exc
+
+        upsert_paper(s, study_id, record, source="graph")
+        adopted_edges = _adopt_corpus_edges(s, study_id, paper_ref)
+        s.commit()
+        # A warm graph node already has the neighbourhood edge that made it
+        # actionable. Do not turn a successful click into another rate-limited
+        # provider request; only genuinely cold metadata needs enrichment.
+        if edges_pending:
+            background_tasks.add_task(harvest_edges_in_background, study_id, paper_ref)
+        return {
+            "studyId": study_id,
+            "paperRef": paper_ref,
+            "title": record.get("title", paper_ref),
+            "edges": adopted_edges,
+            "edgesPending": edges_pending,
         }
 
     @app.get(
@@ -1824,7 +2136,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "properties": {"templateVersion": {"type": "integer", "minimum": 1}},
         }
 
-
     @app.get("/templates")
     def template_index() -> dict:
         """Template registry index for agent consumption (FR-AGF-1)."""
@@ -1864,7 +2175,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "default": elicitation.DEFAULT_PROFILE,
         }
 
-
     @app.get("/papers/index")
     def corpus_index() -> dict:
         """Corpus index for agent consumption (FR-AGF-1)."""
@@ -1884,7 +2194,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "scoringVersion": 0,
         }
 
-
     @app.post("/projects", dependencies=[Depends(resolve_identity)])
     def create_project(
         body: dict,
@@ -1900,18 +2209,23 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         # "Personal", check if they already have one  -  if so, return it (reusable).
         if name == "Personal":
             existing = s.scalar(
-                select(Project).join(Membership).where(
+                select(Project)
+                .join(Membership)
+                .where(
                     (Project.name == "Personal")
                     & (Membership.identity_sub == identity.sub)
                     & (Membership.role == "owner")
                 )
             )
             if existing:
-                study_count = s.scalar(
-                    select(func.count())
-                    .select_from(Study)
-                    .where(Study.project_id == existing.id)
-                ) or 0
+                study_count = (
+                    s.scalar(
+                        select(func.count())
+                        .select_from(Study)
+                        .where(Study.project_id == existing.id)
+                    )
+                    or 0
+                )
                 return {
                     "id": existing.id,
                     "slug": existing.slug,
@@ -2091,6 +2405,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )
         )
         if seed is not None:
+            # A template carries an archetype's example id/title so it can be
+            # instantiated on its own. Once it becomes this study's draft those
+            # values must belong to the study the researcher just named. Leaving
+            # them untouched made a study called “Junior vs senior” calculate
+            # against a generic template identity and exposed its defaults as
+            # though they were this study's plan.
+            seed = copy.deepcopy(seed)
+            seed.setdefault("study", {})["id"] = study_id
+            seed["study"]["title"] = name
             s.add(
                 ProtocolDraftRow(
                     study_id=study_id,
@@ -2370,7 +2693,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "role": existing.role if existing else inv.role,
         }
 
-
     @app.post(
         "/studies/{study_id}/enrollment/tokens",
         dependencies=[Depends(require_project_for_study("mint_token"))],
@@ -2482,12 +2804,23 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                         protocol,
                         r.participant_id,
                         r.condition,
+                        study_id=study_id,
                         overrides=r.capture_overrides,
                     )
                     capture_config = {
                         "captureConfigVersion": cfg["captureConfigVersion"],
                         "enabledInstruments": enrollment.enabled_instruments(
                             cfg["settings"]
+                        ),
+                        "producerStates": {
+                            key: value.get("state")
+                            for key, value in (cfg.get("sessionManifest") or {})
+                            .get("producers", {})
+                            .items()
+                            if isinstance(value, dict)
+                        },
+                        "privacyPolicy": (cfg.get("sessionManifest") or {}).get(
+                            "privacyPolicy", {}
                         ),
                     }
                 except ProtocolError:
@@ -2521,7 +2854,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         row.revoked_at = now()
         s.commit()
         return {"revoked": token_id}
-
 
     @app.get(
         "/studies/{study_id}/enrollment/toggles/catalog",
@@ -2630,7 +2962,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 protocol,
                 row.participant_id,
                 row.condition,
+                study_id=row.study_id,
                 overrides=row.capture_overrides,
+                endpoints={
+                    "events": f"{base}/ingest/events",
+                    "metrics": f"{base}/ingest/metrics",
+                },
             ),
             "consentStatement": enrollment.consent_statement(protocol, row.condition),
             "contentPolicy": enrollment.content_policy(protocol),
@@ -2729,6 +3066,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     @app.get("/studies/{study_id}/capture-config")
     def get_capture_config(
         study_id: str,
+        request: Request,
         sessionId: str | None = None,
         authorization: str = Header(default=""),
         s: Session = Depends(db),
@@ -2745,13 +3083,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if protocol is None:
             raise HTTPException(404, "no protocol for this study")
         task, block = _block_for_session(s, protocol, row, sessionId)
+        base = str(request.base_url).rstrip("/")
         return enrollment.build_capture_config(
             protocol,
             row.participant_id,
             (block or {}).get("condition") or row.condition,
+            study_id=study_id,
             task=task,
             block=block,
             overrides=row.capture_overrides,
+            session_id=sessionId,
+            endpoints={
+                "events": f"{base}/ingest/events",
+                "metrics": f"{base}/ingest/metrics",
+            },
         )
 
     @app.get(
@@ -2783,9 +3128,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             protocol = _resolve_study_protocol(s, study_id)
             participants = (protocol or {}).get("participants", {})
             design = (
-                participants.get("design", "")
-                if isinstance(participants, dict)
-                else ""
+                participants.get("design", "") if isinstance(participants, dict) else ""
             )
             calculator = (
                 paired_power_curve
@@ -2798,6 +3141,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 power_target=powerTarget,
                 max_total_n=maxN,
             )
+            if isinstance(participants, dict):
+                result["plannedParticipants"] = participants.get("planned")
+                result["design"] = design or None
             if not design:
                 result["note"] = (
                     "No planned comparison yet. Describe the conditions and study "
@@ -2838,9 +3184,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         finally:
             s.close()
 
-    KNOWN_PREF_KEYS = frozenset(
-        {"theme", "savedViews"}
-    )
+    KNOWN_PREF_KEYS = frozenset({"theme", "savedViews"})
 
     @app.put(
         "/me/preferences",
@@ -2958,7 +3302,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if not query:
             return {"results": []}
         results = matching.match_papers(
-            s, query, study_id=None, limit=max(1, min(limit, 25))
+            s,
+            query,
+            study_id=None,
+            limit=max(1, min(limit, 25)),
+            use_llm=False,
+            expand=False,
         )
         return {"results": results}
 
@@ -3038,9 +3387,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         matched_shapes = shapes_from_recipe_ids(recipe_ids)
         participants = (protocol or {}).get("participants", {})
         participant_design = (
-            participants.get("design", "")
-            if isinstance(participants, dict)
-            else ""
+            participants.get("design", "") if isinstance(participants, dict) else ""
         )
         # Domain-specific recipes answer the study's operational questions, while
         # the prescription catalogue is keyed by statistical design shape. The
@@ -3055,7 +3402,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         ]
         return {"prescriptions": [r for r in rows if r is not None]}
 
-
     def _conversation_seq(s: Session, study_id: str) -> int:
         last = s.scalar(
             select(func.max(ConversationTurn.seq)).where(
@@ -3063,6 +3409,86 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )
         )
         return (last or 0) + 1
+
+    def _validate_decision_followup(
+        s: Session, study_id: str, decision: DecisionTriggerIn | None
+    ) -> None:
+        """Keep a follow-up tied to the decision the server just recorded."""
+        if decision is None:
+            return
+        move = s.get(DesignMoveRow, decision.moveId)
+        expected = "rejected" if decision.action == "rejected" else "accepted"
+        if move is None or move.study_id != study_id or move.status != expected:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "This card decision is no longer current. "
+                    "Refresh the conversation and try again."
+                ),
+            )
+        if decision.action == "noted" and move.kind != "caution":
+            raise HTTPException(
+                status_code=409,
+                detail="Only a caution card can be noted.",
+            )
+
+    def _turn_for_request(
+        s: Session, study_id: str, request_id: str | None
+    ) -> ConversationTurn | None:
+        """Find a previously committed turn for a retried browser request."""
+        if not request_id:
+            return None
+        return s.scalar(
+            select(ConversationTurn).where(
+                ConversationTurn.study_id == study_id,
+                ConversationTurn.request_id == request_id,
+            )
+        )
+
+    def _stored_turn_payload(
+        s: Session, study_id: str, researcher: ConversationTurn
+    ) -> dict | None:
+        """Return the same wire shape as a fresh reply for an idempotent retry."""
+        platform = s.scalar(
+            select(ConversationTurn).where(
+                ConversationTurn.study_id == study_id,
+                ConversationTurn.role == "platform",
+                ConversationTurn.seq == researcher.seq + 1,
+            )
+        )
+        if platform is None:
+            return None
+        moves = []
+        for move in s.scalars(
+            select(DesignMoveRow)
+            .where(DesignMoveRow.turn_id == platform.id)
+            .order_by(DesignMoveRow.seq)
+        ):
+            item = {
+                "moveId": move.id,
+                "kind": move.kind,
+                "target": move.target,
+                "proposal": move.proposal,
+                "patch": move.patch,
+                "grounding": move.grounding,
+                "status": move.status,
+            }
+            if move.kind == "merge-templates" and move.patch:
+                item["mergeData"] = {
+                    "templateIds": list(move.patch.get("templateIds") or []),
+                    "reason": str(move.patch.get("reason") or ""),
+                }
+            moves.append(item)
+        return {
+            "researcherTurnId": researcher.id,
+            "platformTurnId": platform.id,
+            "text": platform.text,
+            "moves": moves,
+            "recommendations": platform.recommendations or [],
+            "source": platform.source,
+            "understanding": None,
+            "turnIntent": "",
+        }
 
     @app.post(
         "/studies/{study_id}/conversation/turns",
@@ -3077,6 +3503,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         """
         Append a researcher turn and generate the platform's grounded reply (FR-CONV-1).
         """
+        _validate_decision_followup(s, study_id, body.decision)
+        existing = _turn_for_request(s, study_id, body.requestId)
+        if existing is not None:
+            replay = _stored_turn_payload(s, study_id, existing)
+            if replay is not None:
+                return replay
         researcher = _append_researcher_turn(s, study_id, body)
         try:
             reply = design_assistant.respond(
@@ -3086,6 +3518,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 study_id=study_id,
                 client=_design_turn_client(),
                 steer=body.steer,
+                decision=body.decision.model_dump() if body.decision else None,
             )
         except design_assistant.ModelUnavailable as exc:
             log.info("design turn unanswered: %s", exc)
@@ -3115,19 +3548,18 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             text=body.text,
             retrieved_refs=[],
             created_at=now(),
+            request_id=body.requestId or None,
         )
         s.add(researcher)
         s.flush()
         return researcher
 
-
     def _design_turn_client():
         """
-        The medium tier, not `mistral-large-latest`: the design turn is a single JSON
-        completion (no tool loop), so the large model's latency was the whole cost of a
-        slow reply.
+        Use the fast, schema-constrained design model for protocol-shaping turns. The
+        knowledge assistant retains its larger model for citation-heavy answers.
         """
-        return assistant.make_client(assistant.MISTRAL_MODEL)
+        return assistant.make_design_client()
 
     def _persist_platform_turn(
         s: Session, study_id: str, researcher: ConversationTurn, reply: dict
@@ -3184,8 +3616,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     "status": "proposed",
                     **(
                         {"mergeData": m["mergeData"]}
-                        if m["kind"] == "merge-templates"
-                        and m.get("mergeData")
+                        if m["kind"] == "merge-templates" and m.get("mergeData")
                         else {}
                     ),
                 }
@@ -3211,6 +3642,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
 
         def frames():
             try:
+                _validate_decision_followup(s, study_id, body.decision)
+                existing = _turn_for_request(s, study_id, body.requestId)
+                if existing is not None:
+                    replay = _stored_turn_payload(s, study_id, existing)
+                    if replay is not None:
+                        yield _sse("done", replay)
+                        return
                 researcher = _append_researcher_turn(s, study_id, body)
                 stream = design_assistant.respond_streaming(
                     s,
@@ -3219,6 +3657,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     study_id=study_id,
                     client=_design_turn_client(),
                     steer=body.steer,
+                    decision=body.decision.model_dump() if body.decision else None,
                 )
                 reply = None
                 while True:
@@ -3599,7 +4038,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             },
         )
 
-
     @app.post(
         "/studies/{study_id}/simulate",
         dependencies=[Depends(require_project_for_study("contribute"))],
@@ -3646,7 +4084,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         s.flush()
         outcome["plan"] = run_plan_summary(proto, _joined_rows(s), study_id)
         return outcome
-
 
     @app.post(
         "/studies/{study_id}/sessions/start",
@@ -3701,7 +4138,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def auth_config() -> dict:
         """Which sign-in surface the platform should render (FR-OPS-5)."""
         return auth.public_config(settings)
-
 
     dist = settings.spa_dist
     index_html = dist / "index.html"
@@ -3797,7 +4233,6 @@ def _session_gap_facts(seqs_by_source: dict[str, list[int]]) -> dict:
         "missingEvents": missing,
         "complete": bool(completes) and all(completes),
     }
-
 
 
 def _event_json(e: Event) -> dict:

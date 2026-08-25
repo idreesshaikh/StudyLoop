@@ -12,6 +12,12 @@ class _Move:
         self.kind = kind
 
 
+class _SectionMove(_Move):
+    def __init__(self, kind: str, section: str) -> None:
+        super().__init__(kind)
+        self.patch = {"section": section}
+
+
 def _stance(**over) -> dict:
     base = {
         "intent": "statement",
@@ -78,10 +84,24 @@ def test_checks_drops_proposals_but_never_drops_a_caution():
     assert [m.kind for m in kept] == ["caution"]
 
 
-def test_a_talkative_level_keeps_every_move():
+def test_every_level_keeps_one_decision_at_a_time():
     moves = (_Move("choose-template"), _Move("add-measure"), _Move("caution"))
     kept = _permitted_moves(moves, _stance(steer="leads"))
-    assert [m.kind for m in kept] == ["choose-template", "add-measure", "caution"]
+    assert [m.kind for m in kept] == ["caution"]
+
+
+def test_assists_only_keeps_one_move_for_an_empty_section():
+    moves = (
+        _SectionMove("add-measure", "measures"),
+        _SectionMove("add-rq", "researchQuestions"),
+        _Move("caution"),
+    )
+    kept = _permitted_moves(
+        moves,
+        _stance(steer="assists"),
+        {"filled": ["measures"]},
+    )
+    assert [m.kind for m in kept] == ["caution"]
 
 
 def test_the_directive_carries_both_levers_into_the_prompt():
@@ -89,6 +109,24 @@ def test_the_directive_carries_both_levers_into_the_prompt():
     directive = _directive(_stance(steer="checks", profile="experienced"))
     assert elicitation.PROFILES["experienced"]["guidance"] in directive
     assert elicitation.STEER_LEVELS["checks"]["guidance"] in directive
+
+
+def test_missing_facets_still_allow_one_safe_concrete_move():
+    stance = _stance(
+        intent="describe",
+        steer="leads",
+        understanding={
+            "missing": ["task"],
+            "missingLabels": ["the programming task"],
+            "known": ["population"],
+            "facetsNeeded": 5,
+        },
+        nextQuestion="What will participants do?",
+        mayProposeDesign=False,
+    )
+    directive = _directive(stance)
+    assert "record only that safe fact as one move" in directive
+    assert "Do not add a different protocol move" not in directive
 
 
 def test_the_dial_never_changes_the_method():
@@ -106,7 +144,7 @@ def test_the_dial_never_changes_the_method():
 def test_a_conversation_nobody_has_tuned_drives_itself():
     """The untouched default asks one question at a time and names the move."""
     assert elicitation.DEFAULT_STEER == "leads"
-    assert "ONE question per turn" in elicitation.steer_guidance(None)
+    assert "Ask one question only" in elicitation.steer_guidance(None)
 
 
 def test_the_default_still_proposes():

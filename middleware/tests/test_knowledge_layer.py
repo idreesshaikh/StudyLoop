@@ -9,9 +9,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from middleware.app import create_app
+from middleware.db import CORPUS_STUDY_ID, Paper, make_session_factory
 from middleware.settings import Settings
+from sqlalchemy import select
 
-from middleware import assistant, semantic_scholar
+from middleware import assistant, paper_index, semantic_scholar
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PILOT = REPO_ROOT / "protocol" / "examples" / "pilot-study.yaml"
@@ -110,6 +112,7 @@ def test_graph_has_ingested_and_suggested_stub_nodes(client):
     assert by_ref["arxiv:2302.06590"]["ingested"] is True
     assert by_ref["arxiv:2205.06537"]["ingested"] is False
     assert by_ref["doi:10.1000/neighbour"]["ingested"] is False
+    assert by_ref["arxiv:2205.06537"]["abstract"] == ZIEGLER["abstract"]
     kinds = {e["kind"] for e in graph["edges"]}
     assert {"references", "citations", "recommendations"} <= kinds
 
@@ -120,6 +123,90 @@ def test_adding_a_suggested_node_regrows_the_graph(client):
     graph = client.get("/studies/pilot-2026/papers/graph").json()
     ziegler = next(n for n in graph["nodes"] if n["paperRef"] == "arxiv:2205.06537")
     assert ziegler["ingested"] is True
+
+
+def test_adding_a_warmed_suggested_node_does_not_repeat_metadata_fetch(
+    client, monkeypatch
+):
+    client.post("/studies/pilot-2026/papers", json={"arxivId": "2302.06590"})
+    monkeypatch.setattr(
+        semantic_scholar,
+        "fetch_paper",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            semantic_scholar.SemanticScholarError("metadata fetch should not repeat")
+        ),
+    )
+    added = client.post(
+        "/studies/pilot-2026/papers/from-graph",
+        json={"ref": "arxiv:2205.06537"},
+    )
+    assert added.status_code == 200, added.text
+    paper = next(
+        p
+        for p in client.get("/studies/pilot-2026/papers").json()
+        if p["paperRef"] == "arxiv:2205.06537"
+    )
+    assert paper["title"] == ZIEGLER["title"]
+    assert paper["abstract"] == ZIEGLER["abstract"]
+
+
+def test_deleting_a_graph_added_paper_removes_only_its_touching_edges(client):
+    client.post("/studies/pilot-2026/papers", json={"arxivId": "2302.06590"})
+    client.post(
+        "/studies/pilot-2026/papers/from-graph",
+        json={"ref": "arxiv:2205.06537"},
+    )
+    removed = client.delete("/studies/pilot-2026/papers/arxiv:2205.06537")
+    assert removed.status_code == 200, removed.text
+    graph = client.get("/studies/pilot-2026/papers/graph").json()
+    assert all(
+        "arxiv:2205.06537" not in (edge["src"], edge["dst"])
+        for edge in graph["edges"]
+    )
+    assert any(
+        node["paperRef"] == "arxiv:2302.06590" and node["ingested"]
+        for node in graph["nodes"]
+    )
+
+
+def test_deleting_a_study_copy_preserves_the_shared_corpus_paper(client, monkeypatch):
+    client.post("/studies/pilot-2026/papers", json={"arxivId": "2302.06590"})
+    factory = make_session_factory(client.db_path)
+    with factory() as s:
+        s.add(
+            Paper(
+                study_id=CORPUS_STUDY_ID,
+                paper_ref="arxiv:2205.06537",
+                title=ZIEGLER["title"],
+                abstract=ZIEGLER["abstract"],
+                added_at=FROZEN.isoformat(),
+            )
+        )
+        s.commit()
+
+    deindexed: list[str] = []
+    monkeypatch.setattr(
+        paper_index,
+        "deindex_paper",
+        lambda _session, paper_ref: deindexed.append(paper_ref),
+    )
+    added = client.post(
+        "/studies/pilot-2026/papers/from-graph",
+        json={"ref": "arxiv:2205.06537"},
+    )
+    assert added.status_code == 200, added.text
+    removed = client.delete("/studies/pilot-2026/papers/arxiv:2205.06537")
+    assert removed.status_code == 200, removed.text
+    assert deindexed == []
+
+    with factory() as s:
+        corpus_copy = s.scalar(
+            select(Paper).where(
+                Paper.study_id == CORPUS_STUDY_ID,
+                Paper.paper_ref == "arxiv:2205.06537",
+            )
+        )
+        assert corpus_copy is not None
 
 
 def test_delete_paper_removes_it_and_its_edges(client):
@@ -216,43 +303,17 @@ def _seed_events_and_metrics(client):
     )
 
 
-def test_make_client_validates_the_model_tier(monkeypatch):
+def test_make_client_uses_mistral_large(monkeypatch):
     monkeypatch.setenv("MISTRAL_API_KEY", "m")
     assert assistant.make_client().model == assistant.MISTRAL_MODEL
-    assert assistant.make_client("mistral-large-latest").model == "mistral-large-latest"
-    assert assistant.make_client("gpt-99").model == assistant.MISTRAL_MODEL
     monkeypatch.delenv("MISTRAL_API_KEY")
     assert assistant.make_client() is None
 
 
-def test_make_client_prefers_the_openai_compatible_override(monkeypatch):
-    monkeypatch.setenv("MISTRAL_API_KEY", "m")
-    monkeypatch.setenv("LLM_BASE_URL", "https://api.openai.com/v1")
-    monkeypatch.setenv("LLM_API_KEY", "sk-test")
-    monkeypatch.setenv("LLM_MODEL", "gpt-4o")
-    client = assistant.make_client("mistral-large-latest")
-    assert isinstance(client, assistant.OpenAICompatibleProvider)
-    assert client.model == "gpt-4o"
-    assert client.base_url == "https://api.openai.com/v1/chat/completions"
-    assert assistant.configured() is True
-
-
-def test_make_client_openai_compatible_defaults_model_when_unset(monkeypatch):
-    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
-    monkeypatch.setenv("LLM_BASE_URL", "https://my-gateway.example/v1/")
-    monkeypatch.setenv("LLM_API_KEY", "sk-test")
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    client = assistant.make_client()
-    assert client.model == assistant.DEFAULT_OPENAI_COMPATIBLE_MODEL
-    assert client.base_url == "https://my-gateway.example/v1/chat/completions"
-
-
-def test_make_client_falls_back_to_mistral_without_the_override(monkeypatch):
-    monkeypatch.delenv("LLM_BASE_URL", raising=False)
-    monkeypatch.delenv("LLM_API_KEY", raising=False)
+def test_make_client_uses_mistral_large_only(monkeypatch):
     monkeypatch.setenv("MISTRAL_API_KEY", "m")
     client = assistant.make_client()
     assert isinstance(client, assistant.MistralProvider)
-    assert client.model == assistant.MISTRAL_MODEL
+    assert client.model == "mistral-large-latest"
     monkeypatch.delenv("MISTRAL_API_KEY")
     assert assistant.configured() is False

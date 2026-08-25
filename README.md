@@ -11,6 +11,13 @@ participant's machine  -  so the study you designed is the study that runs.
 It handles design, setup, and curation, then stops: you get the data, a data
 dictionary, and an analysis plan, ready for your own notebook.
 
+[![CI](https://github.com/idreesshaikh/human-ai-studies-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/idreesshaikh/human-ai-studies-framework/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+The [demo runbook](docs/demo-runbook.md) covers the local researcher and
+participant flow. Provider limits are recorded in the protocol's capture
+configuration; unsupported transcript sources are reported instead of guessed.
+
 ## How it works
 
 1. **Talk it through.** Describe your idea; accept or reject suggestions one at
@@ -30,15 +37,37 @@ dictionary, and an analysis plan, ready for your own notebook.
    dictionary, and a starter notebook with the exact test to run  -  curated by
    PHOENIX, analysed in whatever notebook you already use.
 
+### The design contract
+
+PHOENIX keeps the researcher in the loop without turning the conversation into
+an empty chat stream. The assistant opens the study conversation, asks one
+focused question at a time, and presents consequential suggestions as cards.
+Accept, reject, or note a card and the next turn explains what changed before
+moving to the next decision. Accepted cards compile deterministically into the
+protocol rail; the visible rail contains only decisions the researcher can
+change (research questions, design, participants, conditions, measures,
+instruments, analysis, and ethics). Workspace identity and schema-required
+fields remain available in the header and raw YAML.
+
+The Library uses ingested papers as readable anchors, admits a capped mix of
+related, recommended, and fresh low-citation work, and treats publication year
+as a soft cue rather than a wall. This keeps citations useful without letting a
+large reference list bury the papers the researcher actually chose.
+Harvested graph metadata is the warm preview cache: selecting a suggestion shows
+the stored title and abstract, adding it does not repeat a rate-limited provider
+fetch, and removing it only removes edges touching that study copy. Shared corpus
+and library records remain intact.
+
 Before collecting anything you can run a **synthetic dry run**: simulated
 participants through the real capture path, so the analysis plan is proven
 against data before a single real session happens.
 
 ## Quick start
 
-Prerequisites: [uv](https://docs.astral.sh/uv/), Node 22, and a
-[Mistral API key](https://console.mistral.ai/) (needed only for the design
-conversation; everything else works without one).
+Prerequisites: [uv](https://docs.astral.sh/uv/), Node 22, and a Mistral API key
+for the design conversation. PHOENIX uses Mistral Medium for short protocol-shaping
+turns and keeps Mistral Large for citation-heavy knowledge answers, all on the EU
+Mistral route. Everything else works without a model key.
 
 ```bash
 git clone https://github.com/idreesshaikh/human-ai-studies-framework.git
@@ -47,7 +76,7 @@ cd human-ai-studies-framework
 uv sync --all-packages
 (cd platform && npm ci && npm run build)
 
-echo "MISTRAL_API_KEY=sk-..." >> .env
+echo "MISTRAL_API_KEY=..." >> .env
 
 uv run python -m middleware corpus-import   # load the 15,000-paper index
 uv run python -m middleware serve           # web app on :8000
@@ -55,6 +84,16 @@ uv run python -m middleware serve           # web app on :8000
 
 Open <http://localhost:8000> and describe your idea. Or use Docker, which
 brings its own Postgres: `docker compose up`.
+
+The design conversation uses the fast Mistral Medium default
+(`mistral-medium-latest`) through Mistral's EU service. Set
+`MISTRAL_DESIGN_MODEL` to override it when needed. Knowledge answers continue to use
+Mistral Large. There are no alternate gateway routes to configure. The conversation still enforces the
+platform contract itself: one question, one decision card, valid grounding,
+and compiler-checked protocol patches. See the [design conversation
+contract](documentation/docs/platform/design-conversation.md) and [protocol
+draft contract](documentation/docs/platform/protocol-draft.md) for the
+interaction and compiler rules.
 
 ### Running a session
 
@@ -95,12 +134,17 @@ uv run python -m analysis.cli paper protocol/examples/pilot-study.yaml
 | --- | --- | --- |
 | How participants feel | TERN probes | Fatigue Likert, end-of-session TLX survey |
 | What participants do | TERN telemetry | Focus switches, edit bursts, pastes (sizes only), stuck episodes |
-| What the AI does | agent-capture | Tool calls, transcripts, suggestion lifecycle (shown/accepted/dismissed) |
+| What the AI does | agent-capture | Claude tool-call/transcript metadata; provider fallback is explicit |
 | What the code looks like | metrics | Complexity profile of the code produced |
 
 Every leg is configured per study from the protocol and disclosed in the
 participant's consent statement; a capture config the researcher has not
 approved never runs.
+
+External producers can consume the same manifest with
+`protocol derive session-manifest`; TERN remains the participant-facing capture
+boundary. The platform reports what was configured and what data actually
+arrived.
 
 ## Repository layout
 
@@ -117,6 +161,10 @@ approved never runs.
 | `curated/` | Dataset curation and authorship checks |
 
 ## Worked example
+
+For the complete local PHOENIX + TERN walkthrough, including participant
+rehearsal, screenshots, recovery notes, and the researcher notebook handoff,
+see the [demo runbook](docs/demo-runbook.md).
 
 Follow one study from idea to notebook with the real generated artifacts in
 [`docs/examples/`](docs/examples/): the protocol, a dry-run report, the data

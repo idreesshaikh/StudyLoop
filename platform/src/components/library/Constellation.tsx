@@ -15,6 +15,7 @@ import {
   lensEdges,
   lensNodes,
   lensCounts,
+  curateGraph,
   type Lens,
 } from "@/lib/constellationView";
 import type { PaperGraph } from "@/lib/studyApi";
@@ -65,6 +66,21 @@ const EDGE: Record<string, { color: string; label: string }> = {
   citations: { color: "var(--series-5)", label: "citations" },
   recommendations: { color: "var(--series-3)", label: "recommended" },
 };
+
+function edgePath(
+  a: PositionedNode,
+  b: PositionedNode,
+  kind: string,
+  index: number,
+): string {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const direction = dx >= 0 ? 1 : -1;
+  const bend = kind === "recommendations" ? 34 : 22 + (index % 3) * 8;
+  const cx = (a.x + b.x) / 2;
+  const cy = (a.y + b.y) / 2 + direction * bend + (dy === 0 ? 8 : 0);
+  return `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
+}
 
 const TITLE_LABEL_MAX = 34;
 
@@ -131,15 +147,33 @@ export function Constellation({
    * neighbourhood highlight all have to agree with what is actually drawn,
    * or a node would sit at a position solved for edges nobody can see. */
   const [lens, setLens] = useState<Lens>("all");
-  const counts = useMemo(() => lensCounts(graph.nodes, graph.edges), [graph]);
-  const edges = useMemo(() => lensEdges(graph.edges, lens), [graph, lens]);
+  const curatedGraph = useMemo(() => curateGraph(graph), [graph]);
+  const visibleCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        LENSES.map((entry) => [
+          entry.id,
+          lensCounts(curatedGraph.nodes, curatedGraph.edges)[entry.id],
+        ]),
+      ) as Record<Lens, number>,
+    [curatedGraph],
+  );
+  const edges = useMemo(
+    () => lensEdges(curatedGraph.edges, lens),
+    [curatedGraph, lens],
+  );
   const nodes = useMemo(
-    () => lensNodes(graph.nodes, graph.edges, lens),
-    [graph, lens],
+    () => lensNodes(curatedGraph.nodes, curatedGraph.edges, lens),
+    [curatedGraph, lens],
   );
 
   const base = useMemo(
-    () => layoutGraph(nodes, edges, { width: W, height: H, spread: true }),
+    () =>
+      layoutGraph(nodes, edges, {
+        width: W,
+        height: H,
+        spread: true,
+      }),
     [nodes, edges],
   );
   const degrees = useMemo(() => degreeMap(nodes, edges), [nodes, edges]);
@@ -174,7 +208,10 @@ export function Constellation({
     () => new Map(positioned.map((n) => [n.paperRef, n])),
     [positioned],
   );
-
+  const maxCitationCount = useMemo(
+    () => Math.max(...nodes.map((n) => n.citationCount ?? 0), 0),
+    [nodes],
+  );
   const svgRef = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
   // Who has the focus/hover right now  -  drives the neighbourhood highlight.
@@ -300,6 +337,7 @@ export function Constellation({
   // large harvested neighbourhoods degrade to zoom-gated labels so they stay
   // legible instead of painting over each other.
   const alwaysLabels = labelMode(nodes.length) === "always";
+  const sparse = nodes.length <= 5;
 
   return (
     <figure className="m-0 flex flex-col gap-2">
@@ -320,13 +358,21 @@ export function Constellation({
           aria-label="Which citation relation to show"
           options={LENSES.map((l) => ({
             value: l.id,
-            label: counts[l.id] > 0 ? `${l.label} (${counts[l.id]})` : l.label,
+            label:
+              visibleCounts[l.id] > 0
+                ? `${l.label} (${visibleCounts[l.id]})`
+                : l.label,
             hint: l.hint,
           }))}
         />
       </div>
 
-      <div className="relative h-[var(--constellation-h)] w-full overflow-hidden rounded-card bg-bg">
+      <div
+        className={cn(
+          "relative w-full overflow-hidden rounded-card bg-bg",
+          sparse ? "h-[var(--constellation-h-sparse)]" : "h-[var(--constellation-h)]",
+        )}
+      >
         {/* A calm field, not a boxed chart: a faint vignette instead of a
          * hard edge, so the graph reads as a space rather than a panel. */}
         <div
@@ -357,30 +403,34 @@ export function Constellation({
           }}
         >
           <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-            {edges.map((e) => {
+            {edges.map((e, edgeIndex) => {
               const a = posByRef.get(e.src);
               const b = posByRef.get(e.dst);
               if (!a || !b) return null;
               const state = edgeState(e.src, e.dst, focusRef);
+              const edge = EDGE[e.kind] ?? { color: "var(--viz-axis)", label: "relation" };
               return (
-                <line
+                <path
                   key={`${e.src}-${e.dst}-${e.kind}`}
-                  x1={a.x}
-                  y1={a.y}
-                  x2={b.x}
-                  y2={b.y}
-                  stroke={state === "incident" ? (EDGE[e.kind]?.color ?? "var(--viz-axis)") : "var(--viz-axis)"}
-                  strokeWidth={1.2}
+                  d={edgePath(a, b, e.kind, edgeIndex)}
+                  fill="none"
+                  stroke={edge.color}
+                  strokeWidth={state === "incident" ? 2.2 : 1.5}
+                  strokeDasharray={e.kind === "recommendations" ? "4 5" : undefined}
                   vectorEffect="non-scaling-stroke"
                   opacity={edgeOpacity(state)}
                   className="transition-opacity duration-standard"
                 />
               );
             })}
-            {positioned.map((n) => {
+            {[...positioned.filter((n) => !n.ingested), ...positioned.filter((n) => n.ingested)].map((n) => {
               const isSel = n.paperRef === selected;
               const inFocusNeighbourhood = active.has(n.paperRef);
-              const r = nodeRadius(degrees.get(n.paperRef) ?? 0);
+              const r = nodeRadius(
+                degrees.get(n.paperRef) ?? 0,
+                n.citationCount,
+                maxCitationCount,
+              );
               // Two different guards, because the two reveal paths have
               // different risk profiles. The zoom-gated degree-threshold
               // path (dense mode, large graphs) requires a real author: a
@@ -399,6 +449,7 @@ export function Constellation({
               const hasTitle = Boolean(n.title);
               const hasIdentity = alwaysLabels ? hasAuthor || hasTitle : hasAuthor;
               const showLabel =
+                (n.ingested || isSel || inFocusNeighbourhood) &&
                 (hasIdentity || isSel || inFocusNeighbourhood) &&
                 (alwaysLabels ||
                   labelVisible({
@@ -408,6 +459,8 @@ export function Constellation({
                     zoomK: view.k,
                   }));
               const label = showLabel ? nodeLabel(n) : "";
+              const labelAnchor = n.x < W * 0.24 ? "start" : n.x > W * 0.76 ? "end" : "middle";
+              const labelOffset = labelAnchor === "start" ? r + 8 : labelAnchor === "end" ? -(r + 8) : 0;
               const highlighted = isSel || inFocusNeighbourhood;
               return (
                 <g
@@ -430,22 +483,23 @@ export function Constellation({
                 >
                   <circle
                     r={r}
-                    fill={n.ingested ? "var(--accent)" : "var(--bg)"}
-                    fillOpacity={1}
+                    fill={n.ingested ? "var(--accent)" : "var(--series-3)"}
+                    fillOpacity={n.ingested ? 0.96 : 0.9}
                     stroke={
                       highlighted
-                        ? "var(--accent)"
+                        ? "var(--series-4)"
                         : n.ingested
-                          ? "none"
-                          : "var(--viz-axis)"
+                          ? "var(--accent)"
+                          : "var(--series-3)"
                     }
-                    strokeWidth={highlighted ? 2 : n.ingested ? 0 : 1.5}
+                    strokeWidth={highlighted ? 3 : 1.5}
                     vectorEffect="non-scaling-stroke"
                   />
                   {label && (
                     <text
+                      x={labelOffset}
                       y={r + 11}
-                      textAnchor="middle"
+                      textAnchor={labelAnchor}
                       transform={`scale(${1 / view.k})`}
                       // The counter-scale above keeps this text a constant
                       // rendered size regardless of zoom  -  without it, a
@@ -479,34 +533,46 @@ export function Constellation({
         </button>
       </div>
 
-      <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 type-caption text-text-muted">
-        <span className="text-text-muted/80">Drag to pan · scroll to zoom · drag a node to move · hover or focus a paper to light its neighbourhood</span>
-        <LegendDot filled label="ingested" />
-        <LegendDot filled={false} label="suggested, click to add" />
-        {Object.entries(EDGE).map(([kind, { color, label }]) => (
-          <span key={kind} className="flex items-center gap-1">
-            <span
-              aria-hidden
-              className="inline-block h-0.5 w-4 rounded-chip"
-              style={{ background: color }}
-            />
-            {label}
-          </span>
-        ))}
+      <figcaption className="flex flex-col gap-3 type-caption text-text-muted">
+        <span className="text-text-muted/80">Drag to pan · scroll to zoom · select a paper to inspect it</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <LegendDot filled label="ingested" />
+          <LegendDot color="var(--series-3)" label="suggested, click to add" />
+          {Object.entries(EDGE).map(([kind, { color, label }]) => (
+            <span key={kind} className="flex items-center gap-1">
+              <span
+                aria-hidden
+                className="inline-block h-0.5 w-4 rounded-chip"
+                style={{ background: color }}
+              />
+              {label}
+            </span>
+          ))}
+        </div>
       </figcaption>
     </figure>
   );
 }
 
-function LegendDot({ filled, label }: { filled: boolean; label: string }) {
+function LegendDot({
+  filled = true,
+  color,
+  label,
+}: {
+  filled?: boolean;
+  color?: string;
+  label: string;
+}) {
   return (
     <span className="flex items-center gap-1">
       <span
         aria-hidden
         className={cn(
           "inline-block size-2.5 rounded-chip",
-          filled ? "bg-accent" : "border border-viz-axis",
+          !color && filled && "bg-accent",
+          !color && !filled && "border border-viz-axis",
         )}
+        style={color ? { background: color } : undefined}
       />
       {label}
     </span>

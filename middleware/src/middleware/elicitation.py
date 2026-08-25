@@ -32,6 +32,46 @@ _FOLLOWUP_CUES = (
     "how do you know",
 )
 
+# A low-information reply is a request for scaffolding, not another turn of the
+# same elicitation question. Keep this deliberately narrow: a researcher saying
+# "I don't know why" is still asking about the preceding proposal, while "I don't
+# know" or "what?" needs the platform to explain the choice in plain language.
+_STUCK_EXACT = frozenset(
+    {
+        "what",
+        "huh",
+        "i don't know",
+        "i dont know",
+        "not sure",
+        "im not sure",
+        "i'm not sure",
+        "no idea",
+        "i'm lost",
+        "im lost",
+        "ok",
+        "okay",
+        "sure",
+        "yes",
+        "exactly",
+    }
+)
+_STUCK_PHRASES = (
+    "help me",
+    "can you help",
+    "i don't understand",
+    "i dont understand",
+    "i'm confused",
+    "im confused",
+)
+
+
+def needs_scaffolding(text: str) -> bool:
+    """Whether the researcher has asked for help instead of adding study detail."""
+    q = re.sub(r"\s+", " ", (text or "").strip().lower()).strip(" .!?…")
+    if not q or any(cue in q for cue in _FOLLOWUP_CUES):
+        return False
+    return q in _STUCK_EXACT or any(phrase in q for phrase in _STUCK_PHRASES)
+
 _DESIGN_REQUEST_PATTERNS = (
     re.compile(
         r"\b(what|which|recommend|suggest|propose|pick|choose|give me)\b"
@@ -57,10 +97,12 @@ def names_a_design(text: str, signatures: list[list[str]]) -> bool:
 
 
 def classify_turn(text: str) -> str:
-    """``"followup-question"`` | ``"design-request"`` | ``"describe"``."""
+    """Classify a turn as follow-up, stuck, design request, or description."""
     q = (text or "").strip().lower()
     if not q:
         return "describe"
+    if needs_scaffolding(q):
+        return "needs-scaffolding"
     if any(cue in q for cue in _FOLLOWUP_CUES):
         return "followup-question"
     if any(pattern.search(q) for pattern in _DESIGN_REQUEST_PATTERNS):
@@ -272,14 +314,13 @@ STEER_LEVELS: dict[str, dict] = {
         "label": "Leads",
         "profile": "student",
         "guidance": (
-            "DRIVE THIS CONVERSATION. Ask exactly ONE question per turn, "
-            "the single most useful thing you do not yet know, and then "
-            "name the move you would make next yourself, with the reasoning "
-            "that got you there. Do not present a menu of options and ask "
-            "them to choose; choose, show your work, and make it easy to "
-            "overrule you. Assume they would rather be shown a good default "
-            "than be asked to arbitrate a decision they do not yet have the "
-            "vocabulary for."
+            "DRIVE THIS CONVERSATION. Keep one useful next step visible, but "
+            "do not turn the study into a questionnaire. Ask one question only "
+            "when it is genuinely needed, accept 'not sure' as a deferral, and "
+            "offer a conservative default with its assumption when that is safe. "
+            "Do not force the prescribed order; the researcher can redirect, "
+            "defer, or ask for literature at any time. Make it easy to overrule "
+            "you."
         ),
     },
     "guides": {
@@ -319,7 +360,8 @@ STEER_LEVELS: dict[str, dict] = {
     },
 }
 
-# What the conversation assumes when the dial has never been moved: driving.
+# What the conversation assumes when the dial has never been moved: a visible next
+# step with room to redirect, defer, or change the subject.
 DEFAULT_STEER = "leads"
 
 

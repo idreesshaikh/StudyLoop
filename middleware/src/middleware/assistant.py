@@ -1,7 +1,7 @@
 """
-The shared LLM client layer: provider setup, model tiers, and the protocol's
-``literature:`` seed links. The design conversation and the corpus match ladder
-are its only callers  -  this module holds no conversational surface of its own.
+The shared Mistral client layer and the protocol's ``literature:`` seed links.
+The design conversation and the corpus match ladder are its only callers - this
+module holds no conversational surface of its own.
 """
 
 from __future__ import annotations
@@ -12,14 +12,11 @@ import urllib.request
 from collections.abc import Callable
 from typing import Protocol
 
-MISTRAL_MODEL = "mistral-medium-latest"
-MISTRAL_BEST_MODEL = "mistral-large-latest"
-MISTRAL_MODELS = (
-    "mistral-small-latest",
-    "mistral-medium-latest",
-    "mistral-large-latest",
-)
-DEFAULT_OPENAI_COMPATIBLE_MODEL = "gpt-4o-mini"
+# The platform intentionally uses one sovereign, EU-based model route. The knowledge
+# layer keeps the larger model for citation-heavy answers; the design loop has a
+# separate, faster default because its output is short, schema-constrained JSON.
+MISTRAL_MODEL = "mistral-large-latest"
+MISTRAL_DESIGN_MODEL = os.environ.get("MISTRAL_DESIGN_MODEL", "mistral-medium-latest")
 MAX_TOKENS = 2048
 MAX_TOOL_ROUNDS = 6
 
@@ -115,8 +112,7 @@ class LLMClient(Protocol):
     """
     The shape every LLM-consuming feature in this module calls against (the knowledge
     assistant, the design conversation's ``design_llm.py``, and
-    ``matching.rerank_with_llm``) - formalized now that a second provider
-    (``OpenAICompatibleProvider``) is real, not just a duck-typed convention.
+    ``matching.rerank_with_llm``).
     """
 
     model: str
@@ -128,10 +124,7 @@ class LLMClient(Protocol):
 
 class _ChatCompletionsProvider:
     """
-    A tool-use loop over any host that speaks the OpenAI chat-completions shape -
-    Mistral's REST API already speaks this exact shape (D32), so an OpenAI-compatible
-    override is the same loop pointed at a different ``base_url``/``model``, not a
-    second implementation.
+    Mistral's chat-completions tool-use loop (D32).
     """
 
     name = "chat-completions"
@@ -218,65 +211,48 @@ class MistralProvider(_ChatCompletionsProvider):
     def __init__(
         self,
         api_key: str,
-        model: str = MISTRAL_MODEL,
         post=_post_json,
         stream=_post_stream,
     ):
         super().__init__(
-            "https://api.mistral.ai/v1/chat/completions", api_key, model, post, stream
+            "https://api.mistral.ai/v1/chat/completions",
+            api_key,
+            MISTRAL_MODEL,
+            post,
+            stream,
         )
-
-
-class OpenAICompatibleProvider(_ChatCompletionsProvider):
-    """
-    Any OpenAI-compatible host (OpenAI itself, or a compatible gateway in front of
-    another model), configured entirely via env vars
-    (``LLM_BASE_URL``/``LLM_API_KEY``/``LLM_MODEL``) - drop in a better model's API key
-    and it works immediately, no code change (FR-CONV-1.4).
-    """
-
-    name = "openai-compatible"
-
-    def __init__(
-        self,
-        base_url: str,
-        api_key: str,
-        model: str,
-        post=_post_json,
-        stream=_post_stream,
-    ):
-        root = base_url.rstrip("/")
-        endpoint = (
-            root if root.endswith("/chat/completions") else f"{root}/chat/completions"
-        )
-        super().__init__(endpoint, api_key, model, post, stream)
 
 
 def configured() -> bool:
     """
-    Whether an LLM client can be built - the OpenAI-compatible override or a Mistral key
-    (D32 rev 2).
+    Whether the EU Mistral model route can be built.
     """
-    if os.environ.get("LLM_BASE_URL") and os.environ.get("LLM_API_KEY"):
-        return True
     return bool(os.environ.get("MISTRAL_API_KEY"))
 
 
-def make_client(model: str | None = None) -> LLMClient | None:
+def make_client() -> LLMClient | None:
     """
-    Resolve the configured LLM client, or ``None`` when nothing is configured (callers
-    then degrade gracefully - never raises).
+    Resolve the configured Mistral Large knowledge client, or ``None`` when no
+    key exists.
     """
-    base_url = os.environ.get("LLM_BASE_URL")
-    override_key = os.environ.get("LLM_API_KEY")
-    if base_url and override_key:
-        override_model = os.environ.get("LLM_MODEL") or DEFAULT_OPENAI_COMPATIBLE_MODEL
-        return OpenAICompatibleProvider(base_url, override_key, override_model)
     key = os.environ.get("MISTRAL_API_KEY")
     if not key:
         return None
-    chosen = model if model in MISTRAL_MODELS else MISTRAL_MODEL
-    return MistralProvider(key, model=chosen)
+    return MistralProvider(key)
+
+
+def make_design_client() -> LLMClient | None:
+    """Return the low-latency client used for short protocol-shaping turns.
+
+    This delegates to ``make_client`` first so tests and local providers keep the same
+    injection seam. Only the model name changes for the real Mistral provider.
+    """
+    client = make_client()
+    if client is None:
+        return None
+    if hasattr(client, "model"):
+        client.model = MISTRAL_DESIGN_MODEL
+    return client
 
 
 def protocol_literature_targets(protocol: dict | None) -> dict[str, list[str]]:

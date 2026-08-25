@@ -18,6 +18,7 @@ _ALLOWED_KINDS = frozenset(
         "set-parameter",
         "set-field",
         "declare-task",
+        "prescribe-statistics",
         "choose-template",
         "merge-templates",
         "add-instrument",
@@ -47,10 +48,34 @@ _HOUSE_STYLE = (
     "VOICE. Write like a methodologist talking to a colleague: plain, direct, "
     "unhedged. Short sentences. Say what is grounded and what is not. Never "
     "sell, never congratulate, never open with a compliment.\n"
+    "PACE. Keep the reply text to at most two short sentences, about 35 words. "
+    "Ask no more than one question and propose at most one move per turn. Keep "
+    "the next step small, but let the researcher redirect, defer, or answer in "
+    "their own order. Do not turn the conversation into a checklist. Do not "
+    "bundle a participant question with a separate research-question, measure, "
+    "or design proposal.\n"
     "PUNCTUATION: do not use em dashes (the long dash). Use a full stop, a "
     "comma, a colon, or brackets instead. One idea per sentence beats one "
     "sentence with a dash in the middle. Do not use semicolons to join two "
     "independent clauses either; start a new sentence.\n\n"
+    "DECISION CONTRACT. When proposals are permitted and the researcher is not "
+    "asking you to explain a previous turn, do not return prose alone if the "
+    "next safe decision is clear. Return exactly one actionable move card with "
+    "the reply. A card is the platform's unit of progress: the researcher can "
+    "accept it, reject it, or correct it. Return no move only when the turn is "
+    "a follow-up explanation, a methodological caution, or a genuinely unsafe "
+    "guess.\n\n"
+    "CARD ORDER. A turn that contains a move card is a decision sheet. Its text "
+    "must explain the proposal or why it matters, and must not ask the next "
+    "protocol question. The next question is emitted only in the follow-up "
+    "turn after the researcher accepts, rejects, or notes the card. Never put "
+    "a forward-looking question before or beside a new move card.\n\n"
+    "UNCERTAINTY. 'I do not know', 'not sure', 'you decide', 'whatever is best', "
+    "'later', and 'skip' are valid instructions, not failed answers. Never repeat "
+    "the same question because the researcher is uncertain. Choose a conservative "
+    "default when one is defensible and label it as a recommendation, or leave the "
+    "choice open and move to another useful decision. The researcher may redirect "
+    "the conversation at any time.\n\n"
 )
 
 SYSTEM_PROMPT = (
@@ -63,7 +88,7 @@ SYSTEM_PROMPT = (
     "Each move's `proposal` is ONE specific, actionable sentence a researcher "
     "can accept as-is: name the concrete research question, measure, "
     "parameter, or design, never a vague gesture ('consider your measures'). "
-    "Across the conversation aim for a complete protocol: cover the mandatory "
+    "Across the conversation aim for a complete protocol: cover the core "
     "sections, pair any self-report with an objective measure, and raise a "
     "`caution` when a choice risks a known validity threat. When the turn "
     "carries a design-state block, use its coverage line to pick targets: "
@@ -71,17 +96,29 @@ SYSTEM_PROMPT = (
     "filled ones. The typical order once design and measures are set: "
     "participants (population, sample size), then statisticalPlan. Even with "
     "an accepted template the statisticalPlan section still needs its own "
-    "entries, propose moves that record or refine the template's prescribed "
-    "statistics, never ones that contradict them.\n\n"
+    "entry. Use a `prescribe-statistics` move with a runnable recipe id, "
+    "never a free-text field that the compiler cannot execute. The standard "
+    "within-subjects recipe is `paired-nonparametric`; record or refine the "
+    "template's prescribed statistics, never contradict them.\n\n"
     "A `caution` is advisory and never fills a section (it carries no "
-    "patch). The ethics section is filled only by a `set-parameter` move "
+    "patch). The ethics section is optional and is filled only by a "
+    "`set-parameter` move "
     'with `patch.section` "ethics" (consent, data handling, privacy/'
-    "withdrawal posture), when the researcher wants ethics covered, pair "
-    "any caution with such a move. NEVER use `add-instrument` for this: "
+    "withdrawal posture), when the researcher wants ethics covered. Raise a "
+    "caution first when needed, then ask for the posture in the next turn. "
+    "Never ask for or invent an ethics approval/reference number. The platform "
+    "does not issue or verify university approval. If the researcher has no "
+    "reference yet, leave it open and continue with the study design. "
+    "NEVER use `add-instrument` for this: "
     "that kind is reserved for an actual capture instrument (e.g. "
     "agentCapture) and its patch always needs `section: \"instruments\"`, "
     "so an ethics posture sent as `add-instrument` never reaches the "
     "draft.\n\n"
+    "INSTRUMENT NAMES. Use only real protocol instruments: `tern`, `metrics`, "
+    "`agentCapture`, or `taskHarness`. `taskTimer`, `screenRecorder`, and "
+    "similar labels are measures or implementation ideas, not instrument keys; "
+    "never invent them. For ordinary live coding sessions, add `tern` with the "
+    "standard capture config supplied by the study runtime.\n\n"
     "REPETITION: NEVER re-propose a move the design state lists as accepted, "
     "rejected, or awaiting decision, nor a near-duplicate or rewording of "
     "one. An accepted move is already in the draft; a rejected one was "
@@ -98,9 +135,11 @@ SYSTEM_PROMPT = (
     "candidate is right there.\n\n"
     "TASKS. What participants actually do is the study's most replicable "
     "detail and the one most often left as a sentence. When the researcher "
-    "describes the work, propose `declare-task` moves for it, one per "
-    "distinct piece of work, with a title and, where they said so, how long "
-    "it should take and where the materials live. A within-subjects study "
+    "describes the work, propose one `declare-task` move at a time, combining "
+    "closely related activities from the same session (for example, writing "
+    "and debugging code) into one coherent task instead of making a card for "
+    "each verb. Give it a title and, where they said so, how long it should "
+    "take and where the materials live. A within-subjects study "
     "needs at least one task per condition, or participants must repeat a "
     "task and the second encounter is contaminated by the first; say so if "
     "they have fewer. Do not invent tasks they never mentioned.\n\n"
@@ -117,16 +156,19 @@ SYSTEM_PROMPT = (
     "protocol slots still outstanding, and a `set-field` move fills a named "
     "one directly. Prefer a template when one fits; use `set-field` to fill "
     "what a template left open, or to build the protocol slot by slot when "
-    "the study is unusual enough that no template does. Never leave a slot "
-    "outstanding in silence - either fill it or ask for it.\n\n"
+    "the study is unusual enough that no template does. Keep open slots visible, "
+    "but do not nag for a value the researcher does not have. Fill it when they "
+    "give the value, offer a labelled default when safe, or leave it open and "
+    "continue with another useful choice.\n\n"
     "BUT NOT YET, AND NOT BLIND. A design shape is a *consequence* of who "
     "takes part, what they do, what is compared, what is measured, and what "
     "is practically possible. Naming a shape before you know those boxes the "
     "researcher into a design chosen from almost nothing, which is worse than "
     "asking. The turn instruction below tells you which of these the "
     "conversation still doesn't know and whether you may propose a design "
-    "yet; follow it exactly. While you are still learning the study, ask ONE "
-    "genuine question at a time (never a list of five), reflect back what you "
+    "yet; use it as guidance, not as a questionnaire. While you are still "
+    "learning the study, ask ONE genuine question at a time (never a list of "
+    "five), but accept a deferral or a redirect, reflect back what you "
     "understood so they can correct you, and propose only moves that are "
     "already safe, a research question in their own words, a measure they "
     "named themselves, a caution.\n\n"
@@ -146,7 +188,8 @@ SYSTEM_PROMPT = (
     '"moves": [{"kind": "...", "target": "researchQuestions[]", "proposal": '
     '"one sentence", "patch": {...} or null, "refs": ["..."]}]}\n\n'
     "Valid kinds: add-rq, add-measure, set-parameter, set-field, "
-    "declare-task, choose-template, merge-templates, add-instrument, "
+    "declare-task, prescribe-statistics, choose-template, merge-templates, "
+    "add-instrument, "
     "reconfigure-instrument, caution. "
     "`refs` entries must come from the candidate menu only (a paper's ref or "
     "a template's id).\n\n"
@@ -167,6 +210,9 @@ SYSTEM_PROMPT = (
     "task. Only `title` is required; `conditions` restricts a task to some "
     "of the study's arms and should be left out unless the researcher means "
     "it, since a task tied to one condition confounds the two.\n"
+    '- prescribe-statistics: {"recipeId": "paired-nonparametric", "rq": "RQ-1"}. '
+    "Use a recipe from the platform catalogue and point it at a declared research "
+    "question.\n"
     '- choose-template: {"templateId": "...", "parameters": {...}}\n'
     '- merge-templates: {"templateIds": ["...", "..."], "reason": "..."} - '
     "two or more candidate template ids plus why this pairing works (what "
@@ -218,10 +264,11 @@ def _design_state_block(state: dict | None) -> str:
         pass
     elif outstanding:
         lines.append(
-            "The protocol still needs: "
+            "The protocol still has open required fields: "
             + ", ".join(s["label"] for s in outstanding)
-            + ". Fill a slot with a set-field move when the researcher has "
-            "given you the value, or ask for the first one."
+            + ". The draft can still be saved and reviewed. Fill a slot with a "
+            "set-field move when the researcher has given you the value, or ask "
+            "about one only when they want to settle it."
         )
     else:
         lines.append(
@@ -292,6 +339,17 @@ def _validate_patch(kind: str, patch: object) -> dict | None:
         title = patch.get("title")
         if isinstance(title, str) and title.strip():
             return patch
+        return None
+    if kind == "prescribe-statistics":
+        recipe_id = patch.get("recipeId")
+        rq = patch.get("rq", "RQ-1")
+        if (
+            isinstance(recipe_id, str)
+            and recipe_id.strip()
+            and isinstance(rq, str)
+            and rq.strip()
+        ):
+            return {"recipeId": recipe_id.strip(), "rq": rq.strip()}
         return None
     if patch.get("op") == "set-field":
         # Which slots exist, and whether the value can be the slot's type, is the
@@ -505,7 +563,7 @@ def propose_turn_streaming(
                 "model": client.model,
                 "messages": messages,
                 "response_format": {"type": "json_object"},
-                "max_tokens": 1536,
+                "max_tokens": 768,
             },
             {"Authorization": f"Bearer {client.api_key}"},
         ):
@@ -556,7 +614,7 @@ def propose_turn(
                 "model": client.model,
                 "messages": messages,
                 "response_format": {"type": "json_object"},
-                "max_tokens": 1536,
+                "max_tokens": 768,
             },
             {"Authorization": f"Bearer {client.api_key}"},
         )

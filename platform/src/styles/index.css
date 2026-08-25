@@ -124,6 +124,7 @@
   --container-work: var(--measure-work);
   --container-wide: var(--measure-wide);
   --container-bubble: var(--measure-bubble);
+  --container-decision: var(--measure-decision);
 
   /* The spacing rhythm as p-gutter / gap-section / gap-stack / gap-tight. */
   --spacing-gutter: var(--space-gutter);
@@ -708,6 +709,18 @@ body::before {
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--zone-4) 42%, transparent),
     var(--shadow-plate);
+}
+
+/* An accepted research question is already part of the conversation record. Its
+ * grounding chip and ruled bands still carry the useful structure, but the
+ * second outer sheet made a settled answer feel like another decision to make. */
+.move-card-merged {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="dark"] .move-card-merged {
+  box-shadow: none;
 }
 
 /* A plate being moved: it lifts toward the lamp and settles back on press.
