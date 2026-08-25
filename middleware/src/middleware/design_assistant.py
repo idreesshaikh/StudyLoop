@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,6 +22,7 @@ log = logging.getLogger(__name__)
 _LLM_HISTORY_TURNS = 12
 
 _STATE_MOVE_CAP = 30
+_BATCH_MOVE_CAP = 12
 
 # Near-duplicate thresholds (tunable): two moves are the same move when their content
 # terms overlap this much (denominator: the smaller term set, so a short prior move
@@ -52,6 +54,22 @@ def holding_turn(reason: str, stance: dict | None = None) -> dict:
         "retrievedRefs": [],
         "source": "unavailable",
     }
+
+
+SCOPE_REDIRECT = (
+    "PHOENIX is for task-based human–AI software-development studies. It can "
+    "configure TERN sessions in VS Code, capture what developers do and what "
+    "the AI does, and prepare the resulting dataset. This idea is outside that "
+    "lane, so I will not keep asking protocol questions. Use a coding task with "
+    "an AI-assisted versus unassisted comparison if that is the study you want "
+    "to run."
+)
+
+SCOPE_CLARIFICATION = (
+    "PHOENIX is built for task-based studies of people using AI while developing "
+    "software in VS Code. Is your study about a coding task and an AI-assisted "
+    "versus unassisted comparison? Other study types are outside this workspace."
+)
 
 
 NO_MODEL = (
@@ -211,6 +229,20 @@ class Turn:
     text: str
     moves: tuple[ProposedMove, ...]
     match_query: str | None = None
+
+
+def _explicit_moves(text: str) -> tuple[ProposedMove, ...]:
+    """Convert facts the researcher stated plainly into reviewable moves."""
+    return tuple(
+        ProposedMove(
+            kind=item["kind"],
+            target=item["target"],
+            proposal=item["proposal"],
+            patch=item["patch"],
+            refs=tuple(item.get("refs") or ()),
+        )
+        for item in elicitation.explicit_protocol_facts(text)
+    )
 
 
 def _template_source_refs(template_id: str | None) -> tuple[str, ...]:
@@ -374,7 +406,10 @@ def turn_stance(
 ) -> dict:
     """What this turn is, how much is understood, and what may be proposed."""
     prior = researcher_texts(s, study_id)
+    scope = elicitation.classify_scope([*prior, text])
     understanding = elicitation.assess_understanding([*prior, text])
+    explicit_moves = _explicit_moves(text)
+    batch_intake = elicitation.is_complete_brief(text) or len(explicit_moves) > 1
     intent = elicitation.classify_turn(text)
     templates = list_templates()
     # A follow-up question never counts, or "why the crossover?" would re-propose the
@@ -391,6 +426,9 @@ def turn_stance(
     declared = profile if profile in elicitation.PROFILES else None
     decision_action = (decision or {}).get("action")
     return {
+        "scope": scope,
+        "batchIntake": batch_intake,
+        "explicitMoves": explicit_moves,
         "intent": intent,
         "steer": steer if steer in elicitation.STEER_LEVELS else None,
         "profile": declared or elicitation.steer_profile(steer),
@@ -410,6 +448,60 @@ def turn_stance(
     }
 
 
+def _scope_turn(scope: str) -> Turn:
+    """Keep non-developer ideas out of the protocol elicitation loop."""
+    return Turn(
+        text=SCOPE_REDIRECT if scope == "out-of-scope" else SCOPE_CLARIFICATION,
+        moves=(),
+    )
+
+
+def _explicit_turn(stance: dict, state: dict | None = None) -> Turn | None:
+    """Handle an explicit answer without making the model reinterpret it."""
+    moves = tuple(stance.get("explicitMoves") or ())
+    if (
+        not moves
+        or stance.get("decisionAction")
+        or stance.get("intent") == "followup-question"
+    ):
+        return None
+    # A population phrase is useful context, but it is not yet a compiler-backed
+    # protocol choice. Let the model use it as context so a short opener such as
+    # "junior developers over-trust AI code" still gets grounded recommendations;
+    # only intercept facts that can actually move the protocol forward.
+    protocol_moves = tuple(
+        move
+        for move in moves
+        if not (move.kind == "set-parameter" and move.target == "participants[]")
+    )
+    if not protocol_moves:
+        return None
+    moves = protocol_moves
+    kept = _filter_repeated_moves(moves, state)
+    if not kept:
+        return Turn(
+            text=(
+                "I already have those details recorded, so I will not ask you to "
+                "repeat them. I will use them to move to the next open protocol "
+                "choice."
+            ),
+            moves=(),
+        )
+    count = len(kept)
+    if count == 1:
+        text = (
+            "I captured that explicit detail from your note. Review the card and "
+            "accept it if it matches your plan."
+        )
+    else:
+        text = (
+            f"I captured {count} explicit details from your note. These are your "
+            "stated facts, not defaults. Review them together or accept them all "
+            "if they match your plan."
+        )
+    return Turn(text=text, moves=kept)
+
+
 def _slot_directive(state: dict | None) -> str:
     """
     The protocol's outstanding slots, as an instruction the model can act on: what is
@@ -418,6 +510,15 @@ def _slot_directive(state: dict | None) -> str:
     advice = (state or {}).get("taskAdvice") or ""
     outstanding = (state or {}).get("outstandingSlots") or []
     if not outstanding:
+        if state and state.get("compileValid") is False:
+            errors = state.get("compileErrors") or [
+                "the compiled draft needs correction"
+            ]
+            correction = "; ".join(str(error) for error in errors[:2])
+            return (
+                "The draft has all named choices, but it is not valid yet. "
+                f"Fix this before applying it: {correction}."
+            )
         complete = (
             "The protocol has every slot it needs. Do not invent more work: "
             "if the researcher is happy, tell them it is ready to compile."
@@ -458,6 +559,19 @@ def _directive(stance: dict, state: dict | None = None) -> str:
         elicitation.profile_guidance(stance["profile"]),
         elicitation.steer_guidance(stance.get("steer")),
     ]
+
+    if stance.get("batchIntake"):
+        lines.append(
+            "BATCH INTAKE. The researcher supplied a complete brief in one message. "
+            "Extract every explicit protocol fact from it now. Return one move for "
+            "each distinct section or value you can safely record, including the "
+            "task, population, comparison, measures, constraints, research question, "
+            "and matching design when the brief supports them. Return the batch in "
+            "this response instead of asking for those facts one by one. Do not "
+            "invent values for details they did not state. You may leave a genuinely "
+            "missing slot open and name it briefly after the batch. This instruction "
+            "overrides the normal one-move pace for this turn only."
+        )
 
     if stance.get("decisionAction"):
         action = stance["decisionAction"]
@@ -580,8 +694,37 @@ def _scaffolding_turn(
             ),
             moves=(),
         )
-    missing = understanding.get("missing") or []
+    missing = [
+        facet
+        for facet in (understanding.get("missing") or [])
+        if not _facet_settled_in_state(facet, state)
+    ]
     if not missing:
+        if state and not state.get("outstandingSlots"):
+            if state.get("compileValid") is False:
+                return Turn(
+                    text=(
+                        "The choices are recorded, but the draft still needs a "
+                        "compiler correction before it can run."
+                    ),
+                    moves=(),
+                )
+            return Turn(
+                text=(
+                    "The protocol is complete and valid. I will not invent another "
+                    "question. Review the draft when you are ready."
+                ),
+                moves=(),
+            )
+        if state and state.get("outstandingSlots"):
+            next_slot = state["outstandingSlots"][0]["label"]
+            return Turn(
+                text=(
+                    "I already have the decisions you confirmed, so I will not ask "
+                    f"you to repeat them. The next open protocol choice is {next_slot}."
+                ),
+                moves=(),
+            )
         return Turn(
             text=(
                 "The study is understood enough to make a design choice. "
@@ -692,6 +835,29 @@ def _scaffolding_turn(
     return Turn(text=text, moves=(move,) if move else ())
 
 
+def _facet_settled_in_state(facet: str, state: dict | None) -> bool:
+    """Whether the compiled design already answers a conversational facet."""
+    if not state:
+        return False
+    filled = set(state.get("filled") or [])
+    outstanding = {slot.get("key") for slot in state.get("outstandingSlots") or []}
+    if facet == "population":
+        return "participants" in filled
+    if facet == "task":
+        return bool(state.get("taskDescription")) or (
+            "session.taskDescription" not in outstanding
+        )
+    if facet == "comparison":
+        return "conditions" in filled or "conditions" not in outstanding
+    if facet == "outcome":
+        return "measures" in filled
+    if facet == "constraints":
+        return bool(state.get("sessionMinutes")) or (
+            "session.durationMinutes" not in outstanding
+        )
+    return False
+
+
 def _move_section(move: ProposedMove) -> str:
     """Return the protocol section a move would touch, when it has one."""
     if move.kind == "choose-template" or move.kind == "merge-templates":
@@ -710,11 +876,13 @@ def _permitted_moves(
 ) -> tuple[ProposedMove, ...]:
     """Apply the stance to a script's moves  -  the enforcement half.
 
-    The model is instructed to make one proposal at a time, but that rule must
-    also hold when a provider returns a verbose turn or an older prompt is in
-    use. Keep one permitted move, with a grounded caution taking priority over
-    an action when both are present. A risk is the decision the researcher
-    needs to see before accepting a new protocol choice.
+    The model is normally instructed to make one proposal at a time, but that
+    rule must also hold when a provider returns a verbose turn or an older prompt
+    is in use. A complete brief is the deliberate exception: keep the full safe
+    batch together so the researcher can review it in one pass. Otherwise keep
+    one permitted move, with a grounded caution taking priority over an action
+    when both are present. A risk is the decision the researcher needs to see
+    before accepting a new protocol choice.
     """
     if stance.get("decisionAction"):
         return ()
@@ -750,6 +918,12 @@ def _permitted_moves(
 
     if not candidates:
         return ()
+    if stance.get("batchIntake"):
+        # A complete brief is the explicit exception to the one-card teaching
+        # rhythm. Keep every distinct, validated proposal together so the
+        # researcher can review the complete setup in one pass.
+        return tuple(candidates[:_BATCH_MOVE_CAP])
+
     chosen = next(
         (move for move in candidates if move.kind == "caution"),
         candidates[0],
@@ -862,15 +1036,24 @@ def _load_design_state(s: Session, study_id: str | None) -> dict | None:
     conversation_sections = tuple(
         section for section in compiler.SECTIONS if section != "ethics"
     )
+    draft_values = {
+        "researchQuestions": result.draft.get("researchQuestions"),
+        "design": result.draft.get("design")
+        or result.template_id is not None
+        or has_merged,
+        "participants": result.draft.get("participants"),
+        "conditions": result.draft.get("conditions"),
+        "measures": result.draft.get("measures"),
+        "instruments": result.draft.get("instruments") or has_instrument,
+        # The protocol schema calls this analysisPlan; the conversation rail calls
+        # it statisticalPlan. Use the compiled document as the authority for both.
+        "statisticalPlan": result.draft.get("analysisPlan")
+        or result.draft.get("statisticalPlan"),
+    }
     filled = [
         sec
         for sec in conversation_sections
-        if sections[sec]
-        or (
-            sec == "design"
-            and (result.template_id is not None or has_merged)
-        )
-        or (sec == "instruments" and has_instrument)
+        if sections[sec] or bool(draft_values.get(sec))
     ]
     empty = [sec for sec in conversation_sections if sec not in filled]
     buckets: dict[str, list[dict]] = {"accepted": [], "rejected": [], "proposed": []}
@@ -922,7 +1105,11 @@ def _load_design_state(s: Session, study_id: str | None) -> dict | None:
         "filled": filled,
         "empty": empty,
         "outstandingSlots": outstanding,
+        "compileValid": result.valid,
+        "compileErrors": result.errors,
+        "compileWarnings": result.warnings,
         "sessionMinutes": session.get("durationMinutes"),
+        "taskDescription": bool(session.get("taskDescription")),
         "taskCount": len(tasks),
         "taskIds": [t.get("id") for t in tasks if t.get("id")],
         # Not a gap the protocol can name - tasks are optional - but the one thing most
@@ -959,6 +1146,34 @@ def respond(
         decision=decision,
     )
     state = _load_design_state(s, study_id)
+    if stance["scope"] == "out-of-scope":
+        return _assemble(
+            s,
+            text,
+            _scope_turn(stance["scope"]),
+            llm_recommendations=[],
+            seq=seq,
+            study_id=study_id,
+            client=client,
+            stance=stance,
+            state=state,
+            source="scope",
+            suppress_recommendations=True,
+        )
+    explicit = _explicit_turn(stance, state)
+    if explicit is not None and not stance.get("namedDesign"):
+        return _assemble(
+            s,
+            text,
+            explicit,
+            llm_recommendations=[],
+            seq=seq,
+            study_id=study_id,
+            client=client,
+            stance=stance,
+            state=state,
+            source="scripted",
+        )
     papers, templates, history = _retrieve(
         s, text, study_id, history, decision=decision
     )
@@ -992,6 +1207,16 @@ def respond(
         )
     if turn is None:
         raise ModelUnavailable(MODEL_SILENT)
+    if len(stance.get("explicitMoves") or ()) > 1:
+        explicit_moves = _filter_repeated_moves(
+            tuple(stance["explicitMoves"]), state
+        )
+        if explicit_moves:
+            turn = Turn(
+                text=turn.text,
+                moves=tuple(explicit_moves) + tuple(turn.moves),
+                match_query=turn.match_query,
+            )
     return _assemble(
         s,
         text,
@@ -1079,6 +1304,39 @@ def respond_streaming(
         decision=decision,
     )
     state = _load_design_state(s, study_id)
+    if stance["scope"] == "out-of-scope":
+        turn = _scope_turn(stance["scope"])
+        if turn.text:
+            yield turn.text
+        return _assemble(
+            s,
+            text,
+            turn,
+            llm_recommendations=[],
+            seq=seq,
+            study_id=study_id,
+            client=client,
+            stance=stance,
+            state=state,
+            source="scope",
+            suppress_recommendations=True,
+        )
+    explicit = _explicit_turn(stance, state)
+    if explicit is not None and not stance.get("namedDesign"):
+        if explicit.text:
+            yield explicit.text
+        return _assemble(
+            s,
+            text,
+            explicit,
+            llm_recommendations=[],
+            seq=seq,
+            study_id=study_id,
+            client=client,
+            stance=stance,
+            state=state,
+            source="scripted",
+        )
     papers, templates, history = _retrieve(
         s, text, study_id, history, decision=decision
     )
@@ -1114,6 +1372,16 @@ def respond_streaming(
         )
     if turn is None:
         raise ModelUnavailable(MODEL_SILENT)
+    if len(stance.get("explicitMoves") or ()) > 1:
+        explicit_moves = _filter_repeated_moves(
+            tuple(stance["explicitMoves"]), state
+        )
+        if explicit_moves:
+            turn = Turn(
+                text=turn.text,
+                moves=tuple(explicit_moves) + tuple(turn.moves),
+                match_query=turn.match_query,
+            )
     return _assemble(
         s,
         text,
@@ -1138,6 +1406,8 @@ def _assemble(
     client,
     stance: dict,
     state: dict | None = None,
+    source: str = "llm",
+    suppress_recommendations: bool = False,
 ) -> dict:
     """
     Turn the model's reply into the platform turn's result dict: grounding resolved
@@ -1154,6 +1424,7 @@ def _assemble(
         and not had_model_moves
         and stance.get("mayProposeMoves")
         and stance.get("intent") != "followup-question"
+        and not suppress_recommendations
     ):
         # The model's prose is still valuable, but a prose-only turn leaves the
         # researcher with nothing to decide. Use the same constrained
@@ -1198,17 +1469,25 @@ def _assemble(
 
     # Reuse the retrieval already made for the candidate menu  -  never a second
     # match_papers call for the same turn.
-    recommendations = llm_recommendations or []
+    recommendations = [] if suppress_recommendations else (llm_recommendations or [])
     retrieved.update(r["ref"] for r in recommendations)
 
-    template_recommendations = recommend_templates(text, support=corpus_support(s))
+    template_recommendations = (
+        []
+        if suppress_recommendations
+        else recommend_templates(text, support=corpus_support(s))
+    )
     design_shape = None
     for tr in template_recommendations:
         ds = tr.get("designShape")
         if ds:
             design_shape = ds
             break
-    prescription = recommend_prescription(design_shape) if design_shape else None
+    prescription = (
+        recommend_prescription(design_shape)
+        if design_shape and not suppress_recommendations
+        else None
+    )
     result_shape = None
     if design_shape == "two-group":
         result_shape = "two-group-comparison"
@@ -1218,10 +1497,14 @@ def _assemble(
         result_shape = "proportion"
     elif design_shape == "correlation":
         result_shape = "correlation"
-    figure_suggestions = suggest_figures(result_shape) if result_shape else []
+    figure_suggestions = (
+        suggest_figures(result_shape)
+        if result_shape and not suppress_recommendations
+        else []
+    )
 
     return {
-        "text": turn.text,
+        "text": _guard_completion_claim(turn.text, state),
         "moves": moves,
         "recommendations": recommendations,
         "templateRecommendations": template_recommendations,
@@ -1230,5 +1513,30 @@ def _assemble(
         "understanding": stance["understanding"],
         "turnIntent": stance["intent"],
         "retrievedRefs": sorted(retrieved),
-        "source": "llm",
+        "source": source,
     }
+
+
+def _guard_completion_claim(text: str, state: dict | None) -> str:
+    """Keep model prose consistent with the authoritative compile state."""
+    if not state or not text:
+        return text
+    claim = re.search(
+        r"\b(?:protocol|draft|study)\b.{0,36}"
+        r"\b(?:complete|ready to (?:compile|apply))\b"
+        r"|\bconditions?\s+(?:are|is)\s+(?:now\s+)?set\b"
+        r"|\bstatistical plan\s+(?:is|has been)\s+(?:already\s+)?set\b",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if not claim:
+        return text
+    outstanding = state.get("outstandingSlots") or []
+    if outstanding:
+        labels = ", ".join(str(slot.get("label")) for slot in outstanding[:3])
+        suffix = " and more" if len(outstanding) > 3 else ""
+        return f"The draft is not complete yet. Still open: {labels}{suffix}."
+    if state.get("compileValid") is False:
+        errors = state.get("compileErrors") or ["the compiled draft needs correction"]
+        return f"The draft still needs a compiler correction: {errors[0]}."
+    return text

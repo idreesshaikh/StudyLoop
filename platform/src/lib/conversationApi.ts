@@ -24,7 +24,7 @@ type ConversationReply = {
   text: string;
   moves: Record<string, unknown>[];
   recommendations: Recommendation[];
-  source?: "llm" | "scripted" | "unavailable";
+  source?: "llm" | "scripted" | "unavailable" | "scope";
   understanding?: Understanding;
 };
 
@@ -108,6 +108,12 @@ function mapPatch(raw: unknown): DesignMove["patch"] {
           : undefined,
     };
   }
+  if (typeof patch.recipeId === "string" && patch.recipeId) {
+    return {
+      recipeId: patch.recipeId,
+      rq: typeof patch.rq === "string" ? patch.rq : undefined,
+    };
+  }
   if (
     patch.section === "instruments" &&
     typeof patch.op === "string" &&
@@ -182,7 +188,7 @@ function mapTurn(raw: Record<string, unknown>): Turn {
     moves: ((raw.moves as Record<string, unknown>[]) ?? []).map(mapMove),
     recommendations: ((raw.recommendations as Recommendation[]) ?? []),
     source:
-      raw.source === "llm" || raw.source === "scripted" || raw.source === "unavailable"
+      raw.source === "llm" || raw.source === "scripted" || raw.source === "unavailable" || raw.source === "scope"
         ? raw.source
         : undefined,
   };
@@ -408,7 +414,7 @@ export const conversationApi = {
       text: string;
       moves: Record<string, unknown>[];
       recommendations: Recommendation[];
-      source?: "llm" | "scripted" | "unavailable";
+      source?: "llm" | "scripted" | "unavailable" | "scope";
       understanding?: Understanding;
     } | null = null;
     try {
