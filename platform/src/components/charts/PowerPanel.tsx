@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Crosshair } from "lucide-react";
 import { Surface } from "@/components/shell/Surface";
+import { RunOverview } from "./RunOverview";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { studyApi, onSeededData } from "@/lib/studyApi";
@@ -49,7 +50,7 @@ function seriesOf(effectSize: number): { color: string; dash: string } {
   return { color: LINE_COLORS[k], dash: LINE_DASHES[k] };
 }
 
-export function PowerPanel({ studyId }: { studyId: string }) {
+export function PowerPanel({ studyId, active = true }: { studyId: string; active?: boolean }) {
   const [alpha, setAlpha] = useState(0.05);
   const [powerTarget, setPowerTarget] = useState(0.8);
   const [maxN, setMaxN] = useState(120);
@@ -57,20 +58,21 @@ export function PowerPanel({ studyId }: { studyId: string }) {
   const [doc, setDoc] = useState<PowerDoc | null>(null);
   const [loading, setLoading] = useState(true);
   const [seeded, setSeeded] = useState(false);
+  const [overviewReady, setOverviewReady] = useState(false);
 
   const load = useCallback(
-    (live: boolean) => {
+    (isLive: () => boolean) => {
       setLoading(true);
       studyApi
         .power(studyId, { alpha, powerTarget, maxN, effectSizes: sizes })
         .then((d) => {
-          if (live) setDoc(d);
+          if (isLive()) setDoc(d);
         })
         .catch(() => {
-          if (live) setDoc(null);
+          if (isLive()) setDoc(null);
         })
         .finally(() => {
-          if (live) setLoading(false);
+          if (isLive()) setLoading(false);
         });
     },
     [studyId, alpha, powerTarget, maxN, sizes],
@@ -83,12 +85,19 @@ export function PowerPanel({ studyId }: { studyId: string }) {
     });
     let live = true;
     setSeeded(false);
-    load(live);
+    load(() => live);
     return () => {
       live = false;
       off();
     };
   }, [load]);
+  const wasActive = useRef(active);
+  useEffect(() => {
+    let live = true;
+    if (active && !wasActive.current) load(() => live);
+    wasActive.current = active;
+    return () => { live = false; };
+  }, [active, load]);
 
   const toggleSize = (d: number) =>
     setSizes((prev) =>
@@ -96,14 +105,15 @@ export function PowerPanel({ studyId }: { studyId: string }) {
     );
 
   return (
-    <Surface measure="work" label="Planning">
+    <Surface measure="reading" label="Planning" className="bg-surface">
       <section className="flex flex-col gap-stack">
+        <RunOverview key={studyId} studyId={studyId} onReady={setOverviewReady} active={active} />
+        {overviewReady && <details className="mt-6 border-t border-border pt-5">
+          <summary className="cursor-pointer type-control text-text-muted">Sample size estimates</summary>
+          <div className="mt-4 flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 className="type-section text-text">Recruitment planning</h2>
           <p className="type-body text-text-muted">
-            Size the planned comparison before anyone participates. These are
-            assumption curves, never findings; the study's design and current
-            plan stay visible beside the math.
+            Explore recruitment assumptions. These estimates are not findings.
           </p>
         </div>
 
@@ -114,7 +124,7 @@ export function PowerPanel({ studyId }: { studyId: string }) {
         ) : doc?.note ? (
           <div className="rounded-card border border-dashed border-border-strong bg-surface p-5">
             <p className="type-body text-text">{doc.note}</p>
-            <p className="mt-2 type-caption text-text-muted">
+            <p className="mt-2 type-note text-text-muted">
               The chart will appear once Phoenix has a real comparison to size.
             </p>
           </div>
@@ -125,7 +135,7 @@ export function PowerPanel({ studyId }: { studyId: string }) {
             change refetches the exact curve from the middleware. */}
         <div className="flex flex-wrap items-end gap-4 rounded-card border border-border bg-surface p-4">
           <label className="flex flex-col gap-1">
-            <span className="type-caption text-text-muted">alpha (two-sided)</span>
+            <span className="type-label text-text">alpha (two-sided)</span>
             <Select
               value={String(alpha)}
               onValueChange={(v) => setAlpha(Number(v))}
@@ -134,7 +144,7 @@ export function PowerPanel({ studyId }: { studyId: string }) {
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="type-caption text-text-muted">target power</span>
+            <span className="type-label text-text">target power</span>
             <Select
               value={String(powerTarget)}
               onValueChange={(v) => setPowerTarget(Number(v))}
@@ -143,7 +153,7 @@ export function PowerPanel({ studyId }: { studyId: string }) {
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="type-caption text-text-muted">explored range (total n)</span>
+            <span className="type-label text-text">explored range (total n)</span>
             <Select
               value={String(maxN)}
               onValueChange={(v) => setMaxN(Number(v))}
@@ -152,7 +162,7 @@ export function PowerPanel({ studyId }: { studyId: string }) {
             />
           </label>
           <div className="flex flex-col gap-1">
-            <span className="type-caption text-text-muted">effect sizes (Cohen's d)</span>
+            <span className="type-label text-text">effect sizes (Cohen's d)</span>
             {/* These are the chart's legend, and they happen to be
               * switchable  -  so each one carries the stroke its curve is drawn
               * with, and you can read the key off the control rather than
@@ -210,7 +220,7 @@ export function PowerPanel({ studyId }: { studyId: string }) {
         </div>
 
         {seeded && (
-          <p className="type-caption text-text-muted" role="status">
+          <p className="type-note text-text-muted" role="status">
             Middleware unreachable  -  showing the built-in stand-in curve
             (normal approximation of the same formula), not a live study
             plan.
@@ -218,7 +228,7 @@ export function PowerPanel({ studyId }: { studyId: string }) {
         )}
 
         {doc && (doc.plannedParticipants != null || doc.assumption) && (
-          <p className="type-caption text-text-muted">
+          <p className="type-note text-text-muted">
             {doc.plannedParticipants != null && (
               <>Current draft: <span className="tabular text-text">{doc.plannedParticipants}</span> planned participants. </>
             )}
@@ -264,6 +274,8 @@ export function PowerPanel({ studyId }: { studyId: string }) {
 
           </>
         )}
+          </div>
+        </details>}
       </section>
     </Surface>
   );
@@ -307,9 +319,9 @@ function PowerChart({ doc }: { doc: PowerDoc }) {
           strokeDasharray="4,3"
         />
         <text
-          x={SVG_W - M.right - 4}
+          x={M.left + 6}
           y={y(doc.powerTarget) - 6}
-          textAnchor="end"
+          textAnchor="start"
           className="fill-text-muted type-caption"
         >
           {doc.powerTarget * 100}% target
@@ -399,6 +411,7 @@ function PowerChart({ doc }: { doc: PowerDoc }) {
         {doc.curves.map((curve, i) => {
           const { color, dash } = seriesOf(curve.effectSize);
           const points = curve.points
+            .filter((p) => Number.isFinite(p.power))
             .map((p) => `${x(p.totalN).toFixed(1)},${y(p.power).toFixed(1)}`)
             .join(" ");
           const req = doc.requiredN[i];

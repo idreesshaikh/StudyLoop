@@ -8,10 +8,11 @@ import type {
   Turn,
   Understanding,
 } from "./types.ts";
-import { getAuthToken, notifyUnauthorized } from "./api.ts";
+import { ApiError, getAuthToken, notifyUnauthorized } from "./api.ts";
 import { OfflineError } from "./studyApi.ts";
 import { openingTurn } from "./conversationOpening.ts";
 import { isDemoStudy } from "./demo.ts";
+import { shouldResendAfterStreamFailure } from "./streamRecovery.ts";
 
 export type DecisionTrigger = {
   moveId: string;
@@ -35,7 +36,7 @@ async function authHeaders(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-function newRequestId(): string {
+export function newRequestId(): string {
   return globalThis.crypto?.randomUUID?.() ??
     `conversation-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
@@ -59,7 +60,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
       /* non-JSON */
     }
     if (res.status === 401) notifyUnauthorized();
-    throw new Error(detail);
+    throw new ApiError(res.status, typeof detail === "string" && detail ? detail : `Request failed (${res.status})`);
   }
   if (res.status === 204) return undefined as T;
   try {
@@ -90,6 +91,7 @@ function mapGrounding(raw: unknown[]): Grounding[] {
       year: typeof row.year === "number" ? row.year : undefined,
       venue: typeof row.venue === "string" ? row.venue : undefined,
       why: String(row.why ?? ""),
+      evidence: row.evidence as Grounding["evidence"],
     };
   });
 }
@@ -106,6 +108,7 @@ function mapPatch(raw: unknown): DesignMove["patch"] {
         patch.parameters && typeof patch.parameters === "object"
           ? (patch.parameters as Record<string, unknown>)
           : undefined,
+      manual: patch.manual === true || undefined,
     };
   }
   if (typeof patch.recipeId === "string" && patch.recipeId) {
@@ -306,6 +309,20 @@ export interface CompileResult {
   templateId: string | null;
 }
 
+/** The protocol fields a researcher can enter directly (server: QuickProtocolIn). */
+export interface ManualProtocolFields {
+  title: string;
+  researchQuestions: string[];
+  design: "within-subjects" | "between-subjects";
+  conditions: string[];
+  participantDescription: string;
+  plannedParticipants: number;
+  taskDescription: string;
+  sessionMinutes: number;
+  measures: string[];
+  counterbalanced: boolean;
+}
+
 export const conversationApi = {
   async get(
     studyId: string,
@@ -407,7 +424,12 @@ export const conversationApi = {
     steer?: SteerLevel,
     decision?: DecisionTrigger,
     requestId = newRequestId(),
+    /* Lets the researcher cancel a reply that is taking too long (the Stop
+     * button). A cancelled turn rejects with an AbortError and is never
+     * resent. */
+    signal?: AbortSignal,
   ): Promise<{ turns: Turn[]; understanding?: Understanding }> {
+    let eventsReceived = 0;
     let done: {
       researcherTurnId: string;
       platformTurnId: string;
@@ -428,6 +450,7 @@ export const conversationApi = {
             accept: "text/event-stream",
           },
           credentials: "include",
+          signal,
           body: JSON.stringify({
             text,
             author,
@@ -455,13 +478,24 @@ export const conversationApi = {
           const raw = /^data: (.*)$/m.exec(frame)?.[1];
           if (!event || raw == null) continue;
           const payload = JSON.parse(raw);
+          eventsReceived += 1;
           if (event === "token") onToken?.(String(payload.text ?? ""));
           else if (event === "done") done = payload;
           else if (event === "error") throw new Error(String(payload.detail));
         }
       }
       if (!done) throw new Error("stream ended without a turn");
-    } catch {
+    } catch (error) {
+      /* Resend only when the server had not started answering and the
+       * researcher did not cancel. Otherwise the reply may already be
+       * persisted, so surface the failure; the caller keeps their text. The
+       * resend reuses `requestId`, which the server treats as the same turn. */
+      if (!shouldResendAfterStreamFailure({
+        aborted: signal?.aborted ?? false,
+        eventsReceived,
+      })) {
+        throw error;
+      }
       return this.sendTurn(studyId, text, author, steer, decision, requestId);
     }
 
@@ -501,6 +535,13 @@ export const conversationApi = {
     return post<CompileResult>(
       `/studies/${encodeURIComponent(studyId)}/conversation/compile`,
       { baseYaml: baseYaml ?? null },
+    );
+  },
+
+  enterProtocol(studyId: string, fields: ManualProtocolFields): Promise<CompileResult> {
+    return post<CompileResult>(
+      `/studies/${encodeURIComponent(studyId)}/quick-protocol`,
+      fields,
     );
   },
 

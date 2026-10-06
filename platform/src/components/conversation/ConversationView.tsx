@@ -1,19 +1,30 @@
+import { compileOnOpenAllowed, type RoleState } from "@/lib/role";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, PanelRight, PanelRightClose, Send } from "lucide-react";
+import { MoreHorizontal, PanelRight, PanelRightClose, Send, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { StreamingTurn } from "./StreamingTurn";
 import { DraftRail } from "./DraftRail";
 import { RecommenderRail } from "./RecommenderRail";
 import { FinishReview } from "./FinishReview";
 import { SteerDial } from "./SteerDial";
 import { ConversationStart } from "./ConversationStart";
+import { ManualProtocolDialog } from "./ManualProtocolDialog";
+import { EvidencePanel } from "./EvidencePanel";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { compileAll } from "@/lib/compiler";
+import { compileAll, sinceManualEntry } from "@/lib/compiler";
 import { openingTurn } from "@/lib/conversationOpening";
+import {
+  nextFocusAfterDecision,
+  rejectedMoveText,
+  shouldFollowUpAfterDecision,
+  nextStepPrompt,
+} from "@/lib/uiText";
 import type { Recommendation } from "@/lib/types";
 import {
   conversationApi,
+  newRequestId,
   loadConversation,
   type CompileResult,
   type DecisionTrigger,
@@ -45,67 +56,20 @@ function firstProposed(turns: Turn[]): string | null {
   return null;
 }
 
-function compactText(text: string, max = 104): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
-}
-
 function isDecisionEcho(text: string): boolean {
   return /^(I )?(accepted|rejected|noted)\b/i.test(text.trim());
 }
 
-function HistoryRow({ turn }: { turn: Turn }) {
-  const decisions = turn.moves.filter((move) => move.status !== "proposed");
-  const label = turn.role === "researcher"
-    ? isDecisionEcho(turn.text)
-      ? "Decision recorded"
-      : "Your note"
-    : "Platform guidance";
-
-  return (
-    <li className="flex items-start gap-3 border-t border-border py-3 first:border-t-0">
-      <span
-        aria-hidden
-        className={cn(
-          "mt-1.5 size-1.5 shrink-0 rounded-dot",
-          turn.role === "researcher" ? "bg-accent" : "bg-border-strong",
-        )}
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="type-caption font-medium text-text">{label}</span>
-          {decisions.length > 0 && (
-            <span className="type-legend text-text-muted">
-              {decisions.length} {decisions.length === 1 ? "choice" : "choices"}
-            </span>
-          )}
-        </div>
-        {decisions.length > 0 ? (
-          <ul className="mt-1 flex flex-col gap-1">
-            {decisions.map((move) => (
-              <li key={move.moveId} className="flex min-w-0 items-start gap-1.5 type-caption text-text-muted">
-                {move.status === "accepted" ? (
-                  <Check className="mt-0.5 size-3 shrink-0 text-accent" aria-hidden />
-                ) : (
-                  <span aria-hidden className="mt-1 size-2 shrink-0 rounded-dot border border-border-strong" />
-                )}
-                <span className="min-w-0">{compactText(move.proposal, 116)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-0.5 type-caption text-text-muted">{compactText(turn.text)}</p>
-        )}
-      </div>
-    </li>
-  );
-}
+const LOADING_ROLE: RoleState = { status: "loading" };
 
 export function ConversationView({
   studyId = "study",
   opening = "",
+  roleState = LOADING_ROLE,
 }: {
   studyId?: string;
+  /** My role in the project; a viewer's open never issues the compile POST. */
+  roleState?: RoleState;
   /** A first line to send on arrival, typed by the researcher elsewhere  -
    *  the "what do you want to find out?" answer given while creating the
    *  project. Sent once, then never again for this study. */
@@ -123,6 +87,8 @@ export function ConversationView({
    * to explain why it hasn't proposed a design yet. */
   const [understanding, setUnderstanding] = useState<Understanding | undefined>();
   const [compileResult, setCompileResult] = useState<CompileResult | null>(null);
+  const [compiling, setCompiling] = useState(false);
+  const compileRequest = useRef(0);
   /** The protocol as a reader sees it, when this identity may not compile. */
   const [readOnlyProtocol, setReadOnlyProtocol] = useState<Record<
     string,
@@ -132,6 +98,8 @@ export function ConversationView({
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
   const [showFinish, setShowFinish] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const draftFolded = usePanel("draft", studyId);
   const [rail, setRail] = useState<RailId>(() => readRail(studyId));
   /* The one move the caret goes to, set only when a reply lands in answer
@@ -143,12 +111,26 @@ export function ConversationView({
    * the hand-off idempotent while the empty conversation is being replaced by
    * the real LLM turn. */
   const openingSubmitted = useRef<string | null>(null);
+  /* Cancels the reply in flight (Stop). */
+  const abortRef = useRef<AbortController | null>(null);
+  const activeRequest = useRef<{ text: string; id: string; pendingId: string } | null>(null);
+  /* The last turn that failed or was stopped, so resending the same text reuses
+   * its request id and the server can recognise it as the same turn. */
+  const failedRequest = useRef<{ text: string; id: string } | null>(null);
+  /* A decision that completed the last pending card while a reply was still
+   * streaming: its follow-up turn waits for that reply instead of being
+   * dropped or racing it. */
+  const queuedFollowUp = useRef<{ text: string; decision: DecisionTrigger } | null>(null);
+  const sendTextRef = useRef<
+    (text: string, decision?: DecisionTrigger, fromQueue?: boolean) => Promise<void>
+  >(async () => {});
   /* How much the assistant drives this conversation (see lib/steer.ts).
    * Per-study and read lazily, so a reload lands back on the setting this
    * study was left at rather than on the default. */
   const [steer, setSteer] = useState<SteerLevel>(DEFAULT_STEER);
 
   const threadEnd = useRef<HTMLDivElement>(null);
+  const followReply = useRef(true);
   const composer = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -188,9 +170,9 @@ export function ConversationView({
   // scroll for every fragment, while smooth scrolling keeps the thread from
   // jumping under the reader's eyes.
   useEffect(() => {
-    if (!busy && streamingText == null) return;
+    if ((!busy && streamingText == null) || !followReply.current) return;
     const frame = requestAnimationFrame(() =>
-      threadEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" }),
+      threadEnd.current?.scrollIntoView({ behavior: "instant", block: "end" }),
     );
     return () => cancelAnimationFrame(frame);
   }, [busy, streamingText]);
@@ -244,7 +226,7 @@ export function ConversationView({
         setLive(false);
         if (openingText) {
           setNote(
-            "Your brief is still here, but the assistant needs the running middleware before it can configure the protocol.",
+            "Offline: the server is unreachable, so the assistant cannot reply. Your brief is kept. Start the middleware, then reload.",
           );
         }
         setConversationLoading(false);
@@ -282,7 +264,10 @@ export function ConversationView({
   const openingKey = `${studyId}:${opening.trim()}`;
   const openingPending =
     Boolean(opening.trim()) && openingSubmitted.current === openingKey;
-  const clientDraft = useMemo(() => compileAll(allMoves), [allMoves]);
+  const clientDraft = useMemo(
+    () => compileAll(allMoves, compileResult?.protocol),
+    [allMoves, compileResult],
+  );
   const missingCoreSlots = useMemo(
     () => MANDATORY_SLOTS.filter((slot) => clientDraft[slot].length === 0),
     [clientDraft],
@@ -304,6 +289,10 @@ export function ConversationView({
     return out;
   }, [turns]);
 
+  /* Primitives, so the callback's identity only changes when the answer does. */
+  const roleLoading = roleState.status === "loading";
+  const mayCompile = compileOnOpenAllowed(roleState);
+
   const refreshCompile = useCallback(async () => {
     /* Do not let the protocol fallback race the conversation load. On a tab
      * switch the seeded read-only document can arrive before the conversation
@@ -311,11 +300,28 @@ export function ConversationView({
      * look like it blinked into another state. The first compile runs after
      * the conversation settles, so both panes have one coherent hand-off. */
     if (!live || conversationLoading) return;
+    const request = ++compileRequest.current;
+    if (!mayCompile) {
+      /* Read-only (or role not yet known): never POST. A viewer sees the
+       * study's record from the view-capability document instead. */
+      if (roleLoading) return;
+      setCompileResult(null);
+      try {
+        const protocol = await studyApi.protocol(studyId);
+        if (request === compileRequest.current) setReadOnlyProtocol(protocol);
+      } catch {
+        if (request === compileRequest.current) setReadOnlyProtocol(null);
+      }
+      return;
+    }
+    setCompiling(true);
     try {
       const result = await conversationApi.compile(studyId);
+      if (request !== compileRequest.current) return;
       setCompileResult(result);
       setReadOnlyProtocol(null);
     } catch {
+      if (request !== compileRequest.current) return;
       setCompileResult(null);
       /* Compiling is a contribute-level action, so a viewer 403s here  -  and
        * used to be shown an empty "no design shape yet" rail over a protocol
@@ -324,16 +330,26 @@ export function ConversationView({
        * claimed there wasn't one). Fall back to the view-capability document
        * so a reader sees the study's record; they still can't compile it. */
       try {
-        setReadOnlyProtocol(await studyApi.protocol(studyId));
+        const protocol = await studyApi.protocol(studyId);
+        if (request === compileRequest.current) setReadOnlyProtocol(protocol);
       } catch {
-        setReadOnlyProtocol(null);
+        if (request === compileRequest.current) setReadOnlyProtocol(null);
       }
+    } finally {
+      if (request === compileRequest.current) setCompiling(false);
     }
-  }, [conversationLoading, live, studyId]);
+  }, [conversationLoading, live, studyId, mayCompile, roleLoading]);
 
   useEffect(() => {
     if (live) void refreshCompile();
   }, [allMoves, live, refreshCompile]);
+
+  async function reloadConversation() {
+    const { turns: t, understanding: u } = await loadConversation(studyId);
+    setTurns(t);
+    setUnderstanding(u);
+    return t;
+  }
 
   /* An opening taken from the blank record: it lands in the composer for the
    * researcher to edit, and the caret goes with it. Never sent for them  -
@@ -356,8 +372,8 @@ export function ConversationView({
    * line the researcher already typed  -  in the "what do you want to find
    * out?" field on project creation  -  can be sent on arrival without being
    * round-tripped through the composer's state first. */
-  async function sendText(text: string, decision?: DecisionTrigger) {
-    if (!text || busy) return;
+  async function sendText(text: string, decision?: DecisionTrigger, fromQueue = false) {
+    if (!text || (busy && !fromQueue)) return;
 
     // "finish" / "wrap up" / "done" opens the protocol-review moment rather
     // than sending a turn  -  the researcher is signalling they're ready to
@@ -369,6 +385,7 @@ export function ConversationView({
       return;
     }
 
+    setNote(null);
     // Optimistic: show the researcher's message and clear the composer
     // immediately  -  before any network/LLM round-trip  -  so the thread never
     // sits with the box full while the model "thinks". The pending id is
@@ -386,10 +403,19 @@ export function ConversationView({
     setTurns((prev) => [...prev, researcherTurn]);
     setInput("");
     setBusy(true);
+    followReply.current = true;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const requestId =
+      failedRequest.current?.text === text
+        ? failedRequest.current.id
+        : newRequestId();
+    failedRequest.current = null;
+    activeRequest.current = { text, id: requestId, pendingId };
     const scrollDown = () =>
-      queueMicrotask(() =>
-        threadEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" }),
-      );
+      queueMicrotask(() => {
+        if (followReply.current) threadEnd.current?.scrollIntoView({ behavior: "instant", block: "end" });
+      });
     scrollDown();
 
     try {
@@ -406,10 +432,15 @@ export function ConversationView({
           studyId,
           text,
           "You",
-          (fragment) => setStreamingText((prev) => prev + fragment),
+          (fragment) => {
+            if (abortRef.current === controller) setStreamingText((prev) => prev + fragment);
+          },
           steer,
           decision,
+          requestId,
+          controller.signal,
         );
+        if (abortRef.current !== controller) return;
         setStreamingText(null);
         setUnderstanding(appended.understanding);
         setTurns((prev) => {
@@ -427,26 +458,76 @@ export function ConversationView({
             ...appended.turns,
           ];
         });
-        setFocusMoveId(firstProposed(appended.turns));
+        /* A reply to a decision never takes the caret: the researcher is
+         * already working through the cards and focus stays where they put it. */
+        if (!decision && followReply.current) setFocusMoveId(firstProposed(appended.turns));
       }
       scrollDown();
+      const queued = queuedFollowUp.current;
+      if (queued) {
+        queuedFollowUp.current = null;
+        queueMicrotask(() => void sendTextRef.current(queued.text, queued.decision, true));
+      }
     } catch (e) {
+      if (abortRef.current !== controller) return;
       /* No invented reply. The platform used to answer from a keyword script
        * whenever the server was unreachable, which read as a design
        * conversation and was not one  -  a researcher had no way to tell the
        * difference until they acted on it. What they typed stays on screen,
        * and the reason it went unanswered is stated. */
-      setLive(false);
-      setNote(
-        e instanceof ApiError && e.status === 503
-          ? e.message
-          : "That didn't reach the server, so it hasn't been answered yet. Your message is still here. Try again when you're back online.",
-      );
+      /* Either way the typed text goes back into the composer and out of the
+       * thread, so nothing is lost and a retry does not show it twice. */
+      failedRequest.current = { text, id: requestId };
+      setTurns((prev) => prev.filter((t) => t.turnId !== pendingId));
+      setInput((current) => current || text);
+      if (controller.signal.aborted) {
+        setNote("Stopped. Your message is back in the box.");
+      } else {
+        setLive(false);
+        setNote(
+          e instanceof ApiError && e.status === 503
+            ? e.message
+            : "Not sent: the server is unreachable. Your message is back in the box. Check the connection and send again.",
+        );
+      }
       scrollDown();
     } finally {
-      setStreamingText(null);
-      setBusy(false);
+      if (abortRef.current === controller) {
+        setStreamingText(null);
+        setBusy(false);
+        abortRef.current = null;
+        activeRequest.current = null;
+      }
     }
+  }
+
+  sendTextRef.current = sendText;
+
+  function stopReply() {
+    const request = activeRequest.current;
+    if (!request) return;
+    queuedFollowUp.current = null;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    activeRequest.current = null;
+    failedRequest.current = { text: request.text, id: request.id };
+    setTurns((prev) => prev.filter((turn) => turn.turnId !== request.pendingId));
+    setInput((current) => current || request.text);
+    setStreamingText(null);
+    setBusy(false);
+    setNote("Stopped. Your message is back in the box.");
+  }
+
+  /* Undo moves a card out of "recorded decisions" and back into the open list,
+   * which remounts it; the caret follows it there instead of dropping to body. */
+  function focusDecidedCard(moveId: string) {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(`[data-move-id="${CSS.escape(moveId)}"]`)
+          ?.focus(),
+      ),
+    );
   }
 
   async function decide(
@@ -456,8 +537,41 @@ export function ConversationView({
   ) {
     const move =
       renderedMove ?? turns.flatMap((t) => t.moves).find((m) => m.moveId === moveId);
-    if (!move || busy) return;
+    if (!move) return;
     const previousStatus = move.status;
+    /* The reply this decision belongs to: its other cards decide whether the
+     * assistant is asked for another turn at all. */
+    const ownTurnMoves = turns.find((t) => t.moves.some((m) => m.moveId === moveId))?.moves ?? [];
+    const followUp = shouldFollowUpAfterDecision(ownTurnMoves, moveId, status);
+    /* A card that had the caret (a / r, or its buttons) is about to lose its
+     * Accept/Reject controls. Hand focus to the next undecided card, or to this
+     * card's Undo, instead of letting it fall to <body>. */
+    const heldFocus =
+      status !== "proposed" &&
+      document.activeElement?.closest<HTMLElement>("[data-move-id]")?.dataset
+        .moveId === moveId;
+    if (status === "proposed" && document.activeElement?.closest<HTMLElement>("[data-move-undo]")?.dataset.moveUndo === moveId) {
+      focusDecidedCard(moveId);
+    }
+    if (heldFocus) {
+      const target = nextFocusAfterDecision(
+        ownTurnMoves.length ? ownTurnMoves : turns.flatMap((t) => t.moves),
+        moveId,
+      );
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const el =
+            target.kind === "move"
+              ? document.querySelector<HTMLElement>(
+                  `[data-move-id="${CSS.escape(target.moveId)}"]`,
+                )
+              : document.querySelector<HTMLElement>(
+                  `[data-move-undo="${CSS.escape(target.moveId)}"]`,
+                );
+          el?.focus();
+        }),
+      );
+    }
     setTurns((prev) =>
       prev.map((t) => ({
         ...t,
@@ -487,7 +601,12 @@ export function ConversationView({
             ),
           })),
         );
-        setNote("This decision is still local. It didn't reach the server, so nothing was changed. Try again.");
+        setNote("Decision not saved: the server did not respond. Try again.");
+        return;
+      }
+
+      if (move.grounding.some(g => g.evidence)) {
+        await refreshCompile();
         return;
       }
 
@@ -511,7 +630,7 @@ export function ConversationView({
               return next;
             });
             setNote(
-              "Accepted, but couldn't add its cited paper to your library. Try again from the Literature panel.",
+              "Accepted. Its cited paper was not added to the library: retry from Literature.",
             );
           });
         }
@@ -529,14 +648,20 @@ export function ConversationView({
             : "accepted";
       const actionText =
         action === "rejected"
-          ? `I rejected the proposed ${move.kind.replaceAll("-", " ")} move.`
+          ? rejectedMoveText(move.kind)
           : action === "noted"
             ? `I noted the caution about ${move.proposal}`
             : `I accepted: ${move.proposal}`;
+      if (!followUp) return;
       try {
-        await sendText(actionText, { moveId, action });
+        if (busy) {
+          queuedFollowUp.current = { text: actionText, decision: { moveId, action } };
+          setNote("Saved. The assistant will answer once its current reply has finished.");
+        } else {
+          await sendText(actionText, { moveId, action });
+        }
       } catch {
-        setNote("The decision was saved, but the next question could not be generated. Try sending a short reply to continue.");
+        setNote("Decision saved. No follow-up was generated: send a short reply to continue.");
       }
     } else if (live && status === "proposed") {
       try {
@@ -550,7 +675,7 @@ export function ConversationView({
             ),
           })),
         );
-        setNote("This decision is still local. It didn't reach the server, so nothing was changed. Try again.");
+        setNote("Decision not saved: the server did not respond. Try again.");
       }
     }
   }
@@ -559,8 +684,10 @@ export function ConversationView({
     const pending = moves.filter(
       (move) => move.status === "proposed" && move.kind !== "caution",
     );
-    if (pending.length < 2 || busy) return;
-    setBusy(true);
+    if (pending.length < 2) return;
+    const streaming = busy;
+    if (!streaming) setBusy(true);
+    let batchSaved = false;
     setTurns((prev) =>
       prev.map((turn) => ({
         ...turn,
@@ -584,7 +711,7 @@ export function ConversationView({
         saved.push(...pending);
       }
       if (live) {
-        for (const grounding of pending.flatMap((move) => move.grounding)) {
+        for (const grounding of pending.flatMap((move) => move.grounding).filter(g => !g.evidence)) {
           if (addedRefs.has(grounding.ref)) continue;
           setAddedRefs((prev) => new Set(prev).add(grounding.ref));
           studyApi
@@ -600,6 +727,7 @@ export function ConversationView({
         }
       }
       setNote(`${saved.length} choices from your brief were accepted together. Review the draft, then continue with any open detail.`);
+      batchSaved = live;
     } catch {
       setTurns((prev) =>
         prev.map((turn) => ({
@@ -620,7 +748,18 @@ export function ConversationView({
       );
       setNote(`${saved.length} choices were saved; the rest remain open. Try the batch again when the connection is stable.`);
     } finally {
-      setBusy(false);
+      if (!streaming) setBusy(false);
+    }
+    /* One follow-up for the whole batch, not one per card. */
+    if (batchSaved) {
+      const last = pending[pending.length - 1];
+      const text = `I accepted ${saved.length} proposed choices together.`;
+      const decision: DecisionTrigger = { moveId: last.moveId, action: "accepted" };
+      if (streaming) {
+        queuedFollowUp.current = { text, decision };
+      } else {
+        await sendText(text, decision, true);
+      }
     }
   }
 
@@ -643,12 +782,12 @@ export function ConversationView({
         next.delete(ref);
         return next;
       });
-      setNote("Couldn't add that paper to your library. Check your connection and try again.");
+      setNote("Paper not added: check the connection and retry.");
     }
   }
 
   async function applyDraft() {
-    if (!compileResult?.valid || missingCoreSlots.length > 0 || applying) return;
+    if (!compileResult?.valid || missingCoreSlots.length > 0 || compiling || applying) return;
     setApplying(true);
     try {
       await conversationApi.approve(studyId, compileResult.compilationId);
@@ -656,7 +795,7 @@ export function ConversationView({
       setNote("Draft applied to the protocol.");
       await refreshCompile();
     } catch {
-      setNote("Couldn't apply the draft. Check your connection and try again.");
+      setNote("Draft not applied: check the connection and retry.");
     } finally {
       setApplying(false);
     }
@@ -666,32 +805,11 @@ export function ConversationView({
     .map((turn, index) => ({ turn, index }))
     .reverse()
     .find(({ turn }) => turn.role === "platform" && turn.turnId !== "opening")?.index ?? -1;
-  const latestResearcherIndex = [...turns]
-    .map((turn, index) => ({ turn, index }))
-    .reverse()
-    .find(({ turn }) => turn.role === "researcher")?.index ?? -1;
-  const activeResearcherIndex = latestResearcherIndex > activePlatformIndex
-    ? latestResearcherIndex
-    : [...turns]
-        .map((turn, index) => ({ turn, index }))
-        .reverse()
-        .find(({ turn, index }) => turn.role === "researcher" && index < activePlatformIndex)?.index ?? -1;
   const activePlatform = activePlatformIndex >= 0 ? turns[activePlatformIndex] : null;
-  const activeResearcherTurn = activeResearcherIndex >= 0 ? turns[activeResearcherIndex] : null;
   // Accept/reject follow-ups are transport events for the assistant, not new ideas
   // the researcher should have to read back as a speech bubble. They remain in the
   // compact history as “Decision recorded” so the audit trail is intact.
-  const activeResearcher = activeResearcherTurn && !isDecisionEcho(activeResearcherTurn.text)
-    ? activeResearcherTurn
-    : null;
-  const historyTurns = turns
-    .filter((turn) => turn.turnId !== "opening")
-    .filter((turn) => turn !== activePlatform && turn !== activeResearcher);
-  const filledSections = MANDATORY_SLOTS.length - missingCoreSlots.length;
-  // This number describes the visible core study map, not schema validity. The
-  // server's unresolved list contains nested operational slots, so subtracting it
-  // from the human-facing sections produced impossible values such as “-3 / 7”.
-  const progressDone = filledSections;
+  const conversationTurns = turns.filter(turn => turn.turnId !== "opening" && !isDecisionEcho(turn.text));
   const visibleCompile = compileResult && missingCoreSlots.length > 0
     ? {
         ...compileResult,
@@ -707,141 +825,163 @@ export function ConversationView({
       }
     : activePlatform;
   const scopeBlocked = activePlatform?.source === "scope";
+  const welcome = !conversationLoading && threadEmpty && !openingPending && conversationTurns.length === 0;
+  const messageComposer = (
+    <form
+      className={cn("mx-auto w-full max-w-reading bg-surface", !welcome && "px-4 pb-4 pt-2 sm:px-8")}
+      onSubmit={(event) => { event.preventDefault(); send(); }}
+    >
+      <div className="composer focus-ring-owned mx-auto flex w-full max-w-reading items-end gap-2 rounded-card border border-border bg-surface px-3 py-2 focus-within:outline focus-within:outline-2 focus-within:outline-accent">
+        <SteerDial value={steer} onChange={changeSteer} />
+        <textarea
+          ref={composer}
+          className="type-body-lg min-h-8 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-1 text-text placeholder:text-text-muted"
+          placeholder={welcome ? "Describe your research question…" : "Message the design assistant…"}
+          value={input}
+          rows={1}
+          onChange={(event) => setInput(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault(); send();
+            }
+          }}
+          aria-label="Message the design assistant"
+        />
+          {busy && live ? (
+            <Button type="button" size="icon" variant="outline" aria-label="Stop reply" onClick={(event) => { event.preventDefault(); stopReply(); }}><Square aria-hidden /></Button>
+          ) : (
+            <Button type="submit" size="icon" aria-label="Send" title="Send message" disabled={busy || !input.trim() || conversationLoading}><Send aria-hidden /></Button>
+          )}
+      </div>
+    </form>
+  );
 
   return (
     <div
-      className={cn("split-rail h-full", draftFolded && "rail-folded")}
+      className={cn("split-rail chat-workspace h-full bg-surface", draftFolded && "rail-folded")}
     >
       <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto scroll-smooth">
-          <header className="border-b border-border bg-surface px-4 py-4 sm:px-8 sm:py-5">
-            <div className="mx-auto flex w-full max-w-reading items-start justify-between gap-4">
-              <div>
-                <h2 className="type-section text-text">Build a runnable study</h2>
-                <p className="mt-1 max-w-[52ch] type-caption text-text-muted">
-                  Paste the whole brief or set the concrete details below. I’ll handle the
-                  methodological reasoning, teach the trade-offs, and turn settled decisions
-                  into a validated protocol.
-                </p>
-              </div>
-              <div className="shrink-0 text-right">
-                <span className="type-quantity-lg text-text">{progressDone}</span>
-                <span className="type-caption text-text-muted"> / {MANDATORY_SLOTS.length}</span>
-                <p className="type-legend mt-1 text-text-muted">core sections drafted</p>
-              </div>
+        <div
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto"
+          onWheel={(event) => { if (event.deltaY < 0) followReply.current = false; }}
+          onKeyDown={(event) => {
+            if (["PageUp", "Home", "ArrowUp"].includes(event.key)) followReply.current = false;
+          }}
+          onScroll={(event) => {
+            const thread = event.currentTarget;
+            followReply.current = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+          }}
+        >
+          <header className="mx-auto w-full max-w-reading bg-surface px-4 py-1 sm:px-8">
+            <h2 className="sr-only">Study design chat</h2>
+            <div className="mx-auto flex w-full max-w-reading items-center justify-end gap-1">
+                <Button className={cn(!draftFolded && "md:hidden")} variant="ghost" size="sm" onClick={() => { void refreshCompile(); setShowFinish(true); }}>
+                  Review draft
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" aria-label="Research tools" title="Research tools"><MoreHorizontal aria-hidden /></Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setEvidenceOpen(open => !open)}>{evidenceOpen ? "Close method evidence" : "Method evidence"}</DropdownMenuItem>
+                    <DropdownMenuItem className="hidden md:flex" onSelect={() => togglePanel("draft", studyId)}>{draftFolded ? "Show details" : "Hide details"}</DropdownMenuItem>
+                    {live && <DropdownMenuItem onSelect={() => setManualOpen(true)}>Enter protocol manually</DropdownMenuItem>}
+                  </DropdownMenuContent>
+                </DropdownMenu>
             </div>
           </header>
 
-          <div className="mx-auto flex w-full max-w-reading flex-col gap-5 px-4 py-5 sm:px-8 sm:py-8">
+          {evidenceOpen && <EvidencePanel studyId={studyId} onClose={() => { setEvidenceOpen(false); queueMicrotask(() => composer.current?.focus()); }} onProposed={async () => { const updated = await reloadConversation(); setLive(true); setNote(null); setEvidenceOpen(false); setFocusMoveId(firstProposed(updated)); }} />}
+
+          <div className={cn("mx-auto flex w-full max-w-reading flex-col gap-5 px-4 py-5 sm:px-8 sm:py-8", welcome && "flex-1 justify-center pb-12")}>
             {conversationLoading ? (
-              <div className="space-y-3 py-2" aria-busy="true" aria-label="Loading conversation">
+              <div className="space-y-3 py-2" role="status" aria-busy="true" aria-label="Loading conversation">
                 <div className="h-3 w-24 animate-pulse rounded-full bg-border" />
                 <div className="h-4 w-4/5 animate-pulse rounded-full bg-border" />
                 <div className="h-4 w-3/5 animate-pulse rounded-full bg-border" />
               </div>
-            ) : threadEmpty && !openingPending && !activeResearcher ? (
-              <ConversationStart onUse={takeOpening} />
+            ) : threadEmpty && !openingPending && conversationTurns.length === 0 ? (
+              <ConversationStart
+                onUse={takeOpening}
+                onEnterManually={live ? () => setManualOpen(true) : undefined}
+                composer={messageComposer}
+              />
             ) : (
               <div className="flex flex-col gap-5">
-                {activeResearcher && (
-                  <div className="ml-auto max-w-[48ch] rounded-card border border-border bg-zone-9 px-3.5 py-2.5">
-                    <p className="type-caption text-text-muted">You</p>
-                    <p className="mt-0.5 type-body text-text">{compactText(activeResearcher.text, 240)}</p>
+                {conversationTurns.map(turn => (
+                  <div key={turn.turnId}>
+                    <StreamingTurn
+                      turn={turn === activePlatform ? displayedPlatform! : { ...turn, moves: [] }}
+                      onDecide={decide}
+                      onAcceptBatch={turn === activePlatform ? acceptBatch : undefined}
+                      focusMoveId={turn === activePlatform ? focusMoveId : null}
+                      active
+                      showKeyHint={turn === activePlatform}
+                    />
+                    {/* Pending choices stay in the open list wherever a later turn
+                      * has landed; only fully decided turns fold away. */}
+                    {turn !== activePlatform && turn.moves.some(move => move.status === "proposed") && (
+                      <StreamingTurn
+                        turn={{ ...turn, text: "" }}
+                        onDecide={decide}
+                        onAcceptBatch={acceptBatch}
+                        active
+                      />
+                    )}
+                    {turn !== activePlatform && turn.moves.length > 0 && !turn.moves.some(move => move.status === "proposed") && (
+                      <details className="mt-2">
+                        <summary className="type-caption cursor-pointer text-text-muted">
+                          Decisions ({turn.moves.length})
+                        </summary>
+                        <StreamingTurn turn={{ ...turn, text: "" }} onDecide={decide} />
+                      </details>
+                    )}
                   </div>
-                )}
-
-                {displayedPlatform && (
-                  <StreamingTurn
-                    turn={displayedPlatform}
-                    onDecide={decide}
-                    onAcceptBatch={acceptBatch}
-                    focusMoveId={focusMoveId}
-                    active
-                  />
-                )}
-
+                ))}
                 {busy && live && (
                   <div className="flex flex-col items-start gap-3">
                     {streamingText && (
                       <div className="max-w-bubble animate-in fade-in px-1 py-1 type-body duration-entrance">
-                        <span className="mb-1 block type-caption text-text-muted">Platform</span>
-                        <span className="whitespace-pre-wrap text-text" aria-live="polite">
+                        <span className="mb-1 block type-caption text-text-muted">Assistant</span>
+                        <span className="whitespace-pre-wrap text-text">
                           {streamingText}
                         </span>
                       </div>
                     )}
-                    <div className="flex items-center gap-1 px-1 py-1 type-caption text-text-muted" aria-label="Platform is thinking">
-                      <span className="size-1.5 animate-pulse rounded-full bg-text-muted" />
-                      <span className="size-1.5 animate-pulse rounded-full bg-text-muted [animation-delay:var(--motion-fast)]" />
-                      <span className="size-1.5 animate-pulse rounded-full bg-text-muted [animation-delay:var(--motion-standard)]" />
-                      <span className="ml-1">Preparing the next decision</span>
+                    <div className="flex items-center gap-1 px-1 py-1 type-caption text-text-muted" role="status" aria-label="Assistant is thinking">
+                      <span className="size-1.5 animate-pulse rounded-full bg-text-muted motion-reduce:animate-none" />
+                      <span className="size-1.5 animate-pulse rounded-full bg-text-muted motion-reduce:animate-none [animation-delay:var(--motion-fast)]" />
+                      <span className="size-1.5 animate-pulse rounded-full bg-text-muted motion-reduce:animate-none [animation-delay:var(--motion-standard)]" />
+                      <span className="ml-1">Thinking…</span>
                     </div>
                   </div>
                 )}
               </div>
             )}
 
-            {historyTurns.length > 0 && (
-              <details className="border-t border-border pt-4">
-                <summary className="type-control flex cursor-pointer items-center justify-between text-text-muted hover:text-text">
-                  <span>Earlier decisions</span>
-                  <span className="type-caption">{historyTurns.length} turns</span>
-                </summary>
-                <ol className="mt-2 border-b border-border">
-                  {historyTurns.map((turn) => <HistoryRow key={turn.turnId} turn={turn} />)}
-                </ol>
-              </details>
-            )}
+            {/* Announced once, when a reply finishes streaming: a live region
+              * whose text changes per token would read the stream aloud. */}
+            <div className="sr-only" role="status" aria-live="polite" data-testid="turn-announcer">
+              {!busy && activePlatform?.text ? activePlatform.text : ""}
+            </div>
             <div ref={threadEnd} />
           </div>
         </div>
 
-        {note && (
-          <div className="border-t border-border bg-surface px-4 py-2 sm:px-6">
-            <Notice kind="offline" className="mx-auto w-full max-w-bubble">
-              {note}
-            </Notice>
-          </div>
-        )}
+        {/* Always mounted so a screen reader announces a note that appears
+          * (Stopped, Saved, failures) rather than missing a new region. */}
+        <div role="status">
+          {note && !evidenceOpen && (
+            <div className="border-t border-border bg-surface px-4 py-2 sm:px-6">
+              <Notice kind="offline" className="mx-auto w-full max-w-bubble">
+                {note}
+                {!live && compileResult && <Button variant="ghost" size="sm" onClick={() => setManualOpen(true)}>Enter details manually</Button>}
+              </Notice>
+            </div>
+          )}
+        </div>
 
-        <form
-          className="border-t border-border bg-surface px-4 py-2 sm:px-6"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-        >
-          <div className="mx-auto flex w-full max-w-reading items-end gap-1.5 rounded-card border border-control-edge bg-surface px-2.5 py-1.5 focus-within:border-accent">
-            <textarea
-              ref={composer}
-              className="type-body min-h-7 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-0 py-0.5 text-text placeholder:text-text-muted"
-              placeholder="Answer the prompt or add a detail…"
-              value={input}
-              rows={1}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              aria-label="Message the design assistant"
-            />
-            <SteerDial value={steer} onChange={changeSteer} />
-            <Button
-              type="submit"
-              size="sm"
-              className="!size-8 !px-0"
-              aria-label="Send"
-              disabled={busy}
-            >
-              <Send aria-hidden />
-            </Button>
-          </div>
-          <p className="mx-auto mt-1.5 hidden w-full max-w-reading px-1 type-legend text-text-muted sm:block">
-            Enter to send · Shift + Enter for a new line
-          </p>
-        </form>
+        {!welcome && messageComposer}
       </section>
 
       {/* Right rail: toggle between literature and protocol draft.
@@ -856,7 +996,7 @@ export function ConversationView({
           real icon strip that says what it is and reopens itself. */}
       <div
         className={cn(
-          "hidden min-h-0 min-w-0 flex-col border-l border-border-strong bg-surface transition-all duration-fast lg:flex",
+          "hidden min-h-0 min-w-0 flex-col border-l border-border bg-surface md:flex",
           /* Expanded, the rail fills the track the grid gave it  -  it must not
            * name its own width. `.split-rail` sizes this column as
            * `clamp(--rail-min, --rail-share, --rail-max)`, and `--rail-share`
@@ -868,15 +1008,16 @@ export function ConversationView({
            *
            * Folded is the reverse case and stays explicit: that track is
            * `auto`, so it takes its width FROM this div. */
-          draftFolded ? "w-11" : "w-full",
+          draftFolded ? "w-12" : "w-full",
         )}
       >
         {draftFolded ? (
-          <div className="flex flex-col items-center gap-1 py-2">
+          <div className="flex h-full flex-col items-center gap-3 py-3">
             <Button
               variant="ghost"
               size="icon"
               aria-label="Show protocol draft"
+              title="Show protocol draft"
               aria-expanded={false}
               onClick={() => togglePanel("draft", studyId)}
             >
@@ -884,12 +1025,9 @@ export function ConversationView({
             </Button>
             {/* Set along the rail it reopens, so a folded panel still names
               * itself instead of leaving one unexplained glyph in a gutter. */}
-            <span
-              className="type-legend select-none text-text-muted [writing-mode:vertical-rl]"
-              aria-hidden
-            >
-              {rail === "papers" ? "Literature" : "Protocol draft"}
-            </span>
+            <button type="button" className="type-caption rounded-control px-2 py-3 text-text-muted hover:bg-zone-9 hover:text-text [writing-mode:vertical-rl]" onClick={() => togglePanel("draft", studyId)}>
+              Protocol draft
+            </button>
           </div>
         ) : (
           <div className="flex items-center gap-2 border-b border-border-strong bg-surface p-2">
@@ -924,6 +1062,7 @@ export function ConversationView({
             />
           ) : (
             <DraftRail
+              onNextStep={(label) => takeOpening(nextStepPrompt(label))}
               understanding={understanding}
               scopeBlocked={scopeBlocked}
               loading={conversationLoading}
@@ -941,6 +1080,7 @@ export function ConversationView({
               /* A reader can see the record; only a contributor can change it,
                * so the actions stay off when the compile came back 403. */
               onApply={live && compileResult ? applyDraft : undefined}
+              onEdit={live && compileResult ? () => setManualOpen(true) : undefined}
               applying={applying}
               onFinish={
                 live && compileResult
@@ -955,11 +1095,21 @@ export function ConversationView({
           * duplicated onto the composer. One toggle, where its own title is. */}
       </div>
 
+      {manualOpen && (
+        <ManualProtocolDialog
+          studyId={studyId}
+          protocol={compileResult?.protocol}
+          moves={allMoves}
+          onClose={() => setManualOpen(false)}
+          onEntered={() => { setLive(true); void reloadConversation(); }}
+        />
+      )}
       <FinishReview
         open={showFinish}
         onOpenChange={setShowFinish}
-        moves={allMoves}
+        moves={sinceManualEntry(allMoves)}
         compile={visibleCompile}
+        compiling={compiling}
         applying={applying}
         applied={applied}
         onApply={applyDraft}

@@ -13,11 +13,26 @@ adding component-specific colors or sizes.
 `Surface` provides the scrollable body and a named content width:
 `narrow` for forms, `reading` for prose, `work` for normal tasks, and `wide`
 for dense views. The study workspace places the protocol beside the main view
-on wide screens and stacks them on smaller screens.
+from 768px upward. Its labelled, 48px collapsed rail keeps the draft discoverable
+without taking space from the conversation. On smaller screens, the header's
+Review draft action opens the review dialog regardless of the saved rail state.
 
 Use one heading per view, clear labels, and a primary action for the next step.
 Group comparable items in lists or tables. Keep explanatory copy short and
 put detailed assumptions beside the calculation or measure they explain.
+
+The Setup workspace follows the conversation-first approach of
+[Open WebUI](https://docs.openwebui.com/features/chat-conversations/): chat is
+the main task, with research tools available when needed. The header, messages,
+and compact, growing composer share one reading column. Keep a single visible
+Review draft action; applying a protocol belongs in the review dialog. Do not
+hide pending decisions, source quality, or approval requirements to reduce text.
+
+Plan presents a short summary and participant assignment first. Allocation,
+capture details, validation issues, and sample-size assumptions live in labelled
+disclosures. Preserve the selected participant when switching tabs and refresh
+the plan on return. Initial loading must not briefly show an empty plan or
+sample-size panel before the actual plan arrives.
 
 ## Color and meaning
 
@@ -41,3 +56,26 @@ must be readable before recording begins.
 
 Run `npm run check` and `npm run a11y` in `platform/`. Check changed views
 at desktop and mobile widths, including loading, empty, and error states.
+
+## Form controls
+
+One spec (`.control`, tokens.css/index.css); guarded by `scripts/verify-form-controls.mjs`.
+
+- Control: 40px, 1px `--control-edge` border, input radius, surface fill, no
+  shadow, on Input, Textarea, Select and the input group. Disabled is the well;
+  read-only is the well with a normal edge; invalid is a critical edge plus icon
+  and text, never colour alone.
+- Focus: one 2px accent ring over the border, identical everywhere (a group
+  draws it on its wrapper); forced-colors maps it to Highlight.
+- Numbers: native spinners hidden; `stepper` only where +/- helps; arrow keys
+  always work. A unit is muted text inside the field edge (`unit="min"`).
+- Checkbox: always `ui/checkbox.tsx`, never raw `type="checkbox"`: empty box
+  off, accent fill and check on, dash for indeterminate; the row is the 24px hit area.
+- Field (`ui/field.tsx`): label at control size, 6px gap, hint or error below,
+  20px between fields; wires id, aria-describedby, aria-invalid. Placeholders
+  are short examples; guidance goes in the hint. `autoGrow` textareas have no grip.
+- Dialog: `DialogHeader`, one scrolling `DialogBody`, sticky `DialogFooter`
+  (secondary left of primary), capped in dvh, shade only when scrollable, full
+  sheet on phones. Footer submit uses `form="id"`. Validation: role=alert
+  summary of links that focus fields, plus inline errors.
+- Beside a field in a row, use `Button size="field"` so heights match.

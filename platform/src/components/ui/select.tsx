@@ -1,9 +1,9 @@
 import * as React from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuCheckItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
@@ -18,6 +18,7 @@ interface SelectProps {
   id?: string;
   "aria-label"?: string;
   "aria-describedby"?: string;
+  "aria-invalid"?: boolean;
   value?: string;
   onValueChange?: (value: string) => void;
   options: SelectOption[];
@@ -32,6 +33,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
       id,
       "aria-label": ariaLabel,
       "aria-describedby": ariaDescribedBy,
+      "aria-invalid": ariaInvalid,
       value,
       onValueChange,
       options,
@@ -42,43 +44,67 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     ref
   ) => {
     const selected = options.find((opt) => opt.value === value);
+    const [menuNode, setMenuNode] = React.useState<HTMLDivElement | null>(null);
+    const [open, setOpen] = React.useState(false);
+    React.useEffect(() => {
+      if (!open) return;
+      const current = menuNode?.querySelector<HTMLElement>('[role="menuitemradio"][data-state="checked"]')
+        ?? menuNode?.querySelector<HTMLElement>('[role="menuitemradio"]');
+      current?.focus();
+      const frame = requestAnimationFrame(() => current?.scrollIntoView({ block: "nearest" }));
+      return () => cancelAnimationFrame(frame);
+    }, [open, menuNode]);
 
     return (
-      <DropdownMenu>
+      <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger ref={ref} asChild>
           <button
+            type="button"
             id={id}
             aria-label={ariaLabel}
             aria-describedby={ariaDescribedBy}
+            aria-invalid={ariaInvalid}
             className={cn(
-              "h-10 w-full rounded-input border border-border bg-surface-raised px-3 py-2 type-body text-text shadow-mark transition-colors duration-fast hover:border-control-edge disabled:cursor-not-allowed disabled:border-border disabled:bg-well disabled:text-text-muted",
-              "relative flex items-center justify-between",
+              "control relative flex min-w-0 items-center justify-between gap-2 type-body text-left",
               className
             )}
             disabled={disabled}
           >
-            <span className={!selected ? "text-text-muted" : "text-text"}>
+            <span className={cn("min-w-0 truncate", !selected ? "text-text-muted" : "text-text")}>
               {selected?.label ?? placeholder}
             </span>
-            <ChevronDown className="size-4 text-text-muted" aria-hidden />
+            <ChevronDown className="size-4 shrink-0 text-text-muted" aria-hidden />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-full min-w-56">
+        <DropdownMenuContent
+          ref={setMenuNode}
+          align="start"
+          tabIndex={0}
+          regionLabel={ariaLabel ? `${ariaLabel} options` : "Selection options"}
+          className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56 max-w-[calc(100vw-2rem)] max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto"
+        >
+          <Menu.RadioGroup
+            value={value}
+            onValueChange={onValueChange}
+          >
           {options.map((option) => (
-            <DropdownMenuCheckItem
+            <Menu.RadioItem
               key={option.value}
-              checked={value === option.value}
-              onSelect={() => onValueChange?.(option.value)}
-              className="cursor-pointer"
+              value={option.value}
+              className="relative flex cursor-pointer select-none items-start gap-2 rounded-input py-2 pl-8 pr-2 text-text outline-none focus:bg-zone-9"
             >
-              <div className="flex flex-col">
+              <Menu.ItemIndicator className="absolute left-2 top-2.5 flex size-4 items-center justify-center">
+                <Check className="size-4" aria-hidden />
+              </Menu.ItemIndicator>
+              <div className="flex min-w-0 flex-col">
                 <span className="type-body">{option.label}</span>
                 {option.hint && (
                   <span className="type-caption text-text-muted">{option.hint}</span>
                 )}
               </div>
-            </DropdownMenuCheckItem>
+            </Menu.RadioItem>
           ))}
+          </Menu.RadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
     );

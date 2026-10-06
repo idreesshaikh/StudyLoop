@@ -23,9 +23,11 @@ from fastapi import (
     BackgroundTasks,
     Depends,
     FastAPI,
+    File,
     Form,
     Header,
     HTTPException,
+    Query,
     Request,
     UploadFile,
 )
@@ -38,6 +40,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from protocol.assignment import assign, tasks_of
 from protocol.capture import (
+    privacy_policy,
     producer_capabilities,
     required_producers,
 )
@@ -46,6 +49,7 @@ from protocol.export import build_kit
 from sqlalchemy import func, or_, select, union
 from sqlalchemy import text as sqltext
 from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from middleware import (
     assistant,
@@ -63,6 +67,7 @@ from middleware import (
     semantic_scholar,
     template_registry,
     template_repertoire,
+    workspace,
 )
 from middleware import demo as demo_mod
 from middleware.db import (
@@ -74,6 +79,7 @@ from middleware.db import (
     DesignMoveRow,
     EnrollmentToken,
     Event,
+    EvidenceMapRow,
     Invitation,
     Membership,
     MetricRow,
@@ -88,10 +94,13 @@ from middleware.db import (
     SessionOpen,
     StoredFile,
     Study,
+    StudyWorkspace,
     UserProfile,
     get_engine,
     make_session_factory,
 )
+from middleware.evidence_mapping import evidence_export
+from middleware.evidence_routes import register_routes as register_evidence_routes
 from middleware.schemas import (
     ApproveIn,
     CompileIn,
@@ -259,14 +268,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def now() -> str:
         return clock().isoformat(timespec="milliseconds")
 
-    def check_study_id(study_id: str) -> None:
-        if check.study_id is not None and study_id != check.study_id:
-            raise HTTPException(
-                404,
-                f"unknown study {study_id!r}; this deployment serves "
-                f"{check.study_id!r}",
-            )
-
     verify_view_auth = auth.verifier_from_settings(settings)
 
     def view_auth(authorization: str = Header(default="")) -> None:
@@ -279,11 +280,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     require_project_for_study = authz_dep["require_project_for_study"]
     require_project_for_session = authz_dep["require_project_for_session"]
     resolve_identity = authz_dep["resolve_identity"]
-
-    def require_protocol() -> dict:
-        if protocol_doc is None:
-            raise HTTPException(404, "no protocol loaded; set MIDDLEWARE_PROTOCOL")
-        return protocol_doc
 
     @app.post("/ingest/events")
     def ingest_events(
@@ -311,6 +307,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             block = blocks.get(e.sessionId)
             extra_flags: list[str] = []
             if cred_row is not None:
+                if s.get(SessionOpen, e.sessionId) is None:
+                    s.add(
+                        SessionOpen(
+                            session_id=e.sessionId,
+                            study_id=cred_row.study_id,
+                            protocol_version=1,
+                            opened_at=received,
+                        )
+                    )
                 expected = block.condition if block else cred_row.condition
                 if (e.participantId and e.participantId != cred_row.participant_id) or (
                     e.condition and e.condition != expected
@@ -477,9 +482,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             here = column.in_(scoped)
             predicate = or_(here, column.notin_(mapped)) if adopt_unattributed else here
             return (
-                predicate
-                if include_synthetic
-                else predicate & column.notin_(synthetic)
+                predicate if include_synthetic else predicate & column.notin_(synthetic)
             )
 
         return in_this_study
@@ -580,6 +583,40 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         return [_event_json(e) for e in s.scalars(q)]
 
     @app.get(
+        "/studies/{study_id}/sessions/{session_id}/replay",
+        dependencies=[Depends(require_project_for_study("view"))],
+    )
+    def study_session_replay(
+        study_id: str, session_id: str, s: Session = Depends(db)
+    ) -> dict:
+        from middleware.replay import replay_frames
+
+        scoped = _session_scope(study_id, True)
+        rows = list(
+            s.scalars(
+                select(Event)
+                .where(Event.session_id == session_id, scoped(Event.session_id))
+                .order_by(Event.id)
+                .limit(10_001)
+            )
+        )
+        if not rows:
+            raise HTTPException(404, "no captured events for this study session")
+        if len(rows) > 10_000:
+            raise HTTPException(
+                413, "Replay exceeds 10,000 events; use the study export."
+            )
+        protocol = _resolve_study_protocol(s, study_id) or {}
+        raw_code = privacy_policy(protocol)["rawCode"]
+        return {
+            "sessionId": session_id,
+            "rawCode": raw_code,
+            "frames": replay_frames(
+                [_event_json(row, raw_code=raw_code) for row in rows], raw_code=raw_code
+            ),
+        }
+
+    @app.get(
         "/sessions/{session_id}/gaps",
         dependencies=[Depends(require_project_for_session("view"))],
     )
@@ -604,6 +641,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     ) -> list[dict]:
         """Join events and metrics belonging to this study, for every export."""
         in_this_study = _session_scope(study_id, include_synthetic)
+        raw_code = privacy_policy(_resolve_study_protocol(s, study_id) or {})["rawCode"]
         rows = [
             {
                 "source": e.source,
@@ -616,7 +654,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "type": e.type,
                 "seq": e.seq,
                 "flags": e.flags,
-                "payload": e.payload,
+                "payload": _capture_payload(e.payload, raw_code),
             }
             for e in s.scalars(select(Event).where(in_this_study(Event.session_id)))
         ] + [
@@ -678,8 +716,78 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                         for k in header
                     ]
                 )
-            return PlainTextResponse(buf.getvalue(), media_type="text/csv")
+            return PlainTextResponse(
+                buf.getvalue(),
+                media_type="text/csv",
+                headers={
+                    "Content-Disposition": (
+                        f'attachment; filename="{study_id}-dataset.csv"'
+                    )
+                },
+            )
         raise HTTPException(400, "format must be 'json' or 'csv'")
+
+    @app.get(
+        "/studies/{study_id}/data-bundle",
+        dependencies=[Depends(require_project_for_study("view"))],
+    )
+    def download_data_bundle(
+        study_id: str,
+        includeSynthetic: bool = False,
+        s: Session = Depends(db),
+    ):
+        """
+        The collected data as a zip of tidy CSVs, the joined timeline, a data
+        dictionary and uploaded files, for the researcher's own postprocessing.
+        Dry-run (synthetic) rows are left out unless asked for.
+        """
+        from analysis.dataset import Dataset
+        from analysis.notebook import data_dictionary_markdown
+
+        from middleware.export_bundle import build_bundle, is_synthetic
+
+        rows = _joined_rows(s, study_id, include_synthetic=includeSynthetic)
+        if not includeSynthetic:
+            rows = [r for r in rows if not is_synthetic(r)]
+        ds = Dataset(rows=rows, study_id=study_id)
+        dictionary_md = f"# {study_id}: data dictionary\n\n" + data_dictionary_markdown(
+            ds
+        )
+        files = []
+        for f in s.scalars(
+            select(StoredFile)
+            .where(StoredFile.study_id == study_id)
+            .order_by(StoredFile.id)
+        ):
+            path = Path(f.stored_path)
+            if path.is_file():
+                files.append((f"{f.id}-{f.filename}", path.read_bytes()))
+        evidence = evidence_export(s, study_id)
+        if evidence:
+            files.append(
+                ("evidence-maps.json", json.dumps(evidence, indent=2).encode())
+            )
+            files.append(
+                (
+                    "design-decisions.json",
+                    json.dumps(_conversation_moves(s, study_id), indent=2).encode(),
+                )
+            )
+        return Response(
+            content=build_bundle(
+                study_id,
+                rows,
+                dictionary_md,
+                files,
+                protocol=_resolve_study_protocol(s, study_id),
+                include_synthetic=includeSynthetic,
+            ),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{study_id}-data.zip"',
+                "Cache-Control": "no-store",
+            },
+        )
 
     @app.get(
         "/studies/{study_id}/protocol",
@@ -727,6 +835,44 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             # empty "no design shape yet" rail over a fully compiled protocol.
             # Additive: the summary fields above are unchanged.
             "document": proto,
+        }
+
+    @app.get(
+        "/studies/{study_id}/run-plan",
+        dependencies=[Depends(require_project_for_study("view"))],
+    )
+    def study_run_plan(
+        study_id: str,
+        participantIndex: int = Query(0, ge=0, le=9999),
+        preview: bool = True,
+        s: Session = Depends(db),
+    ) -> dict:
+        """Preview accepted decisions without persisting or approving anything."""
+        from middleware.run_plan import describe_run
+
+        current = _resolve_study_protocol(s, study_id)
+        moves = _conversation_moves(s, study_id)
+        compiled = (
+            compiler.compile_moves(
+                moves, base_yaml=yaml.safe_dump(current) if current else ""
+            )
+            if any(move["status"] == "accepted" for move in moves)
+            else None
+        )
+        pending = compiled is not None and compiled.draft != current
+        document = compiled.draft if preview and pending else current
+        return {
+            "studyId": study_id,
+            "source": (
+                "accepted-decisions" if preview and pending else "current-protocol"
+            ),
+            "hasProtocol": current is not None,
+            "hasPendingChanges": pending,
+            "participantIndex": participantIndex,
+            "errors": (
+                compiled.errors + compiled.unresolved if preview and compiled else []
+            ),
+            **(describe_run(document, participantIndex) if document else {}),
         }
 
     @app.get(
@@ -1312,7 +1458,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         try:
             record = semantic_scholar.fetch_paper(ref, fetch=cached_fetch(s))
         except semantic_scholar.SemanticScholarError as exc:
-            raise HTTPException(502, f"Semantic Scholar: {exc}") from exc
+            if exc.status == 404:
+                raise HTTPException(
+                    404, "We couldn't find that paper. Check the arXiv id or DOI."
+                ) from exc
+            raise HTTPException(
+                502, "Paper lookup is unavailable right now. Try again later."
+            ) from exc
         upsert_paper(s, study_id, record, source="id")
         adopted = _adopt_corpus_edges(s, study_id, record["paperRef"])
         # Release the request transaction before the background session opens its
@@ -1345,6 +1497,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         """
 
         content = await file.read()
+        if not content.startswith(b"%PDF-"):
+            raise HTTPException(415, "Upload a PDF file.")
         extracted = pdf.extract(content)
         record = None
         title = extracted["title"] or (file.filename or "uploaded.pdf")
@@ -1969,7 +2123,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def protocol_schema() -> dict:
         """Return the machine-readable study protocol contract."""
         protocol_schema_path = (
-            Path(__file__).resolve().parent.parent.parent.parent
+            template_registry.REPO
             / "protocol"
             / "src"
             / "protocol"
@@ -2003,7 +2157,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     def template_schema() -> dict:
         """Return the machine-readable study-template contract."""
         template_schema_path = (
-            Path(__file__).resolve().parent.parent.parent.parent
+            template_registry.REPO
             / "templates"
             / "schemas"
             / "template.schema.json"
@@ -2035,8 +2189,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     @app.get("/templates")
     def template_index() -> dict:
         """Return the machine-readable template registry index."""
-        repo = Path(__file__).resolve().parent.parent.parent.parent
-        templates_dir = repo / "templates" / "registry"
+        templates_dir = template_registry.REGISTRY_DIR
 
         templates = []
         if templates_dir.exists():
@@ -2074,7 +2227,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     @app.get("/papers/index")
     def corpus_index() -> dict:
         """Return the machine-readable literature index."""
-        repo = Path(__file__).resolve().parent.parent.parent.parent
+        repo = template_registry.REPO
         corpus_index_path = repo / "docs" / "papers" / "corpus-index.json"
 
         if corpus_index_path.exists():
@@ -2100,6 +2253,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         name = str(body.get("name", "")).strip()
         if not name:
             raise HTTPException(400, "name is required")
+        if len(name) > 80:
+            raise HTTPException(400, "Project names must be 80 characters or fewer.")
 
         # Phase 6: Implicit personal projects. If the caller creates a project named
         # "Personal", check if they already have one  -  if so, return it (reusable).
@@ -2132,6 +2287,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 }
 
         chosen = str(body.get("slug", "")).strip()
+        if len(chosen) > 50 or (chosen and not re.fullmatch(r"[a-z0-9-]+", chosen)):
+            raise HTTPException(
+                400, "Use a slug of up to 50 lowercase letters, numbers or hyphens."
+            )
         slug = chosen
         if not slug:
             slug = _slug_from_text(name, 50)
@@ -2274,6 +2433,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             raise HTTPException(404, "project not found")
         name = str(body.get("name", "")).strip()
         base = _slug_from_text(name, 40) if name else ""
+        if len(name) > 120:
+            raise HTTPException(400, "Study names must be 120 characters or fewer.")
         if not base:
             base = "study"
         study_id = base
@@ -2336,10 +2497,29 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         ApprovalEvent,
         Compilation,
         ProtocolDraftRow,
+        EvidenceMapRow,
+        SessionBlock,
         SessionOpen,
+        StudyWorkspace,
     )
 
     def _delete_study_scoped_rows(s: Session, study_id: str) -> None:
+        # Capture is keyed by session, not study. Resolve ownership before deleting
+        # its mappings; never infer it from a participant or a name prefix.
+        owned = union(
+            select(SessionOpen.session_id).where(SessionOpen.study_id == study_id),
+            select(SessionBlock.session_id).where(SessionBlock.study_id == study_id),
+        )
+        shared = union(
+            select(SessionOpen.session_id).where(SessionOpen.study_id != study_id),
+            select(SessionBlock.session_id).where(SessionBlock.study_id != study_id),
+        )
+        for model in (Event, MetricRow):
+            s.execute(
+                model.__table__.delete().where(
+                    model.session_id.in_(owned), model.session_id.not_in(shared)
+                )
+            )
         for model in _STUDY_SCOPED:
             s.execute(model.__table__.delete().where(model.study_id == study_id))
 
@@ -2370,6 +2550,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         name = str(body.get("name", "")).strip()
         if not name:
             raise HTTPException(400, "name is required")
+        if len(name) > 80:
+            raise HTTPException(400, "Project names must be 80 characters or fewer.")
         proj.name = name
         s.flush()
         return {"id": proj.id, "slug": proj.slug, "name": proj.name}
@@ -2431,7 +2613,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             raise HTTPException(404, "member not found")
         new_role = str(body.get("role", "")).strip()
         if new_role not in authz.ROLES:
-            raise HTTPException(400, f"role must be one of: {list(authz.ROLES)}")
+            raise HTTPException(400, "Choose owner, member or viewer as the role.")
         m.role = new_role
         s.flush()
         return {"identitySub": m.identity_sub, "role": m.role}
@@ -2481,7 +2663,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             raise HTTPException(404, "project not found")
         role = str(body.get("role", "")).strip()
         if role not in authz.ROLES:
-            raise HTTPException(400, f"role must be one of: {list(authz.ROLES)}")
+            raise HTTPException(400, "Choose owner or member as the role.")
+        email = str(body.get("email", "")).strip()
+        if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            raise HTTPException(400, "Enter a valid email address.")
         # A member can invite peers (D40), but only an owner can mint an owner invite  -
         # otherwise invite_member would be a backdoor to ownership.
         if role == authz.Role.OWNER.value:
@@ -2606,6 +2791,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             raise HTTPException(404, f"no protocol for study {study_id!r}")
         if body.grain not in {"participant", "session"}:
             raise HTTPException(400, "grain must be 'participant' or 'session'")
+        if body.count < 1 or body.count > 100:
+            raise HTTPException(400, "count must be between 1 and 100")
         conditions = protocol["conditions"]
         existing = s.scalars(
             select(EnrollmentToken).where(EnrollmentToken.study_id == study_id)
@@ -2865,7 +3052,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     "metrics": f"{base}/ingest/metrics",
                 },
             ),
-            "consentStatement": enrollment.consent_statement(protocol, row.condition),
+            "consentStatement": enrollment.consent_statement(protocol),
             "contentPolicy": enrollment.content_policy(protocol),
         }
 
@@ -2957,7 +3144,124 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "title": (task or {}).get("title", ""),
             "description": (task or {}).get("description", ""),
             "materials": (task or {}).get("materials", ""),
+            "workspace": _workspace_for(s, row.study_id, task),
         }
+
+    def _safe_name(value: str) -> str:
+        return re.sub(r"[^A-Za-z0-9._-]+", "_", value).strip("._") or "study"
+
+    def _workspace_for(s: Session, study_id: str, task: dict | None) -> dict | None:
+        """The folder a minted link opens: the researcher's setting, else the task's."""
+        row = s.get(StudyWorkspace, study_id)
+        if row is not None and row.kind == "path":
+            return {"kind": "path", "path": row.path}
+        if row is not None and row.kind == "archive":
+            return {
+                "kind": "archive",
+                "url": f"/studies/{study_id}/workspace/archive",
+                "sha256": row.sha256,
+                "size": row.size,
+                "filename": row.filename,
+            }
+        materials = ((task or {}).get("materials") or "").strip()
+        return {"kind": "path", "path": materials} if materials else None
+
+    def _workspace_doc(row: StudyWorkspace | None) -> dict:
+        if row is None:
+            return {"kind": None}
+        return {
+            "kind": row.kind,
+            "path": row.path,
+            "filename": row.filename,
+            "sha256": row.sha256,
+            "size": row.size,
+            "updatedAt": row.updated_at,
+        }
+
+    @app.get(
+        "/studies/{study_id}/workspace",
+        dependencies=[Depends(require_project_for_study("view"))],
+    )
+    def get_workspace(study_id: str, s: Session = Depends(db)) -> dict:
+        """The folder participants' minted links open, if the researcher set one."""
+        return _workspace_doc(s.get(StudyWorkspace, study_id))
+
+    @app.put(
+        "/studies/{study_id}/workspace",
+        dependencies=[Depends(require_project_for_study("contribute"))],
+    )
+    async def set_workspace(
+        study_id: str,
+        path: str | None = Form(default=None),
+        file: UploadFile | None = File(default=None),
+        s: Session = Depends(db),
+    ) -> dict:
+        """Name the study folder: a path on participants' machines, or a zip of it."""
+        if (path is None) == (file is None):
+            raise HTTPException(400, "send either a folder path or a zip, not both")
+        row = s.get(StudyWorkspace, study_id) or StudyWorkspace(study_id=study_id)
+        try:
+            if file is not None:
+                content = await file.read(workspace.MAX_ARCHIVE_BYTES + 1)
+                workspace.validate_archive(content)
+                digest = sha256(content).hexdigest()
+                folder = settings.data_dir / "workspaces"
+                folder.mkdir(parents=True, exist_ok=True)
+                stored = folder / f"{_safe_name(study_id)}-{digest[:16]}.zip"
+                stored.write_bytes(content)
+                row.kind = "archive"
+                row.path = None
+                row.filename = file.filename or "workspace.zip"
+                row.stored_path = str(stored)
+                row.sha256 = digest
+                row.size = len(content)
+            else:
+                row.kind = "path"
+                row.path = workspace.validate_path(path or "")
+                row.filename = row.stored_path = row.sha256 = None
+                row.size = None
+        except workspace.WorkspaceError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        row.updated_at = now()
+        s.add(row)
+        s.flush()
+        return _workspace_doc(row)
+
+    @app.delete(
+        "/studies/{study_id}/workspace",
+        dependencies=[Depends(require_project_for_study("contribute"))],
+    )
+    def clear_workspace(study_id: str, s: Session = Depends(db)) -> dict:
+        row = s.get(StudyWorkspace, study_id)
+        if row is not None:
+            s.delete(row)
+        return {"kind": None}
+
+    @app.get("/studies/{study_id}/workspace/archive")
+    def download_workspace_archive(
+        study_id: str,
+        authorization: str = Header(default=""),
+        s: Session = Depends(db),
+    ):
+        """The uploaded study folder, for a paired participant's extension."""
+        cred = resolve_credential(s, authorization)
+        if cred is None or cred.study_id != study_id:
+            raise HTTPException(401, "a valid session credential is required")
+        row = s.get(StudyWorkspace, study_id)
+        path = Path(row.stored_path) if row and row.stored_path else None
+        if row is None or row.kind != "archive" or path is None or not path.is_file():
+            raise HTTPException(404, "this study has no uploaded folder")
+        return Response(
+            content=path.read_bytes(),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="{_safe_name(study_id)}-workspace.zip"'
+                ),
+                "X-Content-SHA256": row.sha256 or "",
+                "Cache-Control": "no-store",
+            },
+        )
 
     @app.get("/studies/{study_id}/capture-config")
     def get_capture_config(
@@ -3116,6 +3420,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     @app.post("/templates/{template_id}/instantiate")
     def instantiate_template(template_id: str, body: TemplateInstantiateIn) -> dict:
         """Template + parameters → a validated protocol draft (FR-TPL-1.4)."""
+        try:
+            template_registry.load_template(template_id)
+        except template_registry.TemplateError as exc:
+            raise HTTPException(404, "template not found") from exc
         params = dict(body.parameters)
         if body.studyId:
             params.setdefault("studyId", body.studyId)
@@ -3139,7 +3447,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         try:
             tpl = template_registry.load_template(template_id)
         except template_registry.TemplateError as exc:
-            raise HTTPException(404, str(exc)) from exc
+            raise HTTPException(404, "template not found") from exc
         return {
             "templateId": template_id,
             "explanation": template_registry.explain_plan(tpl),
@@ -3173,40 +3481,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "generatedAt": now(),
         }
 
-    @app.post("/templates/merge")
-    def merge_templates_route(body: dict) -> dict:
-        """
-        Compose several templates into one novel, grounded protocol at runtime (FR-TPL):
-        borrow a measure from one published design and an analysis from another.
-        """
-        ids = body.get("templateIds") or []
-        params = body.get("parameters") or {}
-        if not isinstance(ids, list) or len(ids) < 2:
-            raise HTTPException(400, "templateIds must be a list of at least two ids")
-        try:
-            return template_registry.merge_templates(ids, params)
-        except template_registry.TemplateError as exc:
-            raise HTTPException(400, str(exc)) from exc
-
-    @app.get("/corpus/search")
-    def corpus_search(q: str = "", limit: int = 8, s: Session = Depends(db)) -> dict:
-        """
-        Search the corpus for papers (FR-LIT-9), not study-scoped  -  powers the "turn
-        this paper into a template" picker.
-        """
-        query = q.strip()
-        if not query:
-            return {"results": []}
-        results = matching.match_papers(
-            s,
-            query,
-            study_id=None,
-            limit=max(1, min(limit, 25)),
-            use_llm=False,
-            expand=False,
-        )
-        return {"results": results}
-
     @app.get("/corpus/status")
     def corpus_status(s: Session = Depends(db)) -> dict:
         """
@@ -3216,37 +3490,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         return {
             **corpus_importer.corpus_status_for_session(s),
             **corpus_enrich.enrichment_status_for_session(s),
-        }
-
-    @app.post("/templates/from-paper")
-    def template_from_paper(body: dict, s: Session = Depends(db)) -> dict:
-        """
-        Turn a corpus paper into an executable template by binding it to a base
-        archetype (FR-TPL-4): the paper becomes the design's primary source, so any of
-        the corpus's thousands of papers is a starting point without hand-authoring a
-        template each.
-        """
-        ref = str(body.get("paperRef", "")).strip()
-        base = str(body.get("baseTemplateId", "")).strip()
-        if not ref or not base:
-            raise HTTPException(400, "paperRef and baseTemplateId are required")
-        meta = matching.get_paper_metadata(s, ref)
-        if meta is None:
-            raise HTTPException(404, f"paper {ref!r} is not in the corpus")
-        try:
-            template = template_registry.derive_template_from_paper(
-                ref, base, title=meta.get("title", ""), year=meta.get("year")
-            )
-        except template_registry.TemplateError as exc:
-            raise HTTPException(400, str(exc)) from exc
-        try:
-            filled = template_registry.instantiate_doc(template, {})
-        except template_registry.TemplateError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        return {
-            "template": template,
-            "paper": meta,
-            "protocol": filled["protocol"],
         }
 
     @app.get("/analysis/prescriptions")
@@ -3317,6 +3560,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "patch": mv.patch,
                 "grounding": mv.grounding,
                 "status": mv.status,
+                "decidedBy": mv.decided_by,
+                "decidedAt": mv.decided_at,
             }
             for mv in s.scalars(
                 select(DesignMoveRow)
@@ -3638,6 +3883,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "patch": mv.patch,
                 "grounding": mv.grounding,
                 "status": mv.status,
+                "decidedBy": mv.decided_by,
+                "decidedAt": mv.decided_at,
             }
             if mv.kind == "merge-templates" and isinstance(mv.patch, dict):
                 wire["mergeData"] = {
@@ -3746,12 +3993,18 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             not value.strip()
             for value in (
                 body.title,
-                body.researchQuestion,
                 body.participantDescription,
                 body.taskDescription,
             )
         ):
             raise HTTPException(422, "the study brief fields cannot be blank")
+        questions = [question.strip() for question in body.researchQuestions]
+        if any(not 10 <= len(question) <= 500 for question in questions):
+            raise HTTPException(
+                422, "each research question needs 10 to 500 characters"
+            )
+        if len({question.casefold() for question in questions}) != len(questions):
+            raise HTTPException(422, "research questions must be different")
         conditions = [condition.strip() for condition in body.conditions]
         if any(not condition or len(condition) > 80 for condition in conditions):
             raise HTTPException(
@@ -3772,7 +4025,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )
 
         scope = elicitation.classify_scope(
-            [body.researchQuestion, body.taskDescription, body.participantDescription]
+            [*questions, body.taskDescription, body.participantDescription]
         )
         if scope != "supported":
             raise HTTPException(
@@ -3801,7 +4054,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         parameters = {
             "studyId": study_id,
             "title": body.title.strip(),
-            "researchQuestion": body.researchQuestion.strip(),
+            "researchQuestion": questions[0],
             "conditions": conditions,
             "participantPlan": body.plannedParticipants,
             "sessionMinutes": body.sessionMinutes,
@@ -3816,8 +4069,25 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                     if body.design == "within-subjects"
                     else "Use a two-group between-subjects comparison."
                 ),
-                "patch": {"templateId": template_id, "parameters": parameters},
+                "patch": {
+                    "templateId": template_id,
+                    "parameters": parameters,
+                    "manual": True,
+                },
             },
+            *(
+                {
+                    "kind": "add-rq",
+                    "target": "researchQuestions[]",
+                    "proposal": question,
+                    "patch": {
+                        "section": "researchQuestions",
+                        "op": "append",
+                        "value": question,
+                    },
+                }
+                for question in questions[1:]
+            ),
             {
                 "kind": "set-field",
                 "target": "participants.description",
@@ -3837,7 +4107,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             {
                 "kind": "declare-task",
                 "target": "tasks[]",
-                "proposal": f"Declare the task: {body.taskDescription.strip()}.",
+                "proposal": body.taskDescription.strip().rstrip(".") + ".",
                 "patch": {
                     "id": "primary-task",
                     "title": body.taskDescription.strip()[:80],
@@ -3848,15 +4118,39 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             },
         ]
 
+        existing = s.get(ProtocolDraftRow, study_id)
+        base_yaml = existing.yaml if existing else ""
+        current = compiler.compile_moves(
+            _conversation_moves(s, study_id), base_yaml=base_yaml
+        ).draft
+        kept_recipes = {
+            rq.get("text"): entry.get("recipes", [])
+            for rq in current.get("researchQuestions") or []
+            for entry in current.get("analysisPlan") or []
+            if entry.get("rq") == rq.get("id")
+        }
+        preview = compiler.compile_moves(
+            [{**spec, "status": "accepted"} for spec in move_specs]
+        ).draft
+        move_specs += [
+            {
+                "kind": "prescribe-statistics",
+                "target": "analysisPlan",
+                "proposal": f"Keep the {recipe} analysis for {rq['id']}.",
+                "patch": {"recipeId": recipe, "rq": rq["id"]},
+            }
+            for rq in preview.get("researchQuestions") or []
+            if rq.get("text") != questions[0]
+            for recipe in kept_recipes.get(rq.get("text"), [])
+        ]
+
         researcher = ConversationTurn(
             id=secrets.token_hex(8),
             study_id=study_id,
             seq=_conversation_seq(s, study_id),
             role="researcher",
             author="Researcher",
-            text=(
-                f"Quick protocol checklist submitted: {body.researchQuestion.strip()}"
-            ),
+            text=(f"Protocol details entered manually: {questions[0]}"),
             retrieved_refs=[],
             created_at=now(),
         )
@@ -3907,16 +4201,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 )
             )
 
-        existing = s.get(ProtocolDraftRow, study_id)
-        base_yaml = existing.yaml if existing else ""
-        result = compiler.compile_moves(moves, base_yaml=base_yaml)
+        s.flush()
+        all_moves = _conversation_moves(s, study_id)
+        result = compiler.compile_moves(all_moves, base_yaml=base_yaml)
         comp = Compilation(
             id=secrets.token_hex(8),
             study_id=study_id,
             base_sha256=sha256(base_yaml.encode()).hexdigest(),
             draft_yaml=result.yaml,
             diff=result.diff,
-            move_ids=[move["moveId"] for move in moves],
+            move_ids=[m["moveId"] for m in all_moves if m["status"] == "accepted"],
             errors=result.errors,
             unresolved=result.unresolved,
             valid=int(result.valid),
@@ -4089,6 +4383,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             "compilations": compilations,
             "approvals": approvals,
             "currentDraft": draft.yaml if draft else "",
+            "evidenceMaps": evidence_export(s, study_id),
         }
 
     @app.get(
@@ -4105,7 +4400,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "Approve a draft in the design conversation first",
             )
         payload = dataset(study_id, "json", s=s)
-        repo_root = Path(__file__).resolve().parent.parent.parent.parent
+        repo_root = template_registry.REPO
         with tempfile.TemporaryDirectory() as td:
             staging = Path(td)
             protocol_path = staging / "protocol.yaml"
@@ -4114,7 +4409,15 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )
             out = staging / f"{study_id}-replication-kit.tar.gz"
             try:
-                build_kit(protocol_path, payload, out, repo_root=repo_root)
+                build_kit(
+                    protocol_path,
+                    payload,
+                    out,
+                    repo_root=repo_root,
+                    evidence_record=export_elicitation(study_id, s)
+                    if evidence_export(s, study_id)
+                    else None,
+                )
             except ProtocolError as exc:
                 raise HTTPException(422, str(exc)) from exc
             archive = out.read_bytes()
@@ -4283,6 +4586,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         """Which sign-in surface the platform should render (FR-OPS-5)."""
         return auth.public_config(settings)
 
+    def evidence_draft(s, study_id):
+        existing = s.get(ProtocolDraftRow, study_id)
+        return compiler.compile_moves(
+            _conversation_moves(s, study_id),
+            base_yaml=existing.yaml if existing else "",
+        ).draft
+
+    register_evidence_routes(
+        app, db, require_project_for_study, now, _conversation_seq, evidence_draft
+    )
     dist = settings.spa_dist
     index_html = dist / "index.html"
     if index_html.is_file():
@@ -4291,35 +4604,47 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         def _shell() -> FileResponse:
             return FileResponse(index_html, headers=_no_store)
 
-        @app.get("/", include_in_schema=False)
-        def spa_index() -> FileResponse:
-            return _shell()
+        # Every route App.tsx renders. A path missing here would 404 on the
+        # server for a refresh or bookmark even though the client router handles
+        # it from a soft navigation.
+        for client_route in (
+            "/",
+            "/home",
+            "/start",
+            "/settings",
+            "/repertoire",
+            "/signin",
+            "/p/{rest:path}",
+            "/invitations/{rest:path}",
+        ):
+            app.get(client_route, include_in_schema=False)(_shell)
 
-        @app.get("/home", include_in_schema=False)
-        def spa_home_route() -> FileResponse:
-            return _shell()
+        class _AppFiles(StaticFiles):
+            """Static files, plus the app shell for an unknown *browser* path.
 
-        @app.get("/p/{rest:path}", include_in_schema=False)
-        def spa_project_route(rest: str) -> FileResponse:
-            return _shell()
+            A page request for a URL the server does not know gets the app, which
+            renders its own "not found" page (status 404), never raw JSON. API
+            clients (no ``text/html`` in Accept) and missing assets (a path with
+            a file extension) still get a plain 404.
+            """
 
-        @app.get("/invitations/{rest:path}", include_in_schema=False)
-        def spa_invite_route(rest: str) -> FileResponse:
-            return _shell()
+            async def get_response(self, path: str, scope):  # type: ignore[override]
+                try:
+                    response = await super().get_response(path, scope)
+                except StarletteHTTPException as exc:
+                    if exc.status_code != 404:
+                        raise
+                    response = None
+                if response is not None and response.status_code != 404:
+                    return response
+                accept = dict(scope["headers"]).get(b"accept", b"").decode()
+                if "text/html" in accept and "." not in path.rsplit("/", 1)[-1]:
+                    return FileResponse(index_html, status_code=404, headers=_no_store)
+                if response is None:
+                    raise StarletteHTTPException(404)
+                return response
 
-        @app.get("/repertoire", include_in_schema=False)
-        def spa_repertoire_route() -> FileResponse:
-            return _shell()
-
-        @app.get("/start", include_in_schema=False)
-        def spa_start_route() -> FileResponse:
-            return _shell()
-
-        @app.get("/settings", include_in_schema=False)
-        def spa_settings_route() -> FileResponse:
-            return _shell()
-
-        app.mount("/", StaticFiles(directory=dist), name="platform")
+        app.mount("/", _AppFiles(directory=dist), name="platform")
 
     return app
 
@@ -4379,7 +4704,11 @@ def _session_gap_facts(seqs_by_source: dict[str, list[int]]) -> dict:
     }
 
 
-def _event_json(e: Event) -> dict:
+def _capture_payload(payload: dict, raw_code: bool = False) -> dict:
+    return {key: value for key, value in payload.items() if raw_code or key != "diff"}
+
+
+def _event_json(e: Event, *, raw_code: bool = False) -> dict:
     return {
         "v": e.v,
         "ts": e.ts,
@@ -4391,6 +4720,6 @@ def _event_json(e: Event) -> dict:
         "taskId": e.task_id,
         "seq": e.seq,
         "type": e.type,
-        "payload": e.payload,
+        "payload": _capture_payload(e.payload, raw_code),
         "flags": e.flags,
     }

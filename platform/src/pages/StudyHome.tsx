@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
   ChevronLeft,
@@ -22,7 +22,8 @@ import { useApi, useSession } from "@/lib/session";
 import { useAsync } from "@/lib/useAsync";
 import { resolveRole, roleOrNull } from "@/lib/role";
 import { cn } from "@/lib/cn";
-import { humanSlug } from "@/lib/slug";
+import { browserNameStore, studyDisplayName } from "@/lib/studyNames";
+import { resolveStudyTab } from "@/lib/studyTabs";
 
 /* A study's workspace, and the whole arc the platform supports: configure a
  * developer study, run it, and inspect the data. The setup conversation is the
@@ -51,6 +52,7 @@ const TABS: { id: Tab; label: string; icon: typeof Library }[] = [
 
 export function StudyHome() {
   const { slug = "", id = "" } = useParams();
+  const [planVisited, setPlanVisited] = useState<string | null>(null);
   const api = useApi();
   const { me, loading: meLoading } = useSession();
   // The active tab lives in the URL (not local state) so a refresh, a
@@ -58,7 +60,8 @@ export function StudyHome() {
   // instead of always bouncing back to the conversation.
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
-  const tab: Tab = TABS.some((t) => t.id === tabParam) ? (tabParam as Tab) : "conversation";
+  const tab: Tab = resolveStudyTab(tabParam);
+  useEffect(() => { if (tab === "planning") setPlanVisited(id); }, [tab, id]);
   const setTab = (next: Tab) =>
     setSearchParams(
       (prev) => {
@@ -168,12 +171,12 @@ export function StudyHome() {
        * rule that divides chrome from work, instead of floating 20px above
        * an unrelated border. */}
       <header className="border-b border-border bg-surface">
-        <div className="flex items-center gap-3 px-4 pb-1.5 pt-2">
+        <div className="flex items-center gap-3 px-4 py-1">
           <div className="flex min-w-0 items-baseline gap-2">
             <Link
               to={`/p/${slug}`}
               aria-label={`Back to ${project?.name ?? slug}`}
-              className="type-label flex shrink-0 items-center gap-1 self-center rounded-control px-1.5 py-1 text-text-muted transition-colors duration-fast hover:bg-zone-9 hover:text-text"
+              className="touch-link type-label flex shrink-0 items-center gap-1 self-center rounded-control px-1.5 py-1 text-text-muted transition-colors duration-fast hover:bg-zone-9 hover:text-text"
             >
               <ChevronLeft className="size-4" aria-hidden />
               {/* A project's slug is its address, not its name. The name is
@@ -193,8 +196,8 @@ export function StudyHome() {
             {/* A study id IS its slug in the schema, so the header was
              * printing `trust-calibration-in-ai-code-review` at 28px as the
              * study's name. Same string, read as words. */}
-            <h1 className="type-title truncate text-text" title={humanSlug(id)}>
-              {humanSlug(id)}
+            <h1 className="type-control truncate text-text" title={studyDisplayName(browserNameStore(), id)}>
+              {studyDisplayName(browserNameStore(), id)}
             </h1>
           </div>
 
@@ -234,12 +237,9 @@ export function StudyHome() {
                   ? "control-axis axis-under"
                   : "border-transparent text-text-muted hover:bg-zone-9 hover:text-text")}
             >
-              <t.icon className="size-4" aria-hidden />
-              {/* Narrow screens can't carry five labels, but five bare glyphs
-                * tell a stranger nothing and a phone has no hover to fall back
-                * on. The section you are in says its name; the rest are marks
-                * you can reach  -  which is also what the struck mark means. */}
-              <span className={cn(tab === t.id ? "inline" : "hidden sm:inline")}>
+              <t.icon className="hidden size-4 sm:block" aria-hidden />
+              {/* Keep every section named on phones; omit icons to make room. */}
+              <span>
                 {t.label}
               </span>
             </button>
@@ -257,7 +257,7 @@ export function StudyHome() {
            * whole workspace column off the side of a phone. A definite width
            * here is also what lets the citation wrap instead of clamp. */
           <div className="min-h-0 min-w-0 flex-1">
-            <ConversationView studyId={id} opening={opening} />
+            <ConversationView studyId={id} opening={opening} roleState={roleState} />
           </div>
         )}
         {tab === "library" && (
@@ -270,14 +270,14 @@ export function StudyHome() {
             <DataTab studyId={id} />
           </div>
         )}
-        {tab === "planning" && (
-          <div className="min-h-0 min-w-0 flex-1">
-            <PowerPanel studyId={id} />
-          </div>
-        )}
+        <div hidden={tab !== "planning"} className={cn("min-h-0 min-w-0 flex-1", tab !== "planning" && "hidden")}>
+          {tab === "planning" || planVisited === id ? (
+            <PowerPanel key={id} studyId={id} active={tab === "planning"} />
+          ) : null}
+        </div>
         {tab === "enrollment" && (
           <div className="min-h-0 min-w-0 flex-1">
-            <EnrollmentPanel studyId={id} role={role} />
+            <EnrollmentPanel key={id} studyId={id} role={role} />
           </div>
         )}
       </div>

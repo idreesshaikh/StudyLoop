@@ -5,7 +5,7 @@ import {
   type ProtocolDraft,
   type Understanding,
 } from "@/lib/types";
-import { summarizeProtocol, type ProtocolSection } from "@/lib/protocolFormat";
+import { formatSlotValue, summarizeProtocol, type ProtocolSection } from "@/lib/protocolFormat";
 import { buildProtocolPath } from "@/lib/protocolPath";
 import { Button } from "@/components/ui/button";
 import { ProtocolGuide } from "./ProtocolGuide";
@@ -23,11 +23,13 @@ export function DraftRail({
   compileWarnings,
   unresolved,
   onApply,
+  onEdit,
   applying,
   onFinish,
   understanding,
   loading,
   scopeBlocked,
+  onNextStep,
 }: {
   draft: ProtocolDraft;
   serverYaml?: string;
@@ -37,6 +39,7 @@ export function DraftRail({
   compileWarnings?: string[];
   unresolved?: string[];
   onApply?: () => void;
+  onEdit?: () => void;
   applying?: boolean;
   onFinish?: () => void;
   understanding?: Understanding;
@@ -45,7 +48,14 @@ export function DraftRail({
    *  visible, but stop the rail from asking a developer-study question that
    *  contradicts the boundary message in the conversation. */
   scopeBlocked?: boolean;
+  /** Called with the next unfilled section's label; the host drafts a prompt
+   *  into the composer without sending it. */
+  onNextStep?: (sectionLabel: string) => void;
 }) {
+  const nextStep = (): { label: string } | null => {
+    const slot = MANDATORY_SLOTS.find((s) => draft[s].length === 0);
+    return slot ? { label: SLOT_LABELS[slot] } : null;
+  };
   const path = buildProtocolPath(draft, scopeBlocked ? undefined : understanding);
   const complete = unresolved !== undefined
     ? unresolved.length === 0
@@ -80,18 +90,32 @@ export function DraftRail({
       <div className="shrink-0 border-b border-border px-5 py-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="type-legend text-accent">STUDY MAP</p>
-            <h2 className="mt-1 type-section text-text">Protocol draft</h2>
-            <p className="mt-1 type-caption text-text-muted">{draftCaption}</p>
+            <p className="mt-1 type-note text-text-muted">{draftCaption}</p>
           </div>
           <ProtocolGuide />
         </div>
 
-        <div className="mt-5">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="type-caption text-text-muted">Draft progress</span>
-            <span className="type-quantity text-text">{path.done}/{path.total}</span>
-          </div>
+        <div className="mt-3">
+          <p className="type-caption text-text" aria-live="polite">
+            <span className="type-quantity">{path.done} of {path.total} drafted.</span>
+            {!scopeBlocked && !ready && nextStep() && (
+              <>
+                {" Next: "}
+                {onNextStep ? (
+                  <button
+                    type="button"
+                    className="type-caption text-accent underline underline-offset-2 hover:text-text"
+                    onClick={() => onNextStep(nextStep()!.label)}
+                  >
+                    {nextStep()!.label}
+                  </button>
+                ) : (
+                  nextStep()!.label
+                )}
+              </>
+            )}
+            {ready && " Review the draft."}
+          </p>
           <div
             className="mt-2 h-1.5 overflow-hidden rounded-chip bg-well"
             role="progressbar"
@@ -106,14 +130,9 @@ export function DraftRail({
             />
           </div>
           {scopeBlocked ? (
-            <p className="mt-3 rounded-input border border-accent/30 bg-accent-wash px-3 py-2 type-caption text-text">
-              <span className="type-legend text-accent">SETUP PAUSED</span>
+            <p className="mt-3 rounded-input border border-accent/30 bg-accent-wash px-3 py-2 type-note text-text">
+              <span className="type-legend text-accent">Setup paused</span>
               <span className="ml-2">Use a supported coding-study brief to continue.</span>
-            </p>
-          ) : path.upNext ? (
-            <p className="mt-3 rounded-input bg-accent-wash px-3 py-2 type-caption text-text">
-              <span className="type-legend text-accent">NEXT</span>
-              <span className="ml-2">{path.upNext}</span>
             </p>
           ) : null}
         </div>
@@ -156,7 +175,7 @@ export function DraftRail({
                 <li key={slot}>{SLOT_LABELS[slot as keyof typeof SLOT_LABELS] ?? slot}</li>
               ))}
             </ul>
-            <p className="mt-2 type-caption text-text-muted">
+            <p className="mt-2 type-note text-text-muted">
               These stay in the draft while you work. They only matter when you review a runnable protocol.
             </p>
           </details>
@@ -173,7 +192,7 @@ export function DraftRail({
           <details className="mb-4">
             <summary className="type-caption cursor-pointer text-text-muted">Compiler notes ({compileWarnings.length})</summary>
             <ul className="mt-1 flex flex-col gap-1 type-caption text-text-muted">
-              {compileWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+              {compileWarnings.map((warning) => <li key={warning} className="break-words leading-snug [overflow-wrap:anywhere]">{warning}</li>)}
             </ul>
           </details>
         )}
@@ -194,14 +213,19 @@ export function DraftRail({
         )}
       </div>
 
-      {(onFinish || onApply) && (
+      {(onFinish || onApply || onEdit) && (
         <div className="flex gap-2 border-t border-border bg-surface p-4">
-          {onFinish && (
-            <Button size="sm" onClick={onFinish} className="flex-1">
-              {ready ? "Review draft" : "Review status"}
+          {onEdit && (
+            <Button size="sm" variant="ghost" onClick={onEdit}>
+              Edit details
             </Button>
           )}
-          {onApply && (
+          {onFinish && (
+            <Button size="sm" onClick={onFinish} className="flex-1">
+              Review draft
+            </Button>
+          )}
+          {onApply && !onFinish && (
             <Button
               size="sm"
               variant="outline"
@@ -227,7 +251,7 @@ function SlotPlate({ draft }: { draft: ProtocolDraft }) {
           <span className="type-label min-w-0 flex-1 text-text">{SLOT_LABELS[slot]}</span>
           {draft[slot].length > 0 ? (
             <ul className="flex min-w-0 flex-[1.4] flex-col gap-0.5 type-caption text-text">
-              {draft[slot].map((value, index) => <li key={index}>{value}</li>)}
+              {draft[slot].map((value, index) => <li key={index}>{formatSlotValue(slot, value)}</li>)}
             </ul>
           ) : (
             <span className="mt-1.5 size-2 shrink-0 rounded-dot border border-border-strong" role="img" aria-label="not yet resolved" />
@@ -239,7 +263,7 @@ function SlotPlate({ draft }: { draft: ProtocolDraft }) {
           <span className="type-label min-w-0 flex-1 text-text">{SLOT_LABELS[slot]}</span>
           {draft[slot].length > 0 ? (
             <ul className="flex min-w-0 flex-[1.4] flex-col gap-0.5 type-caption text-text">
-              {draft[slot].map((value, index) => <li key={index}>{value}</li>)}
+              {draft[slot].map((value, index) => <li key={index}>{formatSlotValue(slot, value)}</li>)}
             </ul>
           ) : (
             <span className="type-caption text-text-muted">Optional for now</span>

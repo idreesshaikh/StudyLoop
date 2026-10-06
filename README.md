@@ -1,6 +1,15 @@
-# PHOENIX and TERN
+# StudyLoop
 
 Tools for studying how developers work with AI.
+
+**StudyLoop** is the project and framework. **PHOENIX** is its researcher
+platform, and **TERN** is its participant extension for VS Code. Together they
+connect study design, capture and analysis through one approved protocol.
+
+The study-design chat keeps advanced controls out of the reading path. The
+[evidence-linked method workflow](docs/evidence-workflow.md) connects imported
+sources and explicit constraints to researcher-approved choices and provenance
+exports; its demonstration map is synthetic, not reviewed research evidence.
 
 A developer study often requires a protocol, participant assignments, editor
 instrumentation, and analysis scripts assembled separately. Those pieces can
@@ -13,10 +22,12 @@ server joins editor events, surveys, and optional external measurements for
 export to a notebook. The live workflow is the supported product; external
 data mining is kept as a separate experimental package.
 
-This is a feature-complete master's research project for task-based human–AI
-software-development studies. Future changes are refinements to correctness,
-security, accessibility, reproducibility, and documentation; researchers remain
-responsible for methodological choices, ethics approval, and interpretation.
+The supported core is task-based human–AI software-development studies.
+Research extensions and empirical evaluation remain in progress. Researchers
+remain responsible for methodological choices, ethics approval, and interpretation.
+
+See [contribution guidance](CONTRIBUTING.md), [release readiness](docs/release-readiness.md),
+[session replay](docs/session-replay.md), and [research evaluation](docs/research-evaluation.md).
 
 ## How it fits together
 
@@ -64,7 +75,16 @@ uv run --env-file .env python -m middleware serve
 ```
 
 The CLI does not automatically load `.env`. The design model defaults to
-`mistral-medium-latest`; `MISTRAL_DESIGN_MODEL` overrides it.
+`ministral-14b-latest` for both design and paper matching. Set `MISTRAL_MODEL`
+to change both routes, or `MISTRAL_DESIGN_MODEL` to override design alone.
+Settings are resolved when a client is created; restart after changing `.env`.
+For reproducible experiments, set a dated model ID instead of a `-latest` alias.
+
+An HTTP 429 means the provider's rate limit was reached, not that the protocol
+is invalid. Check your organisation's limits and allow a cooldown before retrying.
+Switching models does not guarantee that an account-wide limit is resolved.
+For a presentation, keep an approved protocol ready: manual authoring, participant
+assignment, capture, and exports do not depend on model availability.
 
 For frontend development, keep the middleware running and use
 `npm --prefix platform run dev`. Vite proxies API requests to port 8000.
@@ -83,6 +103,12 @@ using **Extensions: Install from VSIX…**, or follow the
 In an approved study, open **Run → Enrollment** and create a participant link. Open
 the link on the participant's machine, review consent, and start a TERN session.
 The [rehearsal guide](docs/demo-runbook.md) covers the complete flow.
+
+Before enrollment, open **Plan** to preview the participant journey. Tasks,
+block timing and capture scope derive from the actual protocol; pending accepted
+decisions are labelled and do not change enrollment until applied. See
+[demo readiness](docs/demo-readiness.md) for delivery boundaries and
+[methodology notes](docs/methodology-readiness.md) for supporting research guidance.
 
 TERN records measurements such as edit sizes, focus changes, fatigue responses,
 and suggestion timing. Optional transcript and snapshot tools have separate
@@ -112,8 +138,15 @@ capture and analysis paths connect, not that the study design is valid.
 
 ## Contribute
 
+The research extension starts with a versioned
+[study-evidence mapping contract](docs/evidence-mapping.md). Its validator and
+synthetic example are available now; the reviewed pilot map and recommendation
+workflow remain future work.
+
 Start with [contributing](docs/contributing.md) for setup and checks, and the
-[architecture guide](docs/architecture.md) for the code paths. The
+[architecture guide](docs/architecture.md) for the code paths. `docs/` holds
+developer and architecture documentation; `documentation/` is the user guide,
+built with MkDocs. The
 [scope](docs/scope.md) explains the project boundary. Bug reports, reproducibility
 improvements, documentation, and research-method contributions are welcome.
 

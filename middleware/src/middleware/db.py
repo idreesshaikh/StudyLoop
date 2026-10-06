@@ -251,6 +251,24 @@ class Invitation(Base):
     accepted_at: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
+class StudyWorkspace(Base):
+    """The folder participants' minted links open: a path, or an uploaded archive.
+
+    Kept out of ``StoredFile`` so a study folder never leaks into the data export.
+    """
+
+    __tablename__ = "study_workspaces"
+
+    study_id: Mapped[str] = mapped_column(String, primary_key=True)
+    kind: Mapped[str] = mapped_column(String)  # "path" | "archive"
+    path: Mapped[str | None] = mapped_column(String, nullable=True)
+    filename: Mapped[str | None] = mapped_column(String, nullable=True)
+    stored_path: Mapped[str | None] = mapped_column(String, nullable=True)
+    sha256: Mapped[str | None] = mapped_column(String, nullable=True)
+    size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    updated_at: Mapped[str] = mapped_column(String)
+
+
 class EnrollmentToken(Base):
     """A pairing token binding a study + participant + condition (FR-INST-20)."""
 
@@ -305,6 +323,20 @@ class Study(Base):
     protocol_version: Mapped[str] = mapped_column(String, default="")
     phase: Mapped[str] = mapped_column(String, default="")
     data_path: Mapped[str] = mapped_column(String, default="")
+
+
+class EvidenceMapRow(Base):
+    """Immutable study-scoped evidence revisions, with curator review intact."""
+
+    __tablename__ = "evidence_maps"
+    __table_args__ = (UniqueConstraint("study_id", "map_id", "map_version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    study_id: Mapped[str] = mapped_column(String, index=True)
+    map_id: Mapped[str] = mapped_column(String)
+    map_version: Mapped[str] = mapped_column(String)
+    digest: Mapped[str] = mapped_column(String)
+    document: Mapped[dict] = mapped_column(JSON)
 
 
 class ConversationTurn(Base):

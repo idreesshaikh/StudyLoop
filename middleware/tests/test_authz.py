@@ -46,11 +46,71 @@ def bearer(sub: str) -> dict:
     return {"Authorization": f"Bearer {sub}"}
 
 
+def test_run_plan_is_project_scoped(client):
+    project = client.post(
+        "/projects", json={"name": "Run plan privacy"}, headers=bearer("alice")
+    ).json()
+    study = client.post(
+        f"/projects/{project['slug']}/studies",
+        json={"name": "Private plan"},
+        headers=bearer("alice"),
+    ).json()
+    path = f"/studies/{study['id']}/run-plan"
+    assert client.get(path, headers=bearer("alice")).status_code == 200
+    assert client.get(path, headers=bearer("bob")).status_code == 403
+    replay_path = f"/studies/{study['id']}/sessions/private/replay"
+    assert client.get(replay_path, headers=bearer("bob")).status_code == 403
+    assert client.get(replay_path, headers=bearer("alice")).status_code == 404
+
+
 def make_project(client: TestClient, owner: str, name: str) -> str:
     """Create a project as ``owner`` (auto owner membership); return slug."""
     res = client.post("/projects", json={"name": name}, headers=bearer(owner))
     assert res.status_code == 200, res.text
     return res.json()["slug"]
+
+
+def test_evidence_map_is_scoped_and_viewers_cannot_write(client):
+    from middleware.demo import DEMO_STUDY_ID, seed_demo
+
+    seed_demo(f"sqlite:///{client.db_path}")
+    slug = make_project(client, "alice", "Private evidence")
+    study = client.post(
+        f"/projects/{slug}/studies",
+        json={"name": "Evidence"},
+        headers=bearer("alice"),
+    ).json()
+    path = f"/studies/{study['id']}/evidence-map"
+    assert client.get(path, headers=bearer("alice")).status_code == 200
+    assert client.get(path, headers=bearer("bob")).status_code == 403
+    demo_path = f"/studies/{DEMO_STUDY_ID}/evidence-map"
+    assert client.get(demo_path, headers=bearer("viewer")).status_code == 200
+    for method, suffix, body in (
+        ("PUT", "", {}),
+        ("POST", "/candidates", {}),
+        (
+            "POST",
+            "/propose",
+            {
+                "candidateId": "private",
+                "mapDigest": "x",
+                "requestId": "test",
+            },
+        ),
+    ):
+        assert (
+            client.request(
+                method, path + suffix, json=body, headers=bearer("bob")
+            ).status_code
+            == 403
+        )
+        if suffix != "/candidates":
+            assert (
+                client.request(
+                    method, demo_path + suffix, json=body, headers=bearer("viewer")
+                ).status_code
+                == 403
+            )
 
 
 def add_member(client, slug, owner, sub, role) -> None:
@@ -372,6 +432,9 @@ def test_every_project_scoped_route_carries_the_choke_point(client):
         # so this one is gated on that credential instead (it 401s without it)  -  see
         # get_capture_config's docstring, FR-INST-21.
         ("GET", "/studies/{study_id}/capture-config"),
+        # The same credential gate, for the uploaded study folder the extension
+        # downloads after pairing (issue 36); see download_workspace_archive.
+        ("GET", "/studies/{study_id}/workspace/archive"),
     }
     offenders = []
     for route in app.routes:

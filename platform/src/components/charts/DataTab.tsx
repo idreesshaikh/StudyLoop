@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   CheckCircle2,
@@ -7,12 +7,13 @@ import {
   ChevronRight,
   FlaskConical,
 } from "lucide-react";
-import { Info } from "lucide-react";
+import { Download, Info } from "lucide-react";
 import { MetricStrip } from "./MetricStrip";
 import { SwimlaneTimeline } from "./SwimlaneTimeline";
 import { PrescriptionPanel } from "./PrescriptionPanel";
 import { DataProvenance } from "./DataProvenance";
 import { DryRunPlan } from "./DryRunPlan";
+import { dryRunFallbackSessionIds } from "./dryRunSessions";
 import { Surface } from "@/components/shell/Surface";
 import { EmptyState } from "@/components/shell/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,8 @@ import {
   type StudyStatusDoc,
 } from "@/lib/studyApi";
 import { cn } from "@/lib/cn";
+import { captureTokenLabel, producerStateLabel } from "@/lib/uiText";
+import { Checkbox } from "@/components/ui/checkbox";
 
 /* The Data surface  -  the study's collected data as honest shapes (NFR-8).
  * Per-session
@@ -40,24 +43,35 @@ export function DataTab({ studyId }: { studyId: string }) {
   const [seeded, setSeeded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [syntheticScope, setSyntheticScope] = useState({ studyId, enabled: false });
+  const includeSynthetic = syntheticScope.studyId === studyId && syntheticScope.enabled;
+  const requestVersion = useRef(0);
   const [dryRun, setDryRun] = useState<{
     report: Awaited<ReturnType<typeof studyApi.simulate>> | null;
     error: string | null;
     busy: boolean;
   }>({ report: null, error: null, busy: false });
 
-  const refresh = (live: boolean, initial = false) => {
-    Promise.all([studyApi.status(studyId), studyApi.dataset(studyId)])
+  const refresh = (live: boolean, initial = false): Promise<void> => {
+    const version = ++requestVersion.current;
+    return Promise.all([
+      studyApi.status(studyId, includeSynthetic),
+      studyApi.dataset(studyId, includeSynthetic),
+    ])
       .then(([s, d]) => {
-        if (!live) return;
+        if (!live || version !== requestVersion.current) return;
         setLoadError(null);
         setSessions(s.sessions);
         setStatusDoc(s);
         setConditions(s.conditions);
-        setRows(d.rows.filter((r) => r.source === "metrics"));
+        // The whole one-timeline export: the metric registry decides what each
+        // measure reads (static-metric rows by payload key, event-derived
+        // measures by event type), so the Data tab no longer discards every
+        // row that isn't a static metric.
+        setRows(d.rows);
       })
       .catch((e: unknown) => {
-        if (!live) return;
+        if (!live || version !== requestVersion.current) return;
         // A study that hasn't compiled a protocol yet has no data  -  that's a
         // real, reachable state, not a fault. Surface it calmly instead of
         // letting the rejection blank the tab.
@@ -66,7 +80,7 @@ export function DataTab({ studyId }: { studyId: string }) {
         );
       })
       .finally(() => {
-        if (live && initial) setLoading(false);
+        if (live && initial && version === requestVersion.current) setLoading(false);
       });
   };
 
@@ -94,16 +108,20 @@ export function DataTab({ studyId }: { studyId: string }) {
     refresh(live, true);
     return () => {
       live = false;
+      requestVersion.current++;
       off();
     };
-  }, [studyId]);
+  }, [studyId, includeSynthetic]);
 
   const runDryRun = async () => {
     setDryRun({ report: null, error: null, busy: true });
     try {
       const report = await studyApi.simulate(studyId, 10);
       setDryRun({ report, error: null, busy: false });
-      refresh(true);
+      // Wait for the sessions list so the banner and the list agree; a failed
+      // refresh shows its error (refresh sets loadError), never a silent
+      // "No sessions yet" under a "Dry run complete" banner.
+      await refresh(true);
     } catch (e) {
       if (e instanceof OfflineError) {
         // No middleware: the rehearsal falls back to the honest client-side
@@ -120,8 +138,27 @@ export function DataTab({ studyId }: { studyId: string }) {
     }
   };
   const [showClientRehearsal, setShowClientRehearsal] = useState(false);
+  const [download, setDownload] = useState<{
+    busy: boolean;
+    error: string | null;
+  }>({ busy: false, error: null });
 
-  const metricRows = rows;
+  const downloadBundle = async () => {
+    setDownload({ busy: true, error: null });
+    try {
+      await studyApi.downloadDataBundle(studyId, includeSynthetic);
+      setDownload({ busy: false, error: null });
+    } catch (e) {
+      setDownload({
+        busy: false,
+        error:
+          e instanceof Error ? e.message : "Couldn't download this study's data.",
+      });
+    }
+  };
+
+  // The full one-timeline dataset — the metric registry selects per measure.
+  const datasetRows = rows;
 
   /* A study whose protocol has never compiled has no data by definition  -  not
    * three separate absences. The tab used to say so three times, in three
@@ -135,6 +172,8 @@ export function DataTab({ studyId }: { studyId: string }) {
   const noProtocol =
     !!loadError && loadError.toLowerCase().includes("no protocol");
 
+  const fallbackIds = dryRunFallbackSessionIds(dryRun.report, sessions.length);
+
   if (loading) return null;
 
   if (noProtocol) {
@@ -144,7 +183,7 @@ export function DataTab({ studyId }: { studyId: string }) {
           line={
             <>
               Nothing has been collected yet: this study has no compiled
-              protocol. Design it in the conversation and apply the draft  -
+              protocol. Design it in Setup and apply the draft —
               its sessions, integrity flags and metrics appear here once
               participants start running it.
             </>
@@ -154,7 +193,7 @@ export function DataTab({ studyId }: { studyId: string }) {
               {/* The tab lives in the URL, so this is a real link: it is
                 * back-navigable and shareable, not a state poke. */}
               <Link to={{ search: "?tab=conversation" }}>
-                Open the design conversation
+                Open Setup
               </Link>
             </Button>
           }
@@ -165,6 +204,21 @@ export function DataTab({ studyId }: { studyId: string }) {
 
   return (
     <Surface measure="work" label="Data">
+      {!seeded && (
+        <div className="flex flex-col gap-2 border-b border-border pb-5">
+          <Checkbox
+            rowClassName="w-fit"
+            label="Include dry-run (synthetic) rows"
+            checked={includeSynthetic}
+            onChange={(event) => setSyntheticScope({ studyId, enabled: event.target.checked })}
+          />
+          <p className="type-note text-text-muted" role="status">
+            {includeSynthetic
+              ? "Views and data bundles include synthetic rehearsal data. These are not participant findings."
+              : "Views and data bundles exclude synthetic rehearsal data."}
+          </p>
+        </div>
+      )}
       {seeded && (
         <p
           className="flex items-center gap-2 rounded-control border border-border bg-well px-3 py-2 type-caption text-text"
@@ -183,30 +237,6 @@ export function DataTab({ studyId }: { studyId: string }) {
         </Notice>
       )}
 
-      {statusDoc && Object.keys(statusDoc.producers).length > 0 && (
-        <section className="flex flex-col gap-2 border-b border-border pb-5">
-          <div>
-            <h2 className="type-subhead text-text">Configured producers</h2>
-            <p className="mt-1 max-w-reading type-caption text-text-muted">
-              Configuration is not receipt. A source is counted below only after its events or metric rows arrive.
-            </p>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {Object.entries(statusDoc.producers).map(([id, producer]) => (
-              <div key={id} className="rounded-input border border-border px-3 py-2">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="type-label text-text">{id}</span>
-                  <span className="type-caption text-text-muted">{producer.state}</span>
-                </div>
-                <p className="mt-0.5 type-caption text-text-muted">{producer.reason}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Before any data exists, the provenance decision comes first: collect
-          it live or rehearse with synthetic data. */}
       {!loadError && sessions.length === 0 && (
         <DataProvenance
           conditions={conditions}
@@ -216,13 +246,35 @@ export function DataTab({ studyId }: { studyId: string }) {
         />
       )}
 
+      {statusDoc && Object.keys(statusDoc.producers).length > 0 && (
+        <details className="border-b border-border pb-5">
+          <summary className="type-subhead cursor-pointer text-text">Capture sources and their status</summary>
+          <div className="mt-2">
+            <p className="mt-1 max-w-reading type-note text-text-muted">
+              Configuration is not receipt. A source is counted below only after its events or metric rows arrive.
+            </p>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {Object.entries(statusDoc.producers).map(([id, producer]) => (
+              <div key={id} className="rounded-input border border-border px-3 py-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="type-label text-text">{captureTokenLabel(id)}</span>
+                  <span className="type-caption text-text-muted">{producerStateLabel(producer.state)}</span>
+                </div>
+                <p className="mt-0.5 type-note text-text-muted">{producer.reason}</p>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+
       {dryRun.report && (
         <div className="flex items-start gap-2 rounded-plate border border-dashed border-unsourced bg-well p-3">
           <FlaskConical
             className="mt-0.5 size-4 shrink-0 text-text-muted"
             aria-hidden
           />
-          <p className="type-caption text-text">
+          <p className="type-note text-text">
             <span className="type-label text-text">
               Dry run complete: {dryRun.report.participants} synthetic
               participants
@@ -237,14 +289,48 @@ export function DataTab({ studyId }: { studyId: string }) {
       )}
       {dryRun.report?.plan && <DryRunPlan plan={dryRun.report.plan} />}
       {dryRun.error && (
-        <p className="type-caption text-critical" role="alert">
+        <p className="type-note text-critical" role="alert">
           {dryRun.error}
         </p>
       )}
 
+      {!loadError && !seeded && (
+        <section className="flex flex-col gap-2 border-b border-border pb-5">
+          <h2 className="type-subhead text-text">Download data</h2>
+          <p className="max-w-reading type-note text-text-muted">
+            A zip with one tidy CSV per event type, the joined timeline and a
+            data dictionary, for your own postprocessing.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={download.busy}
+              onClick={() => void downloadBundle()}
+            >
+              <Download className="size-4" aria-hidden />
+              Download data (.zip)
+            </Button>
+          </div>
+          {download.error && (
+            <p className="type-note text-critical" role="alert">
+              {download.error}
+            </p>
+          )}
+        </section>
+      )}
+
       <section className="flex flex-col gap-stack">
         <h2 className="type-section text-text">Sessions</h2>
-        {sessions.length === 0 ? (
+        {sessions.length === 0 && fallbackIds.length > 0 ? (
+          <ul className="flex flex-col gap-1 type-caption text-text">
+            {fallbackIds.map((id) => (
+              <li key={id} className="font-mono">
+                {id}
+              </li>
+            ))}
+          </ul>
+        ) : sessions.length === 0 ? (
           <EmptyState line="No sessions yet. Collected data appears here per session, with its completeness and any integrity flags." />
         ) : (
           <div className="flex flex-col gap-3">
@@ -347,10 +433,12 @@ export function DataTab({ studyId }: { studyId: string }) {
         <section className="flex flex-col gap-stack">
           <h2 className="type-section text-text">Metrics by condition</h2>
           <p className="-mt-2 max-w-reading type-body text-text-muted">
-            Compare one code measure across study conditions. Each dot is one
-            analyzed function; the line shows the group median.
+            Compare a measure across study conditions. Pick any measure the
+            study collects — static code metrics, editing behaviour, fatigue,
+            comprehension, or agent activity — to see its distribution, drawn
+            with the mark that reads honestly for its type.
           </p>
-          <MetricStrip rows={metricRows} conditions={conditions} />
+          <MetricStrip rows={datasetRows} conditions={conditions} />
         </section>
         <PrescriptionPanel studyId={studyId} />
       </div>

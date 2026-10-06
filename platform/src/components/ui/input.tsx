@@ -1,56 +1,75 @@
 import * as React from "react";
+import { Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { stepNumber } from "@/lib/fieldStep";
 
-/* Text field: a ruled cell in the record, set in the reading voice, because
- * what a researcher types here is language rather than measurement. A field
- * that genuinely holds a measured value passes `quantity`, which switches it
- * to the tabular machine face and right-aligns it so values line up down a
- * column.
+/* Text field. Every field in the app wears `.control` (index.css): one
+ * height, border, radius, no shadow, one focus ring. A measured value passes
+ * `quantity` (tabular machine face, right-aligned).
  *
- * `unit` prints the unit in its own cell against the field's right edge, the
- * way the record prints SEC or M against a time or a filtration. */
+ * `unit` and `stepper` turn the field into an input GROUP: the field, its unit
+ * (plain muted text) and a quiet -/+ stepper share ONE border and radius. The
+ * native number spinners are always hidden; arrow keys still step. */
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   quantity?: boolean;
   unit?: string;
+  /** Number inputs only: integrated -/+ buttons (arrow keys work regardless). */
+  stepper?: boolean;
+  stepperLabel?: string;
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, quantity, unit, ...props }, ref) => {
+  ({ className, quantity, unit, stepper, stepperLabel, ...props }, ref) => {
+    const inner = React.useRef<HTMLInputElement | null>(null);
+    const setRef = (node: HTMLInputElement | null) => {
+      inner.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    };
+    const grouped = Boolean(unit || stepper);
+
+    const step = (direction: 1 | -1) => {
+      const el = inner.current;
+      if (!el) return;
+      const num = (v: string | number | undefined) => (v === undefined || v === "" ? undefined : Number(v));
+      const next = stepNumber(el.value, direction, {
+        min: num(props.min),
+        max: num(props.max),
+        step: num(props.step) ?? 1,
+      });
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(el, next);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+
     const field = (
       <input
-        ref={ref}
+        ref={setRef}
         className={cn(
-          "h-9 w-full border border-control-edge bg-surface px-3 py-1 text-text",
-          "rounded-input placeholder:text-text-muted",
-          /* The global focus ring (index.css) is the whole focus treatment.
-           * Turning the border accent as well drew a second blue ring two
-           * pixels inside the first, which read as a rendering fault rather
-           * than as focus. The border still answers hover, so the field is
-           * not inert-looking before it is focused. */
-          "transition-colors duration-fast hover:border-text-muted",
-          /* Refused the way every other control refuses: the field drops out
-           * to the recessed well with muted ink, rather than fading. Fading
-           * is the treatment `button.tsx` documents at length as wrong ("a
-           * washed-out accent fill still reads as the blue button"), so a
-           * disabled field and a disabled button in one form were declining
-           * in two different visual languages. */
-          "disabled:cursor-not-allowed disabled:border-border disabled:bg-well disabled:text-text-muted",
+          grouped ? "control-bare focus-ring-owned" : "control min-w-0",
           quantity ? "type-quantity text-right" : "type-body",
-          unit && "border-r-0",
           className,
         )}
         {...props}
       />
     );
+    if (!grouped) return field;
 
-    if (!unit) return field;
-
+    const label = stepperLabel ?? props["aria-label"] ?? "value";
     return (
-      <div className="flex w-full items-stretch">
+      <div className="control control-group">
         {field}
-        <span className="type-legend flex items-center rounded-r-input border border-control-edge bg-zone-9 px-2 text-text-muted">
-          {unit}
-        </span>
+        {unit && <span className="control-suffix type-caption">{unit}</span>}
+        {stepper && (
+          <>
+            <button type="button" className="control-step" aria-label={`Decrease ${label}`} disabled={props.disabled || props.readOnly} onClick={() => step(-1)}>
+              <Minus className="size-4" aria-hidden />
+            </button>
+            <button type="button" className="control-step" aria-label={`Increase ${label}`} disabled={props.disabled || props.readOnly} onClick={() => step(1)}>
+              <Plus className="size-4" aria-hidden />
+            </button>
+          </>
+        )}
       </div>
     );
   },
