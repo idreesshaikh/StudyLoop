@@ -20,7 +20,7 @@ class Prescription:
 _TABLE: dict[str, Prescription] = {
     "two-group": Prescription(
         design_shape="two-group",
-        test="Mann-Whitney U (exact, two-sided)",
+        test="Mann-Whitney U (two-sided; exact when small/untied, else asymptotic)",
         effect_size="Cliff's delta",
         correction="none",
         sample_size_guidance="≥3 per cell for exact distribution; "
@@ -33,7 +33,7 @@ _TABLE: dict[str, Prescription] = {
     ),
     "paired": Prescription(
         design_shape="paired",
-        test="Wilcoxon signed-rank (exact, two-sided)",
+        test="Wilcoxon signed-rank (two-sided; exact when untied, else asymptotic)",
         effect_size="Matched-pairs rank-biserial correlation (r)",
         correction="none",
         sample_size_guidance="≥4 non-zero difference pairs for exact "
@@ -42,14 +42,14 @@ _TABLE: dict[str, Prescription] = {
         "Wilcoxon signed-rank is the non-parametric paired t-test. "
         "Rank-biserial r is interpretable as the fraction of pairs "
         "favouring one condition over the other. Zero differences are "
-        "excluded following Siegel & Castellan. NFR-8: exact p-values.",
+        "excluded following Siegel & Castellan. Exact p-values only "
+        "for small untied samples; otherwise tie-corrected asymptotic.",
     ),
     "multi-group": Prescription(
         design_shape="multi-group",
         test="Kruskal-Wallis H (exact where available, else asymptotic)",
         effect_size="Epsilon-squared (ε²) or rank-eta-squared",
-        correction="Holm-Bonferroni for post-hoc pairwise comparisons "
-        "via Dunn's test",
+        correction="Holm-Bonferroni for post-hoc pairwise comparisons via Dunn's test",
         sample_size_guidance="≥3 per group; ≥5 per group recommended; "
         "post-hoc comparisons follow the paired/two-group guidance",
         rationale="Multi-group (3+) independent comparison. Kruskal-Wallis "
@@ -140,11 +140,6 @@ def prescribe(design_shape: str) -> Prescription | None:
     return _TABLE.get(design_shape)
 
 
-def prescription_table() -> list[Prescription]:
-    """All prescriptions, in canonical order."""
-    return [_TABLE[shape] for shape in SHAPES]
-
-
 def design_shapes() -> list[str]:
     """Canonical list of supported design shapes."""
     return list(SHAPES)
@@ -161,11 +156,6 @@ _SHAPE_RECIPES = {
 def shape_to_recipe_id(design_shape: str) -> str | None:
     """The built-in recipe that runs this shape's prescribed test, if any."""
     return _SHAPE_RECIPES.get(design_shape)
-
-
-def runnable_shapes() -> list[str]:
-    """Design shapes whose prescribed test PHOENIX can run itself."""
-    return [s for s in SHAPES if s in _SHAPE_RECIPES]
 
 
 def shapes_from_recipe_ids(recipe_ids: set[str]) -> set[str]:

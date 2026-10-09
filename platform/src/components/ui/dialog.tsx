@@ -162,6 +162,9 @@ export const DialogBody = ({ className, children, ...props }: React.HTMLAttribut
       onScroll={measure}
       data-more-above={edges.above ? "" : undefined}
       data-more-below={edges.below ? "" : undefined}
+      tabIndex={0}
+      role="region"
+      aria-label="Dialog content"
       className={cn("dialog-body", className)}
       {...props}
     >

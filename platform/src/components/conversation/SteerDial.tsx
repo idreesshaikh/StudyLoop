@@ -3,16 +3,7 @@ import { Check, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { STEER_STOPS, steerStop, type SteerLevel } from "@/lib/steer";
 
-/* The steer mode  -  how much the assistant drives this conversation.
- *
- * It belongs in the composer command bar because it changes how the assistant
- * responds to the next message. The bar exposes the current mode as a compact
- * button; the four choices live in a small picker so the input stays the main
- * thing to look at and the mode remains one click away.
- *
- * The four options are real modes, not decorative labels: selecting one keeps
- * the existing server profile and initiative levers, and the active mode is
- * announced with aria-pressed. */
+/* Conversation mode controls the next response. Keep it beside the composer. */
 export function SteerDial({
   value,
   onChange,
@@ -55,8 +46,8 @@ export function SteerDial({
         )}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Steer mode: ${stop.label}`}
-        title={`Assistant response style: ${stop.label}`}
+        aria-label={`Assistant style: ${stop.label}`}
+        title={`Assistant style: ${stop.label}`}
         onClick={() => setOpen((current) => !current)}
       >
         <SlidersHorizontal className="size-4 text-text-muted" aria-hidden />
@@ -70,9 +61,9 @@ export function SteerDial({
           className="absolute bottom-full left-0 z-50 mb-2 w-64 rounded-card border border-border bg-surface-raised p-2 shadow-lifted"
         >
           <div className="px-2 pb-2 pt-1">
-            <p className="type-subhead text-text">Assistant response style</p>
+            <p className="type-subhead text-text">Assistant style</p>
             <p className="type-note mt-0.5 text-text-muted">
-              Choose how much initiative it takes in this study.
+              How much the assistant proposes on its own.
             </p>
           </div>
           <div className="space-y-1">
