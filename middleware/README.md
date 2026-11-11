@@ -9,13 +9,13 @@ From the repository root:
 
 ```bash
 uv sync --all-packages --frozen
+npm --prefix platform ci
 npm --prefix platform run build
 uv run python -m middleware serve
 ```
 
 Storage defaults to SQLite at `.study-data/middleware.sqlite3`. Set
-`DATABASE_URL` to use PostgreSQL. `docker compose up --build` starts PostgreSQL,
-and the app in shared storage.
+`DATABASE_URL` to connect to your PostgreSQL database.
 
 To load a protocol directly:
 
@@ -37,7 +37,7 @@ automatically.
 | `MIDDLEWARE_DATA_DIR` | Uploaded files and local study artifacts |
 | `MIDDLEWARE_PROTOCOL` | Optional boot-protocol YAML |
 | `MIDDLEWARE_WEB` | Built frontend directory; defaults to `platform/dist` |
-| `MIDDLEWARE_AUTH` | `none`, `token`, or `clerk` |
+| `MIDDLEWARE_AUTH` | `none` (default, single user) or `token` |
 | `MIDDLEWARE_TOKEN` | Shared bearer token for token mode |
 | `MIDDLEWARE_PUBLIC_URL` | Public base URL used in participant links |
 | `MIDDLEWARE_CORS_ORIGINS` | Comma-separated origins for a separate frontend |
@@ -74,11 +74,11 @@ same paper work offline.
 | `corpus-verify` | Check the imported corpus is complete |
 | `corpus-enrich` | Fill in missing abstracts from Semantic Scholar |
 | `templates` | Validate and list the template registry |
+| `seed-example` | Add one labelled synthetic example study (protocol, plan, links, simulated sessions); idempotent |
 
-The default is local single-user access. In Clerk mode, configure
-`MIDDLEWARE_CLERK_JWKS_URL`, `MIDDLEWARE_CLERK_ISSUER`, and
-`MIDDLEWARE_CLERK_PUBLISHABLE_KEY`. See the [security policy](../docs/security.md)
-and [Clerk appearance notes](docs/clerk-appearance.md).
+The default is local single-user access. To require a shared token, set
+`MIDDLEWARE_AUTH=token` and `MIDDLEWARE_TOKEN`. See the
+[security policy](../SECURITY.md).
 
 ## Data flow
 

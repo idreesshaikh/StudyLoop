@@ -31,12 +31,15 @@ from middleware import (
     workspace,
 )
 from middleware.db import (
+    ConversationTurn,
+    DesignMoveRow,
     EnrollmentToken,
     Event,
     ProtocolDraftRow,
     SessionBlock,
     StudyWorkspace,
 )
+from middleware.example_study import is_example_study
 from middleware.routes.deps import ApiDeps
 from middleware.schemas import (
     MintTokensIn,
@@ -45,6 +48,20 @@ from middleware.schemas import (
 )
 
 log = logging.getLogger("middleware.app")
+
+_ILLUSTRATIVE_LINKS = (
+    "Synthetic example links are illustrative. "
+    "Create a separate study for live capture."
+)
+
+
+def _require_live_links(study_id: str, request: Request) -> None:
+    # The seed calls real routes on its private in-process app. There is no
+    # request header, parameter or environment switch for this internal mode.
+    if is_example_study(study_id) and not getattr(
+        request.app.state, "seeding_example", False
+    ):
+        raise HTTPException(409, _ILLUSTRATIVE_LINKS)
 
 
 def register(app: FastAPI, deps: ApiDeps):
@@ -60,6 +77,7 @@ def register(app: FastAPI, deps: ApiDeps):
     ) -> list[dict]:
         from datetime import timedelta as td
 
+        _require_live_links(study_id, request)
         protocol = deps.resolve_study_protocol(s, study_id)
         if protocol is None:
             raise HTTPException(404, f"no protocol for study {study_id!r}")
@@ -122,15 +140,15 @@ def register(app: FastAPI, deps: ApiDeps):
         windowSeconds: int = 300,
         s: Session = Depends(deps.db),
     ) -> list[dict]:
-        """List a study's active enrollment tokens (FR-INST-20)."""
+        """List a study's enrollment tokens (FR-INST-20).
+
+        Revoked links stay listed with status ``revoked`` and no connection
+        string, so the roster keeps a record of every link that was issued."""
         from protocol.errors import ProtocolError
 
         rows = s.scalars(
             select(EnrollmentToken)
-            .where(
-                EnrollmentToken.study_id == study_id,
-                EnrollmentToken.revoked_at.is_(None),
-            )
+            .where(EnrollmentToken.study_id == study_id)
             .order_by(EnrollmentToken.participant_id)
         ).all()
 
@@ -146,9 +164,12 @@ def register(app: FastAPI, deps: ApiDeps):
 
         protocol = deps.resolve_study_protocol(s, study_id)
         base = str(request.base_url).rstrip("/")
+        illustrative = is_example_study(study_id)
         out = []
         for r in rows:
-            if r.redeemed_at and r.participant_id in streaming_participants:
+            if r.revoked_at:
+                status = "revoked"
+            elif r.redeemed_at and r.participant_id in streaming_participants:
                 status = "streaming"
             elif r.redeemed_at:
                 status = "paired"
@@ -189,7 +210,12 @@ def register(app: FastAPI, deps: ApiDeps):
                     "condition": r.condition,
                     "grain": r.grain,
                     "status": status,
-                    "connectionString": enrollment.connection_string(base, r.token),
+                    "connectionString": (
+                        None
+                        if illustrative or r.revoked_at
+                        else enrollment.connection_string(base, r.token)
+                    ),
+                    **({"illustrative": True} if illustrative else {}),
                     "captureConfig": capture_config,
                     "captureOverrides": r.capture_overrides,
                 }
@@ -264,13 +290,57 @@ def register(app: FastAPI, deps: ApiDeps):
                 422, f"toggle would produce an invalid protocol: {'; '.join(errors)}"
             )
 
-        new_yaml = yaml.safe_dump(draft, default_flow_style=False)
+        # Key order is kept so the applied protocol does not read as a wholesale
+        # rewrite against the Setup draft.
+        new_yaml = yaml.safe_dump(draft, default_flow_style=False, sort_keys=False)
         row = s.get(ProtocolDraftRow, study_id)
         if row is None:
             row = ProtocolDraftRow(study_id=study_id)
             s.add(row)
         row.yaml = new_yaml
         row.updated_at = deps.now()
+        # The change is a protocol amendment, so it joins the design ledger as an
+        # accepted move with its reason. Otherwise the next "Apply protocol" in
+        # Setup recompiled the ledger and silently reverted it, and nothing
+        # recorded who changed capture or why.
+        setting = ".".join([body.instrument, *map(str, body.path)])
+        reason = " ".join(str(body.rationale or "").split())[:500]
+        turn = ConversationTurn(
+            id=secrets.token_hex(8),
+            study_id=study_id,
+            seq=deps.conversation_seq(s, study_id),
+            role="platform",
+            author="Platform",
+            text=(
+                f"Capture setting {setting} changed to {body.value!r} from the Run "
+                "tab. It applies to participant links created from now on; links "
+                "already issued keep their capture configuration."
+                + (f" Reason: {reason}" if reason else "")
+            ),
+            retrieved_refs=[],
+            recommendations=[],
+            created_at=deps.now(),
+            source="scripted",
+        )
+        s.add(turn)
+        s.flush()
+        s.add(
+            DesignMoveRow(
+                id=f"{turn.id}:{toggle_move['moveId']}",
+                study_id=study_id,
+                turn_id=turn.id,
+                seq=1,
+                kind=toggle_move["kind"],
+                target=toggle_move["target"],
+                proposal=f"Set {setting} to {body.value!r}."
+                + (f" {reason}" if reason else ""),
+                patch=toggle_move["patch"],
+                grounding=[],
+                status="accepted",
+                decided_by="Researcher",
+                decided_at=deps.now(),
+            )
+        )
         s.commit()
         return {"applied": True}
 
@@ -285,7 +355,12 @@ def register(app: FastAPI, deps: ApiDeps):
         row = s.scalar(
             select(EnrollmentToken).where(EnrollmentToken.token == body.token)
         )
-        if row is None or row.revoked_at:
+        if row is None:
+            raise HTTPException(
+                410, "this connection link is invalid or has been revoked"
+            )
+        _require_live_links(row.study_id, request)
+        if row.revoked_at:
             raise HTTPException(
                 410, "this connection link is invalid or has been revoked"
             )

@@ -453,6 +453,34 @@ def _task_text_session_minutes(moves: list[dict]) -> int | None:
     return found
 
 
+def _manual_session_minutes(manual_patch: dict | None) -> int | None:
+    """The session length a checklist or chat study plan states explicitly."""
+    parameters = (manual_patch or {}).get("parameters") or {}
+    value = parameters.get("sessionMinutes")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _manual_questions(manual_patch: dict, moves: list[dict]) -> list[str]:
+    """The plan's research questions, less any the researcher declined.
+
+    A study plan lists every question in its design patch and offers each one
+    after the first as its own ``add-rq`` card. A question whose card was not
+    accepted is not part of the protocol."""
+    questions = [q for q in manual_patch["researchQuestions"] if isinstance(q, str)]
+    offered: dict[str, bool] = {}
+    for move in moves:
+        patch = move.get("patch") or {}
+        if move.get("kind") != "add-rq" or not isinstance(patch.get("value"), str):
+            continue
+        key = " ".join(patch["value"].split()).casefold()
+        offered[key] = offered.get(key, False) or move.get("status") == "accepted"
+    return [
+        question
+        for index, question in enumerate(questions)
+        if offered.get(" ".join(question.split()).casefold(), True)
+    ]
+
+
 def _stated_tern_minutes(moves: list[dict]) -> bool:
     return any(
         move.get("status") == "accepted"
@@ -945,8 +973,13 @@ RECIPE_LABELS: dict[str, str] = {
 }
 
 METRIC_SET_LABELS: dict[str, str] = {
-    "cognitive-load-9": "NASA-TLX cognitive-load measure set",
-    "code-quality-5": "code-quality measure set",
+    # Static measures of the participant's code (metrics/), run after each
+    # session. Not a workload questionnaire: calling this set "NASA-TLX" led
+    # researchers to expect it to disappear when they dropped workload surveys.
+    "cognitive-load-9": "code-complexity metrics, computed from the "
+    "participant's code after each session",
+    "code-quality-5": "code-quality metrics, computed from the participant's "
+    "code after each session",
 }
 
 
@@ -962,12 +995,23 @@ def _template_supplied_notes(
     sections: dict[str, list],
 ) -> list[str]:
     """Plain-language notes, one per item the template brought beyond the researcher."""
+    # Only questions that survived into the draft can have been "brought" by the
+    # template: a manual plan or brief replaces the template's own questions.
     stated = set(sections["researchQuestions"])
+    kept = {
+        rq.get("text")
+        for rq in draft.get("researchQuestions") or []
+        if isinstance(rq, dict)
+    }
     title = _template_title(template_id) or str(template_id or "chosen")
     lead = f"From the {title} template: "
     notes: list[str] = []
     for index, rq in enumerate(skeleton.get("researchQuestions") or [], start=1):
-        if not isinstance(rq, dict) or rq.get("text") in stated:
+        if (
+            not isinstance(rq, dict)
+            or rq.get("text") in stated
+            or rq.get("text") not in kept
+        ):
             continue
         match = re.search(r"(\d+)\s*$", str(rq.get("id") or ""))
         number = match.group(1) if match else str(index)
@@ -1269,7 +1313,9 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
     if manual_patch:
         draft["researchQuestions"] = [
             {"id": f"RQ-{index}", "text": text}
-            for index, text in enumerate(manual_patch["researchQuestions"], start=1)
+            for index, text in enumerate(
+                _manual_questions(manual_patch, moves), start=1
+            )
         ]
         declared = {row["id"] for row in draft["researchQuestions"]}
         draft["analysisPlan"] = (
@@ -1307,13 +1353,26 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
     _dedupe_conditions(draft)
     _canonical_task_conditions(draft)
     if instantiated:
-        warnings.extend(
-            _template_supplied_notes(template_id, skeleton, draft, sections)
+        stated = (
+            {
+                **sections,
+                "researchQuestions": [
+                    *sections["researchQuestions"],
+                    *manual_patch["researchQuestions"],
+                ],
+            }
+            if manual_patch
+            else sections
         )
+        warnings.extend(_template_supplied_notes(template_id, skeleton, draft, stated))
     if text_minutes is not None:
         draft.setdefault("session", {})["durationMinutes"] = text_minutes
     _sync_tern_session_minutes(draft, moves, slot_minutes)
-    if slot_minutes is None and not _stated_tern_minutes(moves):
+    if (
+        slot_minutes is None
+        and not _stated_tern_minutes(moves)
+        and _manual_session_minutes(manual_patch) is None
+    ):
         tern_session = ((draft.get("instruments") or {}).get("tern") or {}).get(
             "session"
         )

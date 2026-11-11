@@ -5,10 +5,10 @@ description = "Ingestion middleware on :8000 - idempotent ingest, gap detection,
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.139.0",
+    "httpx>=0.28.1",
     "analysis",
     "protocol",
     "psycopg[binary]>=3.1.0",
-    "pyjwt[crypto]>=2.13.0",
     "pymupdf>=1.28.0",
     "python-multipart>=0.0.32",
     "sqlalchemy>=2.0.51",

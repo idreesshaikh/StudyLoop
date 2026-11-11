@@ -8,7 +8,6 @@ import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/shell/EmptyState";
 import { RoleGate } from "@/components/shell/RoleGate";
 import { useApi, useSession } from "@/lib/session";
-import { useAuth } from "@/lib/auth.tsx";
 import { useAsync } from "@/lib/useAsync";
 import { memberLabel, viewerIdentity } from "@/lib/memberLabel";
 import { ApiError } from "@/lib/api.ts";
@@ -26,7 +25,6 @@ import {
 export function ProjectHome() {
   const api = useApi();
   const { me, isSolo, loading: meLoading, refresh } = useSession();
-  const { user } = useAuth();
   const navigate = useNavigate();
   const { slug = "" } = useParams();
   const { data, loading, error, reload } = useAsync(() => api.projectHome(slug), [api, slug]);
@@ -47,7 +45,7 @@ export function ProjectHome() {
     return () => { active = false; };
   }, [composing, featured]);
   const names = browserNameStore();
-  const viewer = viewerIdentity(user, me);
+  const viewer = viewerIdentity(me);
   // Two-step confirm for study deletion: first click arms, second deletes.
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -96,6 +94,7 @@ export function ProjectHome() {
   };
 
   const newStudy = async () => {
+    if (creating) return;
     if (!studyName.trim()) {
       setCreateError("Give the study a name to create it.");
       return;
@@ -159,7 +158,9 @@ export function ProjectHome() {
           Back to projects
         </Link>}
         <h1 className="type-title text-text">{data.name}</h1>
-        <p className="type-body text-text-muted">/{data.slug}</p>
+        {/* The address only matters when there is more than one project to
+          * tell apart; alone it is an internal id sitting under the title. */}
+        {!isSolo && <p className="type-body text-text-muted">/{data.slug}</p>}
       </div>
 
       <section className="flex flex-col gap-3">
