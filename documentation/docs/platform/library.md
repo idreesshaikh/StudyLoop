@@ -1,8 +1,14 @@
-# Evidence
+# Literature
 
-The Evidence tab holds the papers used to design a study, their protocol links,
-and related literature. Paper counts and citations describe the collection;
-they do not establish the quality or validity of a study.
+The **Literature** tab holds the papers behind a study, the protocol decisions
+each one supports, and related literature. Paper counts and citations describe
+the collection; they do not establish the quality or validity of a study.
+
+<figure markdown="span">
+  ![Literature tab with a paper input and an empty study collection](../assets/screens/evidence-light.webp#only-light)
+  ![Literature tab with a paper input and an empty study collection](../assets/screens/evidence-dark.webp#only-dark)
+  <figcaption>The Literature tab before papers have been added.</figcaption>
+</figure>
 
 ## Add and find papers
 
@@ -10,13 +16,8 @@ Paste an arXiv or DOI link, or enter its identifier, in **Paper link or identifi
 Choose **Add paper**, or use **Upload PDF** for a researcher-supplied file. Failed
 lookups preserve the input and explain how to try again.
 
-Filter study papers by title, author, year or identifier. Sort by recently added,
-title or publication year. Templates and design recommendations remain available
-in Templates and Setup.
-
-The desktop collection and reader have equal, stable heights. Long collections
-scroll inside the list; long abstracts scroll inside the reader. Author summaries
-keep rows compact, with the full list available through **View all authors**.
+Larger collections can be filtered by title, author, year or identifier and
+sorted by date added, title or publication year.
 
 ## Read and connect
 
@@ -35,30 +36,28 @@ The literature map shows references, later citations and similar work. Select a
 related paper to inspect its details, then choose **Add to study** if it belongs
 in the collection. Citation updates keep the reading pane available.
 
-Use the zoom buttons or Ctrl/Command plus scroll to zoom; ordinary scrolling
-continues through the page. Drag the map background to pan and choose **Fit** to
-frame the visible papers. Arrow keys move between papers; Enter or Space opens
-their details. Map labels remain readable across screen sizes and zoom levels.
+Use the zoom controls, drag the background to pan, or choose **Fit**. Arrow keys
+move between papers; Enter or Space opens their details.
 
 Local development can import the literature corpus with:
 
 ```bash
-uv run python -m middleware corpus-import
+uv run --no-sync python -m middleware corpus-import
 ```
 
 ## Keeping the library current
 
 A refresh searches arXiv and Semantic Scholar for recent metadata and stores
 unseen papers as candidates. It does not fetch PDFs. Candidates are not searchable
-until a researcher accepts them. The Evidence tab shows when the last refresh ran
+until a researcher accepts them. The Literature tab shows when the last refresh ran
 and how many candidates await review; an incomplete or failed refresh is identified.
 
 ```bash
-uv run python -m middleware corpus-refresh --dry-run
-uv run python -m middleware corpus-refresh
-uv run python -m middleware corpus-candidates --limit 20
-uv run python -m middleware corpus-decide --ref arxiv:2610.00000 --decision accept --note "Reviewed title and abstract; relevant to this study area"
-uv run python -m middleware corpus-decide --ref arxiv:2610.00001 --decision reject --note "Model benchmark without developer participants"
+uv run --no-sync python -m middleware corpus-refresh --dry-run
+uv run --no-sync python -m middleware corpus-refresh
+uv run --no-sync python -m middleware corpus-candidates --limit 20
+uv run --no-sync python -m middleware corpus-decide --ref arxiv:2610.00000 --decision accept --note "Reviewed title and abstract; relevant to this study area"
+uv run --no-sync python -m middleware corpus-decide --ref arxiv:2610.00001 --decision reject --note "Model benchmark without developer participants"
 ```
 
 The example references are placeholders; review actual candidates before deciding.
@@ -81,5 +80,5 @@ contact address. No source failure silently counts as a successful refresh.
 Paper metadata includes data from Semantic Scholar and arXiv. Recommendation
 abstracts are omitted from conversation exports and replication kits; this also
 keeps Semantic Scholar abstracts out of those exports. Uploaded researcher files
-remain the researcher's responsibility. Review Semantic Scholar caching and reuse terms before storing or sharing
-abstracts.
+remain the researcher's responsibility. Review Semantic Scholar's caching and
+reuse terms before storing or sharing abstracts.
