@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Barrier
 
 from fastapi.testclient import TestClient
 from middleware.app import create_app
@@ -62,11 +64,28 @@ def test_project_payload_flags_studies_with_a_protocol(client):
         json={"name": "Full", "protocol": MINIMAL_PROTOCOL},
         headers=bearer("alice"),
     ).json()["id"]
-    res = client.get(f"/projects/{slug}", headers=bearer("alice"))
-    assert res.status_code == 200, res.text
-    studies = {s["id"]: s for s in res.json()["studies"]}
-    assert studies[bare]["hasProtocol"] is False
-    assert studies[full]["hasProtocol"] is True
+
+    def flags() -> dict[str, bool]:
+        res = client.get(f"/projects/{slug}", headers=bearer("alice"))
+        assert res.status_code == 200, res.text
+        return {s["id"]: s["hasProtocol"] for s in res.json()["studies"]}
+
+    # A starting protocol is a draft until it is applied.
+    assert flags() == {bare: False, full: False}
+    import yaml
+    from middleware.db import ProtocolDraftRow, make_session_factory
+
+    with make_session_factory(f"sqlite:///{client.db_path}")() as s:
+        s.add(
+            ProtocolDraftRow(
+                study_id=full,
+                yaml=yaml.safe_dump(MINIMAL_PROTOCOL),
+                compilation_id="",
+                updated_at="",
+            )
+        )
+        s.commit()
+    assert flags() == {bare: False, full: True}
 
 
 def test_boot_protocol_is_reported_without_a_saved_draft(tmp_path):
@@ -91,3 +110,54 @@ def test_boot_protocol_is_reported_without_a_saved_draft(tmp_path):
     assert studies[study_id]["hasProtocol"] is True
     with make_session_factory(settings.db_url)() as session:
         assert session.get(ProtocolDraftRow, study_id) is None
+
+
+def test_a_study_keeps_the_name_it_was_given(client):
+    slug = client.post(
+        "/projects", json={"name": "Lab"}, headers=bearer("alice")
+    ).json()["slug"]
+    made = client.post(
+        f"/projects/{slug}/studies",
+        json={"name": "ZZ Audit: Copilot (pilot)"},
+        headers=bearer("alice"),
+    ).json()["id"]
+    listed = client.get("/studies", headers=bearer("alice")).json()
+    assert next(st for st in listed if st["id"] == made)["name"] == (
+        "ZZ Audit: Copilot (pilot)"
+    )
+    summary = client.get(f"/studies/{made}/summary", headers=bearer("alice")).json()
+    assert summary["name"] == "ZZ Audit: Copilot (pilot)"
+
+
+def test_concurrent_study_names_with_the_same_slug_each_get_a_draft(client):
+    headers = bearer("alice")
+    slug = client.post("/projects", json={"name": "Lab"}, headers=headers).json()[
+        "slug"
+    ]
+    names = [
+        f"Python debugging with the same long starting phrase {i}" for i in range(6)
+    ]
+    start = Barrier(len(names))
+
+    def create(name):
+        start.wait(timeout=5)
+        response = client.post(
+            f"/projects/{slug}/studies",
+            json={"name": name, "protocol": MINIMAL_PROTOCOL},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+
+    with ThreadPoolExecutor(max_workers=len(names)) as pool:
+        ids = list(pool.map(create, names))
+
+    assert len(set(ids)) == len(names)
+    for study_id, name in zip(ids, names, strict=True):
+        response = client.post(
+            f"/studies/{study_id}/conversation/compile", json={}, headers=headers
+        )
+        assert response.status_code == 200, response.text
+        study = response.json()["protocol"]["study"]
+        assert study["id"] == study_id
+        assert study["title"] == name
