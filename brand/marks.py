@@ -110,7 +110,7 @@ def macos(tool):
     """Apple's macOS icon grid: a 824-point tile on a 1024 canvas, with its shadow."""
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
-        '<defs><filter id="s" x="-8%" y="-8%" width="116%" height="120%">'
+        '<defs><filter id="s" color-interpolation-filters="sRGB" x="-8%" y="-8%" width="116%" height="120%">'
         '<feDropShadow dx="0" dy=".4" stdDeviation=".45" flood-color="#000" flood-opacity=".3"/></filter></defs>'
         f'<g transform="translate(100 100) scale(25.75)" filter="url(#s)">{TILE.format(id="mac")}</g>'
         f'<g transform="translate(100 100) scale(25.75)">{_lines(tool, INK, ACCENT[tool])}</g></svg>\n'
@@ -119,6 +119,7 @@ def macos(tool):
 
 if __name__ == "__main__":
     out = Path(sys.argv[1])
+    out.mkdir(parents=True, exist_ok=True)
     for tool in GLYPH:
         (out / f"{tool}.svg").write_text(tile(tool))
         (out / f"{tool}-glyph.svg").write_text(glyph(tool))

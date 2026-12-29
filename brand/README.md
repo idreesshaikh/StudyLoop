@@ -55,8 +55,8 @@ and Pillow writes a multi-size `favicon.ico`. Where each tool keeps its files:
 
 | Tool | Files |
 | --- | --- |
-| StudyLoop | `platform/public/favicon.svg` and `favicon.ico`, `docs/assets/favicon.svg`, `docs/overrides/.icons/studyloop/mark.svg`, `platform/src/components/brand/StudyLoopMark.tsx` |
+| StudyLoop | `platform/public/favicon.svg` and `favicon.ico`, `docs/assets/favicon.svg`, `docs/overrides/.icons/studyloop/mark.svg`, `docs/assets/social.png` (shown with shared links), `platform/src/components/brand/StudyLoopMark.tsx` |
 | StudyCode | `extension/media/icon.svg` and `icon.png` (256 px), `extension/media/studycode.svg` (activity bar) |
 | StudyGaze | `studygaze/assets/icon.svg`, `studygaze/build/icon.icns` |
 | StudyBrowser | `studygaze/browser-extension/icons/icon.svg` and `icon16.png` to `icon128.png` (128 px on the macOS grid, as Chrome asks for padding) |
-| StudyTrace, StudyAgent | `studytrace/assets/icon.svg`, `studyagent/assets/icon.svg` |
+| StudyTrace, StudyAgent | `studytrace/assets/icon.svg`, `studyagent/assets/icon.svg`; the JetBrains plug-in takes StudyTrace’s when it is built |

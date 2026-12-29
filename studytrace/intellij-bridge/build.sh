@@ -14,6 +14,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 mkdir -p "$work/classes" "$work/StudyTraceBridge/lib" ../dist
 javac --release 21 -cp "$lib/*" -d "$work/classes" src/studytrace/bridge/BridgeStartup.java
 cp -R resources/META-INF "$work/classes/"
+cp ../assets/icon.svg "$work/classes/META-INF/pluginIcon.svg"
 jar --create --file "$work/StudyTraceBridge/lib/studytrace-bridge.jar" -C "$work/classes" .
 (cd "$work" && zip -qr "$OLDPWD/../dist/studytrace-intellij-bridge.zip" StudyTraceBridge)
 echo "Built dist/studytrace-intellij-bridge.zip"

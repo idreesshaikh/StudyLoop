@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, nativeTheme, protocol, screen, shell, type BrowserWindowConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, protocol, screen, shell, type BrowserWindowConstructorOptions } from 'electron'
 import { promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setupIpc, type IpcContext } from './ipc'
@@ -229,6 +229,7 @@ if (!hasLock) {
     nativeTheme.themeSource = savedAppearance()
     registerMediaProtocol()
     buildMenu()
+    if (!app.isPackaged) app.dock?.setIcon(await nativeImage.createThumbnailFromPath(join(app.getAppPath(), 'build/icon.icns'), { width: 512, height: 512 }))
     app.setAboutPanelOptions({
       applicationName: 'StudyGaze',
       applicationVersion: app.getVersion(),
