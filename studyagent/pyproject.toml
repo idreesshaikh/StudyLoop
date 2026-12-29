@@ -1,0 +1,42 @@
+[project]
+name = "studyagent"
+dynamic = ["version"]
+description = "Record what a study participant and a coding agent did, live, from the agent's own telemetry"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Idrees Razak" }]
+requires-python = ">=3.10"
+dependencies = []  # the standard library only: it runs on the participant's computer next to the agent
+
+[project.urls]
+Repository = "https://github.com/idreesshaikh/StudyLoop/tree/main/studyagent"
+
+[project.scripts]
+studyagent = "studyagent.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/studyagent/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/studyagent"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "B905"]

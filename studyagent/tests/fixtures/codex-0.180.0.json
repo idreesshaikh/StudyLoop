@@ -1,0 +1,6094 @@
+[
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067697482459000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.api_request"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "2446"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "200"
+          }
+         },
+         {
+          "key": "success",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "attempt",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "endpoint",
+          "value": {
+           "stringValue": "/models"
+          }
+         },
+         {
+          "key": "auth.header_attached",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.header_name",
+          "value": {
+           "stringValue": "authorization"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event model-provider/src/models_endpoint.rs:543"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067697643854000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.conversation_starts"
+          }
+         },
+         {
+          "key": "config.legacy_multi_agent_disabled_sources",
+          "value": {
+           "stringValue": "none"
+          }
+         },
+         {
+          "key": "provider_name",
+          "value": {
+           "stringValue": "OpenAI"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "reasoning_effort",
+          "value": {
+           "stringValue": "high"
+          }
+         },
+         {
+          "key": "reasoning_summary",
+          "value": {
+           "stringValue": "auto"
+          }
+         },
+         {
+          "key": "approval_policy",
+          "value": {
+           "stringValue": "on-request"
+          }
+         },
+         {
+          "key": "sandbox_policy",
+          "value": {
+           "stringValue": "read-only"
+          }
+         },
+         {
+          "key": "mcp_servers",
+          "value": {
+           "stringValue": "codex_apps, node_repl, cua_repl"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:14:57.643Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:763"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067697762417000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "thread_start_create_thread"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "2746"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:14:57.762Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067697783249000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_create_turn_context"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "24"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:14:57.783Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067697797302000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.conversation_starts"
+          }
+         },
+         {
+          "key": "config.legacy_multi_agent_disabled_sources",
+          "value": {
+           "stringValue": "none"
+          }
+         },
+         {
+          "key": "provider_name",
+          "value": {
+           "stringValue": "OpenAI"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "reasoning_effort",
+          "value": {
+           "stringValue": "low"
+          }
+         },
+         {
+          "key": "reasoning_summary",
+          "value": {
+           "stringValue": "none"
+          }
+         },
+         {
+          "key": "approval_policy",
+          "value": {
+           "stringValue": "never"
+          }
+         },
+         {
+          "key": "sandbox_policy",
+          "value": {
+           "stringValue": "read-only"
+          }
+         },
+         {
+          "key": "mcp_servers",
+          "value": {
+           "stringValue": ""
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:14:57.797Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:763"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067697797889000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_create_turn_context"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:14:57.797Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067697803961000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "thread_start_total"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "2790"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:14:57.803Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067697815115000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_build_tools"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "17"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:14:57.815Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ },
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067702721053000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_build_tools"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "4929"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:02.721Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ },
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707152294000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.websocket_connect"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "4749"
+          }
+         },
+         {
+          "key": "success",
+          "value": {
+           "stringValue": "true"
+          }
+         },
+         {
+          "key": "auth.header_attached",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.header_name",
+          "value": {
+           "stringValue": "authorization"
+          }
+         },
+         {
+          "key": "auth.retry_after_unauthorized",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "endpoint",
+          "value": {
+           "stringValue": "/responses"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.connection_reused",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.reauth",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.152Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:928"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707152379000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_preconnect"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9393"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.152Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707152752000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_build_prompt"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.152Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707153027000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_after_preconnect"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "skipped"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.153Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707154027000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_total"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9397"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.154Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707154096000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_resolve"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9070"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.154Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707179375000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.websocket_connect"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "4668"
+          }
+         },
+         {
+          "key": "success",
+          "value": {
+           "stringValue": "true"
+          }
+         },
+         {
+          "key": "auth.header_attached",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.header_name",
+          "value": {
+           "stringValue": "authorization"
+          }
+         },
+         {
+          "key": "auth.retry_after_unauthorized",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "endpoint",
+          "value": {
+           "stringValue": "/responses"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.connection_reused",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.reauth",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.179Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:928"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707179415000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_preconnect"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9381"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.179Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707179435000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_build_prompt"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.179Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707185087000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.websocket_request"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "success",
+          "value": {
+           "stringValue": "true"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.connection_reused",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.185Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:980"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ },
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707601055000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.sse_event"
+          }
+         },
+         {
+          "key": "event.kind",
+          "value": {
+           "stringValue": "response.completed"
+          }
+         },
+         {
+          "key": "input_token_count",
+          "value": {
+           "stringValue": "2"
+          }
+         },
+         {
+          "key": "output_token_count",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "cached_token_count",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "cache_write_token_count",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "reasoning_token_count",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "tool_token_count",
+          "value": {
+           "stringValue": "2"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.601Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:1213"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707601118000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_after_preconnect"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "completed"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "421"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.601Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707601124000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_websocket_warmup"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "421"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.601Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067707601245000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_total"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9803"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:07.601Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-b884-7e72-992c-579bcbf211a5"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ },
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067708525303000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.user_prompt"
+          }
+         },
+         {
+          "key": "prompt_length",
+          "value": {
+           "stringValue": "64"
+          }
+         },
+         {
+          "key": "prompt",
+          "value": {
+           "stringValue": "[REDACTED]"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:08.525Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:1260"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067708536987000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.websocket_request"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "success",
+          "value": {
+           "stringValue": "true"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.connection_reused",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:08.536Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:980"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067708710761000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.sse_event"
+          }
+         },
+         {
+          "key": "event.kind",
+          "value": {
+           "stringValue": "response.completed"
+          }
+         },
+         {
+          "key": "error.message",
+          "value": {
+           "stringValue": "The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account."
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:08.710Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a52f-ada7-7ff0-b79b-5d0f1e41307b"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.3-astra"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:1200"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ },
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067727361977000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.conversation_starts"
+          }
+         },
+         {
+          "key": "config.legacy_multi_agent_disabled_sources",
+          "value": {
+           "stringValue": "none"
+          }
+         },
+         {
+          "key": "provider_name",
+          "value": {
+           "stringValue": "OpenAI"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "reasoning_effort",
+          "value": {
+           "stringValue": "high"
+          }
+         },
+         {
+          "key": "reasoning_summary",
+          "value": {
+           "stringValue": "auto"
+          }
+         },
+         {
+          "key": "approval_policy",
+          "value": {
+           "stringValue": "on-request"
+          }
+         },
+         {
+          "key": "sandbox_policy",
+          "value": {
+           "stringValue": "read-only"
+          }
+         },
+         {
+          "key": "mcp_servers",
+          "value": {
+           "stringValue": "codex_apps, node_repl, cua_repl"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:27.361Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:763"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067727367068000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "thread_start_create_thread"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "10"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:27.367Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067727367111000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_create_turn_context"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "1"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:27.367Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067727368783000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.conversation_starts"
+          }
+         },
+         {
+          "key": "config.legacy_multi_agent_disabled_sources",
+          "value": {
+           "stringValue": "none"
+          }
+         },
+         {
+          "key": "provider_name",
+          "value": {
+           "stringValue": "OpenAI"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "reasoning_effort",
+          "value": {
+           "stringValue": "low"
+          }
+         },
+         {
+          "key": "reasoning_summary",
+          "value": {
+           "stringValue": "none"
+          }
+         },
+         {
+          "key": "approval_policy",
+          "value": {
+           "stringValue": "never"
+          }
+         },
+         {
+          "key": "sandbox_policy",
+          "value": {
+           "stringValue": "read-only"
+          }
+         },
+         {
+          "key": "mcp_servers",
+          "value": {
+           "stringValue": ""
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:27.368Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:763"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067727369732000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_create_turn_context"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:27.369Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067727370110000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_build_tools"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:27.370Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067727371741000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "thread_start_total"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "16"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:27.371Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ },
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067732367122000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_build_tools"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "4999"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:32.367Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ },
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067736411623000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.websocket_connect"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "745"
+          }
+         },
+         {
+          "key": "success",
+          "value": {
+           "stringValue": "true"
+          }
+         },
+         {
+          "key": "auth.header_attached",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.header_name",
+          "value": {
+           "stringValue": "authorization"
+          }
+         },
+         {
+          "key": "auth.retry_after_unauthorized",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "endpoint",
+          "value": {
+           "stringValue": "/responses"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.connection_reused",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.reauth",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:36.411Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:928"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067736411672000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_preconnect"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9042"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:36.411Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067736411698000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_build_prompt"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:36.411Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067736414439000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.websocket_request"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "success",
+          "value": {
+           "stringValue": "true"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.connection_reused",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:36.414Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:980"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067736650475000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.sse_event"
+          }
+         },
+         {
+          "key": "event.kind",
+          "value": {
+           "stringValue": "response.completed"
+          }
+         },
+         {
+          "key": "input_token_count",
+          "value": {
+           "stringValue": "2"
+          }
+         },
+         {
+          "key": "output_token_count",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "cached_token_count",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "cache_write_token_count",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "reasoning_token_count",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "tool_token_count",
+          "value": {
+           "stringValue": "2"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:36.650Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:1213"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067736650518000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_after_preconnect"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "completed"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "238"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:36.650Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067736650524000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_websocket_warmup"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "238"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:36.650Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067736650722000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_total"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9281"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:36.650Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2c08-73d0-a639-521a56e2e01e"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "codex-auto-review"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ },
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067737229191000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.websocket_connect"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "1676"
+          }
+         },
+         {
+          "key": "success",
+          "value": {
+           "stringValue": "true"
+          }
+         },
+         {
+          "key": "auth.header_attached",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.header_name",
+          "value": {
+           "stringValue": "authorization"
+          }
+         },
+         {
+          "key": "auth.retry_after_unauthorized",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "endpoint",
+          "value": {
+           "stringValue": "/responses"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.connection_reused",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.reauth",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:37.229Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:928"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067737229203000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_preconnect"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9863"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:37.229Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067737229210000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_build_prompt"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:37.229Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067737229221000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_after_preconnect"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "skipped"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:37.229Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067737229342000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_total"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9863"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:37.229Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067737229358000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.startup_phase"
+          }
+         },
+         {
+          "key": "startup.phase",
+          "value": {
+           "stringValue": "startup_prewarm_resolve"
+          }
+         },
+         {
+          "key": "startup.status",
+          "value": {
+           "stringValue": "ready"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "9603"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:37.229Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:398"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ },
+ {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "0.31.0"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "rust"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "codex_exec"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "0.180.0"
+       }
+      },
+      {
+       "key": "env",
+       "value": {
+        "stringValue": "dev"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "host.name",
+       "value": {
+        "stringValue": "lab-computer.local"
+       }
+      }
+     ],
+     "droppedAttributesCount": 0,
+     "entityRefs": []
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "codex_otel.log_only",
+       "version": "",
+       "attributes": [],
+       "droppedAttributesCount": 0
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067739457343000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.user_prompt"
+          }
+         },
+         {
+          "key": "prompt_length",
+          "value": {
+           "stringValue": "64"
+          }
+         },
+         {
+          "key": "prompt",
+          "value": {
+           "stringValue": "[REDACTED]"
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:39.457Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:1260"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067739462255000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.websocket_request"
+          }
+         },
+         {
+          "key": "duration_ms",
+          "value": {
+           "stringValue": "0"
+          }
+         },
+         {
+          "key": "success",
+          "value": {
+           "stringValue": "true"
+          }
+         },
+         {
+          "key": "auth.env_openai_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.env_codex_api_key_enabled",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "auth.env_refresh_token_url_override_present",
+          "value": {
+           "boolValue": false
+          }
+         },
+         {
+          "key": "auth.connection_reused",
+          "value": {
+           "boolValue": true
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:39.462Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:980"
+       },
+       {
+        "timeUnixNano": "0",
+        "observedTimeUnixNano": "1798067739750059000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": null,
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "codex.sse_event"
+          }
+         },
+         {
+          "key": "event.kind",
+          "value": {
+           "stringValue": "response.completed"
+          }
+         },
+         {
+          "key": "error.message",
+          "value": {
+           "stringValue": "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."
+          }
+         },
+         {
+          "key": "event.timestamp",
+          "value": {
+           "stringValue": "2026-12-23T23:15:39.750Z"
+          }
+         },
+         {
+          "key": "conversation.id",
+          "value": {
+           "stringValue": "01a2a530-2bfc-7712-8e73-fc136f7b8abb"
+          }
+         },
+         {
+          "key": "app.version",
+          "value": {
+           "stringValue": "0.180.0"
+          }
+         },
+         {
+          "key": "auth_mode",
+          "value": {
+           "stringValue": "Chatgpt"
+          }
+         },
+         {
+          "key": "originator",
+          "value": {
+           "stringValue": "codex_exec"
+          }
+         },
+         {
+          "key": "user.account_id",
+          "value": {
+           "stringValue": "user_00000000000000000000000000"
+          }
+         },
+         {
+          "key": "user.email",
+          "value": {
+           "stringValue": "participant@example.org"
+          }
+         },
+         {
+          "key": "terminal.type",
+          "value": {
+           "stringValue": "unknown"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         },
+         {
+          "key": "slug",
+          "value": {
+           "stringValue": "gpt-6.2-sol"
+          }
+         }
+        ],
+        "droppedAttributesCount": 0,
+        "flags": 0,
+        "traceId": "",
+        "spanId": "",
+        "eventName": "event otel/src/events/session_telemetry.rs:1200"
+       }
+      ],
+      "schemaUrl": ""
+     }
+    ],
+    "schemaUrl": ""
+   }
+  ]
+ }
+]
