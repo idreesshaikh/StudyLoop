@@ -323,6 +323,9 @@ body {
   left: 1.1em;
   background-color: var(--sl-muted) !important;
 }
+.md-typeset summary::after {
+  top: 1.05em;
+}
 .md-typeset :is(.warning, .danger) > :is(.admonition-title, summary)::before {
   background-color: var(--sl-caution) !important;
 }
