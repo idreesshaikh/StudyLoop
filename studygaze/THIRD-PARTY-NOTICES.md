@@ -14,7 +14,8 @@ StudyGaze is MIT-licensed. It is built with the work below, each under its own l
 | FFmpeg 9.0, with x264 and x265 | GPL-2.0-or-later |
 | h5py, imageio-ffmpeg, NumPy, pandas | BSD |
 | OpenCV, tzdata | Apache-2.0 |
-| pip, PyObjC, pytz, setuptools, six, tomli | MIT |
+| pip, PyObjC (Mac), jeepney (Linux), pytz, setuptools, six, tomli | MIT |
+| python-xlib (Linux) | LGPL-2.1-or-later |
 | python-dateutil | Apache-2.0 or BSD-3-Clause |
 
 The full licence of each Python package is beside it, in the app under `Contents/Resources/recorder/python/lib/python3.10`.

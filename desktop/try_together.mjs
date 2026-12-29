@@ -34,7 +34,7 @@ const open = async (name, executablePath, args = []) => {
   pages[name].setDefaultTimeout(60_000)
   return app
 }
-const gaze = await open('studygaze', studygaze)
+const gaze = await open('studygaze', studygaze, process.platform === 'linux' ? ['--ozone-platform=x11'] : []) // as it starts itself
 const loop = await open('studyloop', studyloop, [`--user-data-dir=${join(home, 'studyloop')}`])
 try {
   const page = pages.studyloop

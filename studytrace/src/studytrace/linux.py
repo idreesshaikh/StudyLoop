@@ -1,6 +1,7 @@
 """What desktop.py asks of Linux, answered by the X server. This is the only module that imports Xlib.
 
-On Wayland no program may see the windows of others or record the screen without the portal, so a session needs X11."""
+On Wayland the X server that runs there for older apps still answers for the displays and what is shown over them.
+wayland.py has the rest: the others' windows and the video of the screen."""
 
 import contextlib
 import os
@@ -10,10 +11,6 @@ from pathlib import Path
 
 CAPTURE = "x11grab"  # FFmpeg's name for what records the screen
 NOTICE_S = 2.5
-SCREEN_ACCESS = (
-    "This computer is logged in with Wayland, which lets no app see the others' windows. Log out, choose the session "
-    "named X11 or Xorg on the login screen, and log in again."
-)
 TARGET_PX, TARGET_INNER_PX = 30, 5  # Titta's validation target, in pixels (its TARGET_SIZE and a sixth)
 # Windows that are part of the desktop, or that only point at something.
 NOT_APPS = ("DESKTOP", "DOCK", "SPLASH", "TOOLTIP", "NOTIFICATION", "DND")
@@ -26,17 +23,24 @@ def _server():
     return Display()
 
 
-def screen_access() -> bool:
-    """Whether this session's screen can be recorded: it runs on X11."""
+def _wayland():
+    """wayland.py when this computer is logged in with Wayland, else None."""
     if os.environ.get("XDG_SESSION_TYPE") == "wayland" or os.environ.get("WAYLAND_DISPLAY"):
-        return False
+        from . import wayland
+
+        return wayland
+    return None
+
+
+def screen_problem() -> str | None:
+    """Why the screen can't be recorded and what to do about it, None when it can. May ask for the permission."""
     from Xlib.error import DisplayError
 
     try:
         _server()
+        return wayland.problem() if (wayland := _wayland()) else None
     except DisplayError:
-        return False
-    return True
+        return "No screen was found. Record on the computer itself, not over the network."
 
 
 def _values(window, name: str) -> list:
@@ -109,16 +113,24 @@ def displays(display_name: str = "") -> tuple[tuple | None, list]:
     ``device.participant_display`` chooses it. None for it when it is not connected or the name fits more than one."""
     needle = display_name.lower()
     found, others = [], []
-    for m in _monitors():
+    monitors = sorted(_monitors(), key=lambda m: m["box"][:2])
+    boxes = [m["box"] for m in monitors]
+    if wayland := _wayland():  # its own bounds, as those of the windows; with scaling the X server has others
+        boxes = sorted(tuple(screen["box"]) for screen in wayland.desktop()["screens"])
+    for m, box in zip(monitors, boxes, strict=True):
         chosen = needle in m["name"].lower() if needle else m["main"]
-        (found if chosen else others).append(m["box"])
+        (found if chosen else others).append(box)
     return (found[0], others) if len(found) == 1 else (None, others + found)
 
 
 @cache
 def _names() -> dict[str, str]:
     """The installed apps' names, by the class of their windows."""
-    data = [os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share", "/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"]
+    data = [
+        os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share",
+        "/var/lib/flatpak/exports/share",
+        "/var/lib/snapd/desktop",
+    ]
     data += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
     found: dict[str, str] = {}
     for file in (file for folder in data for file in Path(folder).glob("applications/*.desktop")):
@@ -132,12 +144,15 @@ def _names() -> dict[str, str]:
     return found
 
 
-def _app(window) -> dict:
+def _app(pid: int, name: str) -> dict:
     """The app a window belongs to, as ``{"pid", "app", "bundle_id"}``. Linux knows apps by the class of their windows,
     such as ``google-chrome``."""
+    return {"pid": pid, "app": _names().get(name.lower(), name), "bundle_id": name.lower()}
+
+
+def _owner(window) -> dict:
     names = window.get_wm_class() or ("", "")
-    app = names[1] or names[0]
-    return {"pid": _value(window, "_NET_WM_PID", -1), "app": _names().get(app.lower(), app), "bundle_id": app.lower()}
+    return _app(_value(window, "_NET_WM_PID", -1), names[1] or names[0])
 
 
 def _window(number: int):
@@ -149,11 +164,14 @@ def frontmost_app(with_pid: bool = False) -> tuple:
     none)."""
     from Xlib.error import XError
 
-    number = _value(_server().screen().root, "_NET_ACTIVE_WINDOW")
-    try:
-        app = _app(_window(number)) if number else None
-    except XError:  # it closed meanwhile
-        app = None
+    if wayland := _wayland():
+        app = next((_app(w["pid"], w["class"]) for w in wayland.desktop()["windows"] if w["front"]), None)
+    else:
+        number = _value(_server().screen().root, "_NET_ACTIVE_WINDOW")
+        try:
+            app = _owner(_window(number)) if number else None
+        except XError:  # it closed meanwhile
+            app = None
     found = ("", "") if app is None else (app["app"], app["bundle_id"])
     return (*found, None if app is None else app["pid"]) if with_pid else found
 
@@ -166,11 +184,22 @@ def bundle_id(pid: int) -> str:
 def windows() -> list[dict]:
     """The apps' windows on screen, front to back: ``{"pid", "app", "bundle_id", "layer", "box"}``, ``box`` as
     ``[x, y, width, height]`` in pixels with the title bar and without the shadow. Open menus come first, then the
-    windows; ``layer`` is 0 for an ordinary window. Panels, the desktop and hidden windows are left out. Reads only
-    owners and bounds, never titles or contents."""
+    windows; ``layer`` is 0 for an ordinary window. Panels, the desktop and hidden windows are left out. ``adrift`` marks
+    a window whose app isn't told where on the screen it is (Wayland), and so takes its top left for the screen's. Reads
+    only owners and bounds, never titles or contents."""
     from Xlib import X
     from Xlib.error import XError
 
+    if wayland := _wayland():
+        return [
+            {
+                **_app(w["pid"], w["class"]),
+                "layer": w["layer"],
+                "box": w["box"],
+                **({"adrift": True} if w["wayland"] else {}),
+            }
+            for w in wayland.desktop()["windows"]
+        ]
     server = _server()
     root = server.screen().root
     workspace, everywhere = _value(root, "_NET_CURRENT_DESKTOP"), 0xFFFFFFFF
@@ -195,7 +224,7 @@ def windows() -> list[dict]:
             box = [corner.x - left, corner.y - top, size.width + left + right, size.height + top + bottom]
             if min(box[2:]) > 0 and "_NET_WM_STATE_HIDDEN" not in states:
                 layer = 2 if menu else int("_NET_WM_STATE_ABOVE" in states)
-                found.append({**_app(window), "layer": layer, "box": box})
+                found.append({**_owner(window), "layer": layer, "box": box})
         except XError:  # it closed meanwhile
             continue
     return found
@@ -228,6 +257,9 @@ def cover(display_index: int):
         window.clear_area()
         server.sync()
 
+    if _wayland():  # which shows a new window up to 70 ms late: it opens before the flash
+        fill("black")
+        pump(0.2)
     try:
         yield fill
     finally:
@@ -299,12 +331,15 @@ def target(display_index: int):
 
 def capture_input(display: int) -> tuple[list[str], int, int]:
     """FFmpeg's input for a display, counted from one as in ``screens``, and its size in pixels."""
-    if not screen_access():
-        raise RuntimeError(f"The screen can't be recorded. {SCREEN_ACCESS}")
+    if problem := screen_problem():
+        raise RuntimeError(problem)
     monitors = _monitors()
     if not 1 <= display <= len(monitors):
         raise ValueError(f"No display {display} connected")
     x, y, width, height = monitors[display - 1]["box"]
+    if wayland := _wayland():
+        pictures = ["-f", "rawvideo", "-pixel_format", "bgr0", "-video_size", f"{width}x{height}", "-framerate", "30"]
+        return [*pictures, "-i", f"pipe:{wayland.video(width, height)}"], width, height
     source = f"{_server().get_display_name()}+{x},{y}"
     size = ["-framerate", "30", "-video_size", f"{width}x{height}"]
     return ["-f", CAPTURE, "-draw_mouse", "1", *size, "-i", source], width, height

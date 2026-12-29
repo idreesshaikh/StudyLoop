@@ -37,7 +37,7 @@ def test_a_terminal_that_may_not_record_the_screen_is_told_where_to_allow_it(mon
     monkeypatch.setattr(Quartz, "CGPreflightScreenCaptureAccess", lambda: False)
     monkeypatch.setattr(Quartz, "CGRequestScreenCaptureAccess", lambda: asked.append(1) and False)
     check = check_screen()
-    assert check.status == "fail" and "Screen & System Audio Recording" in check.fix
+    assert check.status == "fail" and "Screen & System Audio Recording" in check.detail
     assert asked == [1]  # macOS lists the terminal there once it has asked
     monkeypatch.setattr(Quartz, "CGPreflightScreenCaptureAccess", lambda: True)
     assert check_screen().status == "ok" and asked == [1]

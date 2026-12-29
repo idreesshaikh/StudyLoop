@@ -6,16 +6,18 @@ import sys
 CAPTURE = "avfoundation"  # FFmpeg's name for what records the screen
 NOTICE_S = 2.5
 SCREEN_ACCESS = (
-    "Allow it under System Settings > Privacy & Security > Screen & System Audio Recording, then open the app again."
+    "The screen may not be recorded. Allow it under System Settings > Privacy & Security > Screen & System Audio "
+    "Recording, then open the app again."
 )
 
 
-def screen_access() -> bool:
-    """Whether the app this runs in may record the screen. macOS shows its own dialog the first time."""
+def screen_problem() -> str | None:
+    """Why the app this runs in can't record the screen and what to do about it, None when it can. macOS shows its own
+    dialog the first time."""
     _require_macos("recording the screen")
     from Quartz import CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess
 
-    return bool(CGPreflightScreenCaptureAccess() or CGRequestScreenCaptureAccess())
+    return None if CGPreflightScreenCaptureAccess() or CGRequestScreenCaptureAccess() else SCREEN_ACCESS
 
 
 def _require_macos(what: str) -> None:
@@ -296,8 +298,8 @@ def capture_input(display: int) -> tuple[list[str], int, int]:
     from AppKit import NSScreen
     from Quartz import CGGetActiveDisplayList
 
-    if not screen_access():
-        raise RuntimeError(f"This app may not record the screen. {SCREEN_ACCESS}")
+    if problem := screen_problem():
+        raise RuntimeError(problem)
     monitors = NSScreen.screens()
     if not 1 <= display <= len(monitors):
         raise ValueError(f"No display {display} connected")

@@ -53,6 +53,21 @@ def _default_getter(display_name: str = "") -> Callable[[], tuple]:
     return get
 
 
+def _where_shown(layout: dict, windows: list[dict], ide: str) -> dict:
+    """The layout moved to where the IDE's window is. On Wayland an app isn't told that (``adrift``), and Java takes the
+    window for being at the top left of its screen."""
+    window = next((w for w in windows if w["bundle_id"] == ide and not w["layer"]), {})
+    if not window.get("adrift"):
+        return layout
+    dx, dy = (at - said for at, said in zip(window["box"][:2], layout["frame"][:2]))
+
+    def moved(box: list) -> list:
+        return [box[0] + dx, box[1] + dy, *box[2:]]
+
+    areas = [{**area, "box": moved(area["box"])} for area in layout["areas"]]
+    return {**layout, "frame": moved(layout["frame"]), "areas": areas}
+
+
 def _off_display(row: dict) -> bool:
     """StudyGaze's own window belongs on another display: the researcher's."""
     return row.get("on_participant_display") is False and row.get("bundle_id") not in STUDYGAZE
@@ -207,8 +222,9 @@ class ForegroundLogger:
             self.n_errors += 1
             return
         on_display = rest[0] if rest else None
+        shown = rest[1] if len(rest) > 1 else None
         if self._windows_path:
-            self._log_windows(now, rest[1] if len(rest) > 1 else None)
+            self._log_windows(now, shown)
         current = (name or "", bundle or "", on_display)
         previous, self._layout_row_ms = self._last, now if self._layout_row_ms is None else self._layout_row_ms
         due = self._last_write_ms is not None and now - self._last_write_ms >= self._heartbeat_ms
@@ -223,7 +239,7 @@ class ForegroundLogger:
                 self._ide_since = now
             if self._layout_polled is None or now - self._layout_polled >= LAYOUT_EVERY_MS:
                 self._layout_polled = now
-                self._poll_layout(now)
+                self._poll_layout(now, (shown or {}).get("windows") or [])
 
     def _log_windows(self, now: int, snapshot: dict | None) -> None:
         """One row whenever the windows on the participant display change, and one ``"windows": null`` row when they
@@ -242,7 +258,7 @@ class ForegroundLogger:
             return
         self._windows_key = key
 
-    def _poll_layout(self, now: int) -> None:
+    def _poll_layout(self, now: int, windows: list[dict]) -> None:
         """One layout row when it changed, or one ``"areas": null`` row when it can no longer be known."""
         try:
             layout = self._layout()
@@ -256,6 +272,7 @@ class ForegroundLogger:
             if self._layout_key:
                 self._write_layout({"unix_ms": now, "areas": None}, "")
             return
+        layout = _where_shown(layout, windows, self._ide)
         key = json.dumps([layout["screen"], layout["frame"], layout["areas"]])
         if key != self._layout_key:  # dated from the first snapshot that showed it, never before the last row
             row = {"unix_ms": layout["since_ms"], "screen": layout["screen"], "frame": layout["frame"]}

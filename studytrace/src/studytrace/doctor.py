@@ -59,11 +59,11 @@ def versions() -> Check:
 
 
 def check_screen() -> Check:
-    from .desktop import SCREEN_ACCESS, screen_access
+    from .desktop import screen_problem
 
-    if screen_access():
-        return Check("Screen recording", "ok", "allowed")
-    return Check("Screen recording", "fail", "not allowed for this terminal", SCREEN_ACCESS)
+    if problem := screen_problem():
+        return Check("Screen recording", "fail", problem)
+    return Check("Screen recording", "ok", "allowed")
 
 
 def check_codegrits(cfg: Config) -> Check:

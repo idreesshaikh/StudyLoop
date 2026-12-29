@@ -198,7 +198,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-latest, ubuntu-latest]
+        system: [macos-latest, ubuntu-24.04, ubuntu-latest]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -214,35 +214,29 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Install both with the command from the guide
-        run: |
-          for app in StudyLoop StudyGaze; do FROM="file://$PWD/dist" sh docs/install.sh "$app"; done
-          npm install --no-save --prefix desktop playwright-core
+      - run: npm install --no-save --prefix desktop playwright-core
 
-      - name: Hand a study over on a Mac
+      - name: Install both on a Mac and hand a study over
         # Without recording it: a Mac asks before an app may record the screen, and nobody is here to allow it.
         if: runner.os == 'macOS'
         run: |
+          for app in StudyLoop StudyGaze; do FROM="file://$PWD/dist" sh docs/install.sh "$app"; done
           sleep 10
           pkill -x StudyLoop
           pkill -x StudyGaze
           sleep 3
           node desktop/try_together.mjs /Applications/StudyLoop.app/Contents/MacOS/StudyLoop /Applications/StudyGaze.app/Contents/MacOS/StudyGaze pictures
 
-      - name: Hand a study over on Linux, record a session and send it back
+      - name: Install both on Ubuntu's desktop, hand a study over, record a session and send it back
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy xvfb openbox xdg-utils
-          Xvfb :99 -screen 0 1920x1080x24 &
-          until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.1; done
-          export DISPLAY=:99
-          openbox &
-          node desktop/try_together.mjs ~/.local/share/StudyLoop/StudyLoop.AppImage ~/.local/share/StudyGaze/StudyGaze.AppImage pictures record
+          sh studytrace/tests/install_gnome.sh libgtk-3-0 libnss3 libasound2t64 xdg-utils
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=1  # as on Ubuntu itself
+          sh studytrace/tests/on_gnome.sh sh desktop/try_linux.sh pictures
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: together-${{ runner.os }}
+          name: together-${{ matrix.system }}
           path: pictures
           retention-days: 7

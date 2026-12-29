@@ -46,7 +46,7 @@ jobs:
       - name: Documentation builds without warnings
         run: uv run --no-sync mkdocs build --strict
 
-  # Tobii's software and the screen recording exist for Macs with Apple silicon only.
+  # Tobii's software and the screen recording exist for Macs with Apple silicon and for Linux.
   recorders:
     name: StudyGaze, StudyTrace and StudyAgent on ${{ matrix.system }}
     runs-on: ${{ matrix.system }}
@@ -102,6 +102,39 @@ jobs:
           npm --prefix browser-extension run typecheck
           npm test
           "$STUDYTRACE_PYTHON" -B -m pytest -q tests/*.py
+
+  gnome:
+    name: StudyTrace on the desktop of ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: ubuntu-24.04
+            monitors: --virtual-monitor 1280x1024 --virtual-monitor 1920x1080
+          - system: ubuntu-latest
+            scale: 2
+            scaler: mutter-common-bin
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: |
+          uv sync --project studytrace --frozen
+          sh studytrace/tests/install_gnome.sh ${{ matrix.scaler }}
+
+      - name: Record the screen on GNOME with Wayland
+        working-directory: studytrace
+        env:
+          MONITORS: ${{ matrix.monitors }}
+          SCALE: ${{ matrix.scale }}
+        run: sh tests/on_gnome.sh .venv/bin/python -m pytest -q tests/test_wayland.py tests/test_linux.py
 
   extension:
     name: Extension - typecheck + lint + format + test

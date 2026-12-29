@@ -30,10 +30,10 @@ def recordings_drive(root, minimum_gb):
 
 
 def screen_permission():
-    from studytrace.desktop import SCREEN_ACCESS, screen_access
+    from studytrace.desktop import screen_problem
 
-    if not screen_access():
-        raise RuntimeError(f"StudyGaze may not record the screen. {SCREEN_ACCESS}")
+    if problem := screen_problem():
+        raise RuntimeError(problem)
 
 
 def participant_display_config(cfg, displays, display_index=None):
@@ -303,7 +303,7 @@ def preflight(cfg, args):
         displays = list_displays()
         selected, display = participant_display_config(cfg, displays, args.display_index)
         if not display.is_main:
-            raise RuntimeError("Make the participant screen the main display in macOS before starting.")
+            raise RuntimeError("Make the participant screen the main display before starting.")
         width, height = expected_dimensions(display.width_px, display.height_px, selected.capture.video)
         print(f"{display.name}, recorded at {width} × {height}.", flush=True)
         if selected.capture.gaze == "none":

@@ -1,8 +1,8 @@
 """Which part of an AI chat in Chrome each fixation fell on (``chat_area``): an answer, the code in one, a prompt or the
-composer, from the boxes StudyBrowser reports of the chat in view (``layout`` rows in ``browser/events.jsonl``, from
-StudyBrowser 0.5.0), as Alakmeh, D'Angelo and Fritz (2026) took each Copilot suggestion's box from the page and
-counted the fixations inside it. ``page_parts`` does the same for the parts of any other page, whose layouts come with
-a ``doc``, and with the chat beside them (``chat``) where the page is a study's own prototype that marks its messages."""
+composer, from the boxes StudyBrowser reports of the chat in view (``layout`` rows in ``browser/events.jsonl``), as
+Alakmeh, D'Angelo and Fritz (2026) took each Copilot suggestion's box from the page and counted the fixations inside it.
+``page_parts`` does the same for the parts of any other page, whose layouts come with a ``doc``, and with the chat
+beside them (``chat``) where the page is a study's own prototype that marks its messages."""
 
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ PAGE, BROWSER, UNKNOWN = "page", "browser", "unknown"
 ENDS = ("hidden", "closed", "frozen", "discarded", "left")
 STOP = "browser-watch-stop"  # the end of the recording, on StudyGaze's clock
 LAPSE_MS = 25_000  # a page that is shown sends its layout every 10 s; one not heard from for longer is not believed
-WINDOW_PT = 4  # how far apart each edge of the window Chrome gave and the one macOS logged may be (points)
+WINDOW_PT = 4  # how far apart each edge of the window Chrome gave and the one the system logged may be (points)
+SHADOW_PT = 40  # the widest shadow a browser on Linux may count as part of its window; Chrome's is 10 to 25
 POINTER_PT = 2  # how far outside the window a viewport placed by the pointer may start: their rounding, at zoom 1
 # The most of the window above the page: tabs and toolbar (87 pt in Chrome for Testing 151 on macOS, measured
 # headless), a bookmarks bar and an infobar.
@@ -57,35 +58,51 @@ def _numbers(value, n: int) -> bool:
     return isinstance(value, list) and len(value) == n and all(_number(v) for v in value)
 
 
-def _zoom(row: dict) -> float | None:
-    """The page's zoom when it drew the row. The service worker reads the tab's zoom as the row passes (``zoom``); the
-    page's ``devicePixelRatio`` (``dpr``) is that zoom times the display's scale (1 or 2 on a Mac), as it was when the
-    row was measured, so the zoom is the one of ``dpr / 1``, ``dpr / 2`` or ``dpr / 3`` nearest the worker's."""
-    zoom, dpr = row.get("zoom"), row.get("dpr")
+def _zoom(span: dict, width: float) -> float | None:
+    """The page's zoom when it drew the row, in a window ``width`` points wide. The service worker reads the tab's zoom
+    as the row passes (``zoom``), which is right when the page then fills the window. Else it may have changed since:
+    the page's ``devicePixelRatio`` (``dpr``) is its zoom times the display's scale (1 or 2 on a Mac), as it was when
+    the row was measured, so the zoom is the one of ``dpr / 1``, ``dpr / 2`` or ``dpr / 3`` nearest the worker's."""
+    zoom, dpr = span["zoom"], span["dpr"]
     if not (_number(zoom) and zoom > 0):
         return None
-    if not (_number(dpr) and dpr > 0):
+    if not (_number(dpr) and dpr > 0) or abs(span["view"][0] * zoom - width) <= max(POINTER_PT, zoom):
         return zoom
     return min((dpr / scale for scale in (1, 2, 3)), key=lambda z: abs(z - zoom))
 
 
-def _place(row: dict) -> tuple[float, float, float, str] | None:
+def _shift(win: list, window: dict) -> tuple[float, float] | None:
+    """What to add to a point as a browser counts it to get where it is on the screen, None when the window is not the
+    browser's. On Linux a browser counts its window's shadow as part of it, and on Wayland no app is told where on the
+    screen its windows are (``adrift``), so there only the size tells them apart."""
+    x, y, width, height = window["box"]
+    beside, above = (win[2] - width) / 2, (win[3] - height) / 2  # the shadow, almost the same on every side
+    if not all(-WINDOW_PT <= 2 * shadow <= 2 * SHADOW_PT for shadow in (beside, above)):
+        return None
+    dx, dy = x - win[0] - beside, y - win[1] - above
+    if window.get("adrift"):
+        return dx, dy
+    return (0, 0) if max(abs(dx), abs(dy)) <= WINDOW_PT else None
+
+
+def _place(span: dict, window: dict) -> tuple[float, float, float, str] | None:
     """Where the viewport's top left was on the screen (points) and the zoom, and what placed it: the pointer, whose
     position Chrome gives on the screen in points and in the page in CSS pixels (screen = origin + page x zoom), or else
-    the window, whose viewport fills its width and bottom on macOS. None when neither can: no zoom, the page pinched on
-    the trackpad (``pinch``), or no pointer since the window, the viewport or the zoom changed and the viewport narrower
-    than the window (a side panel, or developer tools docked at the side) or more than ``TOOLBAR_PT`` below its top
-    (developer tools docked at the bottom). The tolerance for rounding grows with the zoom: the viewport's size in CSS
-    pixels is whole."""
-    zoom = _zoom(row)
-    if zoom is None or row.get("pinch", 1) != 1:
+    the window (one ``_shift`` knows), whose viewport fills its width and bottom. None when neither can: no zoom, the
+    page pinched on the trackpad (``pinch``), or no pointer since the window, the viewport or the zoom changed and the
+    viewport narrower than the window (a side panel, or developer tools docked at the side) or more than ``TOOLBAR_PT``
+    below its top (developer tools docked at the bottom). The tolerance for rounding grows with the zoom: the viewport's
+    size in CSS pixels is whole."""
+    wx, wy, ww, wh = window["box"]
+    zoom = _zoom(span, ww)
+    if zoom is None or span["pinch"] != 1:
         return None
-    wx, wy, ww, wh = row["win"]
-    vw, vh = row["view"][0] * zoom, row["view"][1] * zoom
+    vw, vh = span["view"][0] * zoom, span["view"][1] * zoom
     slack = max(POINTER_PT, zoom)
-    pointer = row.get("pointer")
+    pointer = span["pointer"]
     if _numbers(pointer, 4):
-        ox, oy = pointer[0] - pointer[2] * zoom, pointer[1] - pointer[3] * zoom
+        dx, dy = _shift(span["win"], window)
+        ox, oy = pointer[0] - pointer[2] * zoom + dx, pointer[1] - pointer[3] * zoom + dy
         if wx - slack <= ox <= wx + ww - vw + slack and wy - slack <= oy <= wy + wh - vh + slack:
             return ox, oy, zoom, "pointer"
     if abs(vw - ww) <= slack and -slack <= wh - vh <= TOOLBAR_PT:
@@ -145,7 +162,10 @@ def _layout(row: dict, at: float) -> dict | None:
         "end_ms": at + LAPSE_MS,
         "win": win,
         "view": view,
-        "place": _place(row),
+        "zoom": row.get("zoom"),
+        "dpr": row.get("dpr"),
+        "pinch": row.get("pinch", 1),
+        "pointer": row.get("pointer"),
         "parts": [
             {"part": box["part"], "box": box["box"]}
             for box in (_drawn(boxes) if "doc" in row else [])
@@ -180,7 +200,7 @@ def spans(path: Path) -> list[dict]:
     """The layouts StudyBrowser reported, of chats and (with a ``doc``) of other pages, each holding from its time until
     the next from its tab, until that tab's page was hidden, the tab closed, frozen or discarded, the page replaced or
     its route moved to another conversation, until the recording stopped, or for ``LAPSE_MS`` (the page sends its layout every 10 s while shown; one that crashed sends nothing):
-    ``{"tab", "url", "doc", "address", "start_ms", "end_ms", "win", "view", "place", "parts", "chat"}``, oldest first;
+    ``{"tab", "url", "doc", "address", "start_ms", "end_ms", "win", "view", …, "parts", "chat"}``, oldest first;
     ``chat`` is None on a page without one. Only the top frame's rows count (``frameId`` 0, or none from the service worker). A layout row that cannot be used ends the one
     before it. A break in the connection to Chrome ends none: the pages keep their rows until it is back. A linked file
     is not read."""
@@ -233,10 +253,6 @@ def spans(path: Path) -> list[dict]:
     return found
 
 
-def _same(win: list, box: list) -> bool:
-    return all(abs(a - b) <= WINDOW_PT for a, b in zip(win, box, strict=True))
-
-
 def _inside(box: list, x: float, y: float) -> bool:
     return box[0] <= x < box[0] + box[2] and box[1] <= y < box[1] + box[3]
 
@@ -267,10 +283,10 @@ def _area(span: dict, x: float, y: float) -> tuple[str, str, str]:
 
 def under(found: list[dict], windows: list[dict], points) -> list[tuple[dict, float, float, float] | None]:
     """For each gaze point ``(unix_ms, x_norm, y_norm)`` on the participant display, or None: the layout in force then
-    with the point and the display's width in points, where the window on top under it, by the windows logged then
-    (``windows.jsonl``), is a Chromium browser's (``CHROMIUM``) and the one the layout was in; None elsewhere. Of two
-    tabs in that window (side by side in split view), the one whose page the point is on, else the one heard from
-    last."""
+    with where its page was (``place``), the point and the display's width in points, where the window on top under it, by
+    the windows logged then (``windows.jsonl``), is a Chromium browser's (``CHROMIUM``) and the one the layout was in;
+    None elsewhere. Of two tabs in that window (side by side in split view), the one whose page the point is on, else the
+    one heard from last."""
     by_tab: dict = {}
     for span in found:
         by_tab.setdefault(span["tab"], []).append(span)
@@ -293,10 +309,10 @@ def under(found: list[dict], windows: list[dict], points) -> list[tuple[dict, fl
         if top is not None and str(top.get("bundle_id") or "").lower().startswith(CHROMIUM):
             for tab, rows in by_tab.items():
                 j = bisect.bisect_right(starts[tab], unix_ms) - 1
-                if j >= 0 and unix_ms < rows[j]["end_ms"] and _same(rows[j]["win"], top["box"]):
-                    held.append(rows[j])
-        span = max(held, key=lambda row: (_page(row, x, y) is not None, row["start_ms"]), default=None)
-        placed.append(None if span is None else (span, x, y, sw))
+                if j < 0 or unix_ms >= rows[j]["end_ms"] or _shift(rows[j]["win"], top) is None:
+                    continue
+                held.append(({**rows[j], "place": _place(rows[j], top)}, x, y, sw))
+        placed.append(max(held, key=lambda on: (_page(*on[:3]) is not None, on[0]["start_ms"]), default=None))
     return placed
 
 

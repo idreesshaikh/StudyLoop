@@ -34,7 +34,7 @@ Say you want to know whether people understand an article better in light or in 
 
 1. Choose **New Session**. Task and condition are filled in from the schedule.
 2. Switch on **Pilot**, because this is only a try, and **Consent**.
-3. Choose **Start Recording**. The first time, macOS asks whether StudyGaze may record the screen. Allow it, open StudyGaze again and start once more.
+3. Choose **Start Recording**. The first time, macOS asks whether StudyGaze may record the screen. Allow it, open StudyGaze again and start once more. Linux with GNOME asks you to log out and in once, and then which screen to share.
 4. Read an article for a minute, in any program. If you have one display, StudyGaze is hidden meanwhile: click its icon in the Dock to get it back.
 5. Choose **Stop Recording**, then answer the questionnaire as your participant would.
 

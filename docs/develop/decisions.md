@@ -674,19 +674,31 @@ Simulated sessions stay out of every analysis.
   around the same server, less than 100 lines, so there is still one StudyLoop to maintain. The browser version stays for Windows, and
   for servers that participants reach with a link.
 - **Two apps, not one.** The recorder often runs on another computer than the planning: the lab's, beside the tracker. It asks for the
-  right to record the screen, needs X11 on Linux and carries Tobii's software, none of which a person who plans a study should have to
-  accept. Who only records needs no StudyLoop.
+  right to record the screen and carries Tobii's software, neither of which a person who plans a study should have to accept. Who only
+  records needs no StudyLoop.
 - **Together they feel like one.** With both on one computer, **Record in StudyGaze** opens the planned study there, and **Send to
   StudyLoop** brings the sessions back. A page on the web can hold such a link as well, so StudyGaze only takes a study from this computer.
-- **Mac and Linux.** The Tobii software runs on both, and so does every other part. On Linux, a program may only see the windows of others
-  and record the screen without asking under X11. Wayland needs work of its own.
+- **Mac and Linux.** The Tobii software runs on both, and so does every other part.
 - **One command installs either.** A Mac warns about a downloaded app that isn't registered with Apple, which costs 99 dollars a year. It
   doesn't about one that a command fetched, and the command also updates the app.
 
+## Decision 27: on Wayland, ask the desktop
+
+Ubuntu 26.04 has only Wayland, where no program sees the screen or the windows of others by itself.
+
+- **The screen comes from the desktop's own screen sharing,** which asks once. Every program it takes is part of Ubuntu's desktop since
+  22.04, so there is nothing to install. The alternative, a program that runs as administrator, would have to be trusted with everything.
+- **The windows come from a GNOME extension of ours,** 40 lines that give each window's app and place, never its title. GNOME offers no
+  other way. It costs one logout, because GNOME looks for new extensions only at login.
+- **Positions come from GNOME, not from the app.** On Wayland an app isn't told where its window is: Chrome says 0, 0 and counts the
+  window's shadow as part of it. So gaze on a chat or in the IDE is measured from where GNOME says the window is.
+- **StudyGaze itself runs as an app for X11,** because it moves its own window off the participant's screen.
+- **Only GNOME,** Ubuntu's desktop. Another one would need a second extension and its own tests. Others still offer X11, KDE only
+  [up to Plasma 6.7](https://blogs.kde.org/2025/11/26/going-all-in-on-a-wayland-future/).
+
 ## Not built yet
 
-- Recording under Wayland (Decision 26). An eye tracker on Linux is built, but not tried.
-
+- An eye tracker on Linux is built, but not tried. Tobii has no software for Linux on ARM, so StudyGaze doesn't run there either.
 - Prompts to assistants other than ChatGPT, Claude, Claude Code, Codex and a study's own prototype. They are in the screen video, but nobody counts them.
 - Scores for how well people rely on an AI, from their answers before and after its advice [49]. Both answers are in the data.
 - Areas that follow a window that moves. The parts of web pages, of the JetBrains IDE and of AI chats already do.

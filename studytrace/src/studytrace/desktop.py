@@ -10,8 +10,8 @@ if sys.platform == "linux":
 else:
     from . import macos as system
 
-SCREEN_ACCESS, CAPTURE = system.SCREEN_ACCESS, system.CAPTURE
-screen_access, screens, displays = system.screen_access, system.screens, system.displays
+CAPTURE = system.CAPTURE
+screen_problem, screens, displays = system.screen_problem, system.screens, system.displays
 frontmost_app, bundle_id, windows = system.frontmost_app, system.bundle_id, system.windows
 pump, capture_input, keep_awake = system.pump, system.capture_input, system.keep_awake
 
@@ -42,7 +42,7 @@ def front_window_on(pid: int, participant: tuple, others: list, found: list) -> 
 def on_display(participant: tuple, found: list) -> list[dict]:
     """The windows that show on the participant display, front to back, as ``{"app", "bundle_id", "box", "layer"}``
     (``layer``: the window's level, 0 for an ordinary window, more for one kept above them, so that an analysis can
-    leave out another app's floating overlay). Left out: a window wholly inside one in front of it, which no point can
+    leave out another app's floating overlay), and ``adrift`` on Wayland (see ``linux.windows``). Left out: a window wholly inside one in front of it, which no point can
     reach, and a window kept above the others that covers nine tenths of the display or more, which is taken to be a
     transparent overlay."""
     px, py, pw, ph = participant
@@ -64,7 +64,10 @@ def on_display(participant: tuple, found: list) -> list[dict]:
             continue
         if any(inside(w["box"], front["box"]) for front in kept):
             continue
-        kept.append({"app": w["app"], "bundle_id": w["bundle_id"], "box": w["box"], "layer": w.get("layer", 0)})
+        adrift = {"adrift": True} if w.get("adrift") else {}
+        kept.append(
+            {"app": w["app"], "bundle_id": w["bundle_id"], "box": w["box"], "layer": w.get("layer", 0), **adrift}
+        )
     return kept
 
 

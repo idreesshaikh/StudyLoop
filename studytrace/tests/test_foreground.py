@@ -244,6 +244,26 @@ def test_the_ide_layout_is_logged_while_the_ide_is_in_front_when_it_changes(tmp_
     assert later == ["editor", "editor"]  # the known layout stays in force after the unknown stretch
 
 
+def test_on_wayland_the_ide_layout_is_where_the_window_is_not_where_java_says(tmp_path: Path):
+    layouts, ide = Layouts(), "jetbrains-idea"
+    window = {"app": "IntelliJ IDEA", "bundle_id": ide, "layer": 0, "box": [66, 57, 2494, 1383], "adrift": True}
+    menu = {**window, "layer": 2, "box": [70, 90, 200, 300]}
+    log = ForegroundLogger(
+        tmp_path / "foreground.jsonl",
+        4.0,
+        10.0,
+        get_frontmost=lambda: ("IntelliJ IDEA", ide, True, {"screen": [0, 0, 2560, 1440], "windows": [menu, window]}),
+        ide_bundle_id=ide,
+        layout=layouts,
+        layout_path=tmp_path / "ide_layout.jsonl",
+    )
+    for layouts.now in (1_000, 2_000):
+        log.poll_once(layouts.now)
+    (row,) = rows(tmp_path / "ide_layout.jsonl")
+    assert row["frame"][:2] == [66, 57]
+    assert row["areas"] == [{"name": "editor", "box": [366, 112, 1700, 900], "layer": 1}]
+
+
 def test_a_layout_from_an_earlier_session_or_from_before_intellij_came_back_is_not_logged_as_new(tmp_path: Path):
     """The bridge keeps snapshotting for five minutes after the last request and dates a layout from the first snapshot
     that showed it, so a session started right after another gets a ``since_ms`` from that one: the row is dated from

@@ -8,8 +8,8 @@ REPO = Path(__file__).resolve().parents[1]
 
 # What `dependencies` in pyproject.toml puts beside the standard library, by the names Python imports.
 BASE = (
-    "AppKit Cocoa CoreFoundation Foundation PyObjCTools Quartz cv2 dateutil h5py imageio_ffmpeg numpy objc pandas pytz "
-    "six tomli tzdata studytrace"
+    "AppKit Cocoa CoreFoundation Foundation PyObjCTools Quartz cv2 dateutil h5py imageio_ffmpeg jeepney numpy objc pandas "
+    "pytz six tomli tzdata studytrace"
 )
 
 CHECK = """
@@ -25,6 +25,8 @@ import numpy, pandas, cv2, h5py  # they try optional packages themselves
 sys.meta_path.insert(0, Refuse())
 import studytrace
 for module in pkgutil.iter_modules(studytrace.__path__):
+    if module.name == "wayland" and sys.platform != "linux":
+        continue
     importlib.import_module(f"studytrace.{module.name}")
 """
 

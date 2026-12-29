@@ -34,7 +34,8 @@ def _record(command, out: Path, ready: Path, seconds: int, *, defer_finalization
     # Keep draining stdout during shutdown. Waiting before reading could
     # deadlock the encoder on the last fragment. If the supervisor dies,
     # its end of the pipe closes and FFmpeg stops on the next write.
-    with subprocess.Popen(command, stdout=subprocess.PIPE, bufsize=0) as proc:
+    # On Wayland the encoder reads the pictures from a pipe that it has to inherit.
+    with subprocess.Popen(command, stdout=subprocess.PIPE, bufsize=0, close_fds=False) as proc:
         deadline = None
         announced = False
         last_data = time.monotonic()

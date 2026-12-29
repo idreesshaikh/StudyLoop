@@ -15,6 +15,7 @@ dependencies = [
     "imageio-ffmpeg",
     "pyobjc-framework-Quartz; sys_platform == 'darwin'",
     "python-xlib; sys_platform == 'linux'",
+    "jeepney; sys_platform == 'linux'",
     "numpy",
     "pandas",
     "h5py",

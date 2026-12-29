@@ -55,9 +55,10 @@ StudyGaze is then among your apps. The same command updates it.
   Applications. The first time, macOS says that it can't check the app, because it isn't registered with Apple. Choose **Done**,
   then **System Settings → Privacy & Security → Open Anyway**. For Ubuntu and Debian there is
   [StudyGaze.deb](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.deb).
-- **On Linux, StudyGaze needs X11.** Ubuntu 22.04 and 24.04 have it: on the login screen, choose **Ubuntu on Xorg** behind the gear.
-  Systems that only have Wayland, such as Ubuntu 26.04 with GNOME, don't work yet, and StudyGaze says so.
-- **What is tested:** on Linux, recording the screen on a virtual computer, but no eye tracker yet. On a Mac, both.
+- **On Linux, StudyGaze works with GNOME 45 or later,** the standard desktop of Ubuntu since 24.04. Before the first recording you
+  log out and in once, for a small GNOME extension that tells StudyGaze which app is in front, and choose which screen to share.
+  Other desktops need X11: choose the session named **Xorg** or **X11** on the login screen.
+- **What is tested:** on Linux, whole sessions on virtual computers with Ubuntu 24.04 and 26.04, but no eye tracker yet. On a Mac, both.
 
 To record gaze, choose **StudyGaze → Settings → Eye tracking → Add** once. It downloads 270 MB, which includes Tobii's own
 software under Tobii's licence for research use, and needs 2 GB of free space.

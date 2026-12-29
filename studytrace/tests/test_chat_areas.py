@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from studytrace import fixations
-from studytrace.chat_areas import ANSWER_FIELDS, NOWHERE, _place, answers, areas, spans, summary
+from studytrace.chat_areas import ANSWER_FIELDS, NOWHERE, _layout, _place, answers, areas, spans, summary, under
 
 SCREEN = [0, 0, 1512, 982]
 WIN = [100, 50, 1200, 900]  # Chrome's window, in points
@@ -107,27 +107,34 @@ def test_a_layout_holds_until_its_tab_shows_something_else(tmp_path: Path):
     ]
 
 
+def placed(box=WIN, **extra):
+    window = {**CHROME, "box": box}
+    return _place(_layout(layout(0, **{"win": box, **extra}), 0), window)
+
+
 def test_the_page_is_put_on_the_screen_from_the_pointer_or_else_the_window():
     pointer = [100 + 400 * ZOOM, 150 + 200 * ZOOM, 400, 200]  # screen points, then CSS pixels in the page
-    assert _place(layout(0)) == (100, 150, ZOOM, "window")
-    assert _place(layout(0, pointer=pointer)) == (100, 150, ZOOM, "pointer")
+    assert placed() == (100, 150, ZOOM, "window")
+    assert placed(pointer=pointer) == (100, 150, ZOOM, "pointer")
     panel = {"view": [800, 640], "win": WIN}  # a side panel 200 points wide on the left
-    assert _place(layout(0, **panel)) is None  # the window cannot say which side
+    assert placed(**panel) is None  # the window cannot say which side
     on_right = [300 + 400 * ZOOM, 150 + 200 * ZOOM, 400, 200]
-    assert _place(layout(0, **panel, pointer=on_right)) == (300, 150, ZOOM, "pointer")
-    assert _place(layout(0, pointer=[5, 5, 400, 200])) == (100, 150, ZOOM, "window")  # outside the window: stale
-    assert _place(layout(0, zoom=None)) is None  # no zoom from the service worker
+    assert placed(**panel, pointer=on_right) == (300, 150, ZOOM, "pointer")
+    assert placed(pointer=[5, 5, 400, 200]) == (100, 150, ZOOM, "window")  # outside the window: stale
+    assert placed(zoom=None) is None  # no zoom from the service worker
     # The worker read 1.1 as the row passed, after the participant zoomed in: the page drew it at 1.25 (scale 2)
-    assert _place(layout(0, zoom=1.1)) == (100, 150, ZOOM, "window")
-    assert _place(layout(0, dpr=None)) == (100, 150, ZOOM, "window")
-    assert _place(layout(0, pinch=2)) is None  # pinched on the trackpad: the page is not where its boxes say
-    assert _place(layout(0, pinch=1)) == (100, 150, ZOOM, "window")
+    assert placed(zoom=1.1) == (100, 150, ZOOM, "window")
+    assert placed(dpr=None) == (100, 150, ZOOM, "window")
+    assert placed(pinch=2) is None  # pinched on the trackpad: the page is not where its boxes say
+    assert placed(pinch=1) == (100, 150, ZOOM, "window")
     # Developer tools docked at the bottom, 400 points high: the viewport is not at the window's bottom
     docked = {"view": [960, 320]}
-    assert _place(layout(0, **docked)) is None
-    assert _place(layout(0, **docked, pointer=pointer)) == (100, 150, ZOOM, "pointer")
+    assert placed(**docked) is None
+    assert placed(**docked, pointer=pointer) == (100, 150, ZOOM, "pointer")
+    # Linux can draw 1.5 pixels for each point: the page's own ratio is then no zoom
+    assert placed(view=[1200, 800], zoom=1, dpr=1.5) == (100, 150, 1, "window")
     # At zoom 4 a whole number of CSS pixels can be 3 points short of the window: 300.75 is 300
-    assert _place(layout(0, win=[100, 50, 1203, 900], view=[300, 200], zoom=4, dpr=8)) == (100, 150, 4, "window")
+    assert placed([100, 50, 1203, 900], view=[300, 200], zoom=4, dpr=8) == (100, 150, 4, "window")
 
 
 def test_each_fixation_gets_the_part_of_the_chat_under_it(tmp_path: Path):
@@ -172,6 +179,28 @@ def test_each_fixation_gets_the_part_of_the_chat_under_it(tmp_path: Path):
     assert areas(found, on_top({**INTELLIJ, "box": WIN}), [at(2_000, 300, 100)]) == [NOWHERE]
     web_app = on_top({**CHROME, "bundle_id": "com.google.Chrome.app.cadlkienfkclaiaibeoongdcgmdikeeg"})
     assert areas(found, web_app, [at(2_000, 300, 100)]) == [("answer", "a1", "window")]
+
+
+def test_on_linux_a_page_is_where_its_window_is_not_where_the_browser_says(tmp_path: Path):
+    # What Chrome said on GNOME, and where GNOME said its window was
+    plain = {"win": [0, 0, 1000, 700], "zoom": 1, "dpr": 1}
+    x11 = {**plain, "win": [10, 42, 1000, 700], "view": [956, 569], "pointer": [700, 500, 668, 352]}
+    wayland = {**plain, "view": [980, 590], "pointer": [341, 455, 331, 358]}
+    window = {**CHROME, "bundle_id": "google-chrome"}
+
+    def on(row, box, **extra):
+        found = spans(write(tmp_path / "events.jsonl", [layout(0, **row)]))
+        (there,) = under(found, on_top({**window, "box": box, **extra}), [(1, 700 / SCREEN[2], 500 / SCREEN[3])])
+        return there and there[0]["place"]
+
+    assert on(x11, [32, 61, 956, 656]) == (32, 148, 1, "pointer")
+    assert on({**x11, "pointer": None}, [32, 61, 956, 656]) == (32, 148, 1, "window")
+    # On Wayland it takes the corner of its own shadow for the screen's
+    x, y, *_, by = on(wayland, [469, 155, 980, 677], adrift=True)
+    assert (x, by) == (469, "pointer") and abs(y - 242) <= 2
+    assert on({**wayland, "pointer": None}, [469, 155, 980, 677], adrift=True) == (469, 242, 1, "window")
+    assert on(wayland, [469, 155, 980, 677]) is None  # an app that knows where it is: another window
+    assert on(wayland, [469, 155, 700, 677], adrift=True) is None
 
 
 def test_a_page_can_have_a_chat_beside_its_own_parts(tmp_path: Path):

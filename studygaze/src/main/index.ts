@@ -9,6 +9,10 @@ import { hide, toFront, toResearcher } from './windows'
 import type { MenuCommand } from '@shared/study'
 import { MAC } from '@shared/system'
 
+// On Wayland no app may place its own windows, which StudyGaze does as soon as there is a second display. An older one may.
+const X11 = '--ozone-platform=x11'
+if (process.env.WAYLAND_DISPLAY && !process.argv.includes(X11)) process.execve?.(process.execPath, [process.execPath, X11, ...process.argv.slice(1)], process.env)
+
 app.setName('StudyGaze')
 
 const userDataOverride = process.env.STUDYGAZE_USER_DATA

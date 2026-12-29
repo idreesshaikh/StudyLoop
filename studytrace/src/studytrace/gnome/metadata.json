@@ -1,0 +1,8 @@
+{
+  "uuid": "studytrace@idreesshaikh.github.io",
+  "name": "StudyTrace",
+  "description": "Tells StudyGaze and StudyTrace which app is in front and where the windows are, never their titles or contents. Wayland shows this to extensions only.",
+  "url": "https://github.com/idreesshaikh/StudyLoop",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51", "52"],
+  "version": 1
+}

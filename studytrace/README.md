@@ -7,8 +7,8 @@
 StudyTrace records one study session into one folder: the screen video, gaze from a Tobii eye tracker with its calibration and validation, the app in front, and optional IDE, browser and coding-agent
 evidence, all on one checked clock. After the session it finds fixations, checks what was captured, and exports the
 sessions to StudyLoop and to BIDS, with a methods draft. It is the terminal version of the StudyGaze app, which carries
-the same recorder: use whichever you prefer. It needs a Mac with Apple silicon, or Linux with X11, where it is not yet
-tested with an eye tracker.
+the same recorder: use whichever you prefer. It needs a Mac with Apple silicon, or Linux with GNOME 45 or
+later or with X11, where it is not yet tested with an eye tracker.
 
 ## What a session records
 
@@ -16,7 +16,7 @@ tested with an eye tracker.
 | --- | --- | --- |
 | Gaze | Tobii trackers driven by Titta (Pro Spark, Nano, Fusion, Spectrum) | `gaze/gaze.h5`, with calibration and validation records |
 | Screen | screen capture, in checkpoints that survive a crash | `screen.mov` |
-| App in front, windows | macOS, or X11 on Linux | `foreground.jsonl`, `windows.jsonl` |
+| App in front, windows | macOS, GNOME or X11 | `foreground.jsonl`, `windows.jsonl` |
 | JetBrains IDE | CodeGRITS, started and stopped through the included JetBrains bridge | `codegrits_raw/`, `ide_layout.jsonl`, `suggestions.jsonl` |
 | VS Code | StudyCode, following the recording | `vscode/` |
 | Chrome | StudyBrowser, through StudyGaze | `browser/` |
