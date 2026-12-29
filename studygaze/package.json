@@ -14,7 +14,7 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "vitest run",
-    "dist": "uv run --no-project --python '>=3.11' scripts/build_recorder.py && node scripts/build_help.ts && npm run build && electron-builder --mac"
+    "dist": "uv run --no-project --python '>=3.11' scripts/build_recorder.py && node scripts/build_help.ts && npm run build && install-electron && electron-builder --mac --publish never"
   },
   "dependencies": {
     "js-yaml": "^5.6.2",

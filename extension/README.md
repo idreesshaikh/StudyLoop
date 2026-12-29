@@ -12,8 +12,7 @@ StudyTrace recording.
 
 ## Install
 
-Download `studycode-1.0.0.vsix` from the
-[releases page](https://github.com/idreesshaikh/StudyLoop/releases/latest).
+Download [`StudyCode.vsix`](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyCode.vsix).
 In VS Code, select **Extensions: Install from VSIX…**, then choose the file.
 StudyCode is distributed through GitHub Releases rather than the Marketplace.
 

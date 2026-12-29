@@ -4,8 +4,17 @@
 
 <h1 align="center">StudyGaze</h1>
 
-StudyGaze is a Mac app for eye-tracking studies on a screen, free and open source. It calibrates a Tobii eye tracker,
-records the gaze and the screen together, and measures what each participant looked at.
+<p align="center">Eye-tracking studies on your Mac, free and open source.</p>
+
+<p align="center">
+  <a href="https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.dmg">Download for Mac</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="https://github.com/idreesshaikh/StudyLoop">StudyLoop</a>
+</p>
+
+StudyGaze calibrates a Tobii eye tracker, records the gaze and the screen together, and measures what each participant
+looked at.
 
 ![A session in StudyGaze: the screen recording with the gaze on it, a timeline of the apps in front and of two areas, and the measured accuracy](docs/session.webp)
 
@@ -28,10 +37,14 @@ the Tobii Pro Spark. Without one, StudyGaze records the screen alone.
 
 ## Install
 
-StudyGaze runs on Macs with Apple silicon. There is no download yet: [build it](#build), open the `.dmg` and drag it to
-Applications. To record gaze, choose
-**StudyGaze → Settings → Eye tracking → Add** once. It downloads 270 MB, which includes Tobii's own software under
-Tobii's licence for research use, and needs 2 GB of free space.
+StudyGaze runs on Macs with Apple silicon.
+
+1. Download [StudyGaze.dmg](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.dmg), open it and drag StudyGaze to Applications.
+2. Open StudyGaze. The first time, macOS says that it can't check the app, because it isn't registered with Apple. Choose
+   **Done**, then **System Settings → Privacy & Security → Open Anyway**.
+
+To record gaze, choose **StudyGaze → Settings → Eye tracking → Add** once. It downloads 270 MB, which includes Tobii's own
+software under Tobii's licence for research use, and needs 2 GB of free space.
 
 ## Documentation
 
@@ -68,8 +81,7 @@ npm run dev                                   # the app, with live reload
 npm run dist                                  # dist/StudyGaze-<version>-arm64.dmg, with everything it needs inside
 ```
 
-The build is ad-hoc signed: another Mac opens it only after **System Settings → Privacy & Security → Open Anyway**, and
-macOS asks for Screen Recording permission again after every rebuild. With an Apple Developer ID, remove `identity`
+The build is ad-hoc signed, so macOS asks for Screen Recording permission again after every rebuild. With an Apple Developer ID, remove `identity`
 from `electron-builder.yml` and set `notarize` to `true`.
 
 ## Test

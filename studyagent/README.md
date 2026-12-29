@@ -54,11 +54,15 @@ Text is kept according to `--policy`:
 
 A recording keeps the policy it started with. Restarting with another policy into the same folder is refused.
 
-## Use
+## Install
 
 ```sh
 uv tool install "git+https://github.com/idreesshaikh/StudyLoop#subdirectory=studyagent"
+```
 
+## Use
+
+```sh
 # Next to a StudyGaze or StudyTrace session: starts when it starts recording, stops when it stops.
 studyagent record --follow recordings/P01/S01
 

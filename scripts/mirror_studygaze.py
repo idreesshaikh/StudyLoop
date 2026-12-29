@@ -41,6 +41,22 @@ def front_page(readme: str) -> str:
             return match[0]
         return match[1] + (link[3:] if link.startswith("../") else f"studygaze/{link}")
 
+    # GitLab aligns every paragraph and heading to the left; what stands alone in a
+    # div stays centred.
+    top = re.search(
+        r"<p[^>]*>\s*(<img[^>]*>)\s*</p>\s*<h1[^>]*>(.*?)</h1>\s*"
+        r"<p[^>]*>(.*?)</p>\s*<p[^>]*>\s*(.*?)\s*</p>",
+        readme,
+        re.S,
+    )
+    if not top:
+        raise SystemExit("StudyGaze's README has a new top; change this script")
+    logo, name, line, links = top.groups()
+    centred = (
+        f'<div align="center">\n{logo}<br><br>\n<strong>{name}</strong><br>\n'
+        f"{line}<br><br>\n{links}\n</div>"
+    )
+    readme = readme.replace(top[0], centred)
     readme = readme.replace('src="assets/icon.svg"', 'src="logo.png"')
     return re.sub(r"(\]\()([^)\s]+)", up, readme)
 

@@ -4,7 +4,7 @@ All notable changes to StudyCode are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-29
 
 The first release of StudyCode, the study framework's VS Code extension. It
 grew out of TERN, StudyLoop's participant extension, whose history is in this

@@ -7,9 +7,9 @@
 <p align="center">Research how people work with AI, from plan to results.</p>
 
 <p align="center">
+  <a href="https://idreesshaikh.github.io/StudyLoop/demo/">Try the demo</a> ·
   <a href="#install">Install</a> ·
-  <a href="#connect-a-model">Connect a model</a> ·
-  <a href="#from-question-to-results">From question to results</a> ·
+  <a href="#the-tools">The tools</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="https://github.com/idreesshaikh/StudyLoop/blob/main/CONTRIBUTING.md">Contributing</a>
 </p>
@@ -71,14 +71,14 @@ papers that updates itself daily.
 
 ## The tools
 
-| Tool | What it is for |
-| --- | --- |
-| [**StudyLoop Web**](https://github.com/idreesshaikh/StudyLoop/tree/main/platform) | Planning a study, following its sessions and comparing the data |
-| [**StudyGaze**](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze) | Recording the screen, eye movements and questionnaires, with an app on your Mac |
-| [**StudyTrace**](https://github.com/idreesshaikh/StudyLoop/tree/main/studytrace) | Recording the same from the terminal |
-| [**StudyCode**](https://github.com/idreesshaikh/StudyLoop/tree/main/extension) | Recording programming in VS Code, on each participant's own computer |
-| [**StudyBrowser**](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze/browser-extension) | Recording pages and AI chats in Chrome, for StudyGaze |
-| [**StudyAgent**](https://github.com/idreesshaikh/StudyLoop/tree/main/studyagent) | Recording coding agents such as Claude Code and Codex |
+| Tool | What it is for | Get it |
+| --- | --- | --- |
+| [**StudyLoop Web**](https://github.com/idreesshaikh/StudyLoop/tree/main/platform) | Planning a study, following its sessions and comparing the data | [Install](#install), or [try the demo](https://idreesshaikh.github.io/StudyLoop/demo/) |
+| [**StudyGaze**](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze) | Recording the screen, eye movements and questionnaires, with an app on your Mac | [Download for Mac](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.dmg) |
+| [**StudyTrace**](https://github.com/idreesshaikh/StudyLoop/tree/main/studytrace) | Recording the same from the terminal | [Install](https://github.com/idreesshaikh/StudyLoop/tree/main/studytrace#install) |
+| [**StudyCode**](https://github.com/idreesshaikh/StudyLoop/tree/main/extension) | Recording programming in VS Code, on each participant's own computer | [Download for VS Code](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyCode.vsix) |
+| [**StudyBrowser**](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze/browser-extension) | Recording pages and AI chats in Chrome | Comes with StudyGaze |
+| [**StudyAgent**](https://github.com/idreesshaikh/StudyLoop/tree/main/studyagent) | Recording coding agents such as Claude Code and Codex | [Install](https://github.com/idreesshaikh/StudyLoop/tree/main/studyagent#install) |
 
 They are all in this repository. Each recorder works alone, and StudyLoop Web also takes
 [recordings from other tools](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/reference/recorders.md) and results you enter

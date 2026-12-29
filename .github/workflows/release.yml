@@ -105,6 +105,7 @@ jobs:
         run: |
           npm ci
           npm run package
+          mv studycode-*.vsix ../StudyCode.vsix  # one name, so that a link to the latest release keeps working
 
       - name: Create GitHub Release
         env:
@@ -115,4 +116,47 @@ jobs:
           case "$TAG" in *-rc.*) FLAGS="--prerelease" ;; esac
           gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 ||
             gh release create "$TAG" --repo "${{ github.repository }}" --verify-tag --title "StudyLoop ${TAG#v}" $FLAGS --generate-notes
-          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber dist/*.whl extension/studycode-*.vsix
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber dist/*.whl StudyCode.vsix
+
+  mac:
+    name: StudyGaze (.dmg)
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: studygaze/package-lock.json
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Build the bridge for JetBrains IDEs
+        # Built against the oldest version it supports, "since-build" in its plugin.xml.
+        run: |
+          curl -fsSLo idea.dmg https://download.jetbrains.com/idea/idea-2026.1-aarch64.dmg
+          echo "90f2aeca3fd0173102b3d2734ad863602bb17146c317fe2d88b0618fd47ea600  idea.dmg" | shasum -a 256 -c
+          hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/idea" idea.dmg
+          PATH="$JAVA_HOME_21_arm64/bin:$PATH" studytrace/intellij-bridge/build.sh "$RUNNER_TEMP/idea/IntelliJ IDEA.app"
+          rm idea.dmg
+
+      - name: Build StudyGaze and try its recorder
+        working-directory: studygaze
+        run: |
+          uv python install 3.10
+          npm ci
+          npm run dist
+          APP="dist/mac-arm64/StudyGaze.app"
+          codesign --verify --deep --strict "$APP"
+          PYTHONPATH="$APP/Contents/Resources/recorder/studytrace/src" "$APP/Contents/Resources/recorder/python/bin/python3.10" -m studytrace.cli --help
+          mv dist/StudyGaze-*.dmg ../StudyGaze.dmg
+
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" --repo "${{ github.repository }}" --clobber StudyGaze.dmg

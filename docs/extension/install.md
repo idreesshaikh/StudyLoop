@@ -14,7 +14,7 @@ computer: VS Code for the web cannot open the study folder.
 
 ## Install StudyCode
 
-1. **Get the file.** Use the `studycode-1.0.0.vsix` file your researcher sends.
+1. **Get the file.** Use the `StudyCode.vsix` file your researcher sends.
 2. **Install it.** In VS Code, run **Extensions: Install from VSIX…** from the
    Command Palette and choose the file. It appears in the Extensions view as
    **StudyCode**.
