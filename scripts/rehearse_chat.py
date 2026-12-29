@@ -9,6 +9,10 @@ a second reading of the transcript lists what was asked twice, ignored or made u
     uv run --no-sync --env-file .env.local python scripts/rehearse_chat.py \\
         --base http://127.0.0.1:8123 --out .research-artifacts/chat/before
 
+With ``--people scripts/rehearsals/chat/published.json`` they bring the question and the
+practical limits of ten published human-AI studies, and the plan is compared with what
+the authors did. A difference is a reason to look, not always a mistake.
+
 Simulated people are a regression check, never evidence about researchers.
 """
 
@@ -34,6 +38,8 @@ MEASURE_WORDS = {
     "own": ("statement", "own", "trust", "beaut"),
     "understand": ("understand", "comprehen"),
     "workload": ("tlx", "workload"),
+    "quiz": ("quiz", "score", "correct", "test", "understand"),
+    "security": ("secur",),
 }
 
 PLAY = """You play a researcher who plans a study with an assistant in a web tool. Stay
@@ -287,13 +293,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", default="http://127.0.0.1:8123")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--people", type=Path, default=PEOPLE)
     parser.add_argument("--who", nargs="*", help="only these researchers")
     parser.add_argument("--simulator", default="mistral-medium-latest")
     parser.add_argument("--judge", default="mistral-medium-latest")
     parser.add_argument("--limit", type=int, default=14, help="messages at most")
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
-    people = json.loads(PEOPLE.read_text())
+    people = json.loads(args.people.read_text())
     people = [p for p in people if not args.who or p["id"] in args.who]
 
     def one(person: dict) -> dict:

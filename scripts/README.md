@@ -23,6 +23,7 @@ them are made up: the results are regression checks, never evidence about resear
 |---|---|
 | `check_understanding.py` | Compares what a model notes from 36 messages with what a careful person would; about 36 requests a model |
 | `rehearse_chat.py` | Lets 16 simulated researchers talk to a running server and checks the plan each ends up with |
+| `rehearse_chat.py --people scripts/rehearsals/chat/published.json` | The same with the questions of ten published human-AI studies; the plan is compared with what the authors did |
 | `check_design_models.py` | Checks that a model's replies can be compiled into a protocol |
 
 ## Literature and designs
