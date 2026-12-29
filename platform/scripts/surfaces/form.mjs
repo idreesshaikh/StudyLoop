@@ -304,7 +304,7 @@ export default async function form({ base, post, study, fromTemplate, open, plac
         const look = () => {
           const shown = [...document.querySelectorAll(".dialog-scrim")].map((el) => getComputedStyle(el)).filter((css) => css.visibility === "visible");
           window.dims.push(shown.reduce((sum, css) => sum + Number(css.opacity), 0));
-          if (performance.now() < until) requestAnimationFrame(look);
+          if (performance.now() < until || window.dims.length <= 20) requestAnimationFrame(look); // a slow computer draws few in that time
         };
         look();
       });
