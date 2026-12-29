@@ -1,9 +1,6 @@
-# StudyLoop web app
+# StudyLoop Web
 
-The researcher web app of StudyLoop.
-
-The researcher interface for study design, protocol review, participant setup,
-literature, and data export. Built with React, TypeScript, Vite, and Tailwind.
+Where researchers plan a study, follow its sessions and compare the data. Built with React, TypeScript, Vite, and Tailwind.
 
 Start the middleware on port 8000, then run:
 

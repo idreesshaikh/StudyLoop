@@ -10,6 +10,7 @@ Run each from the repository root with `uv run --no-sync python scripts/NAME`;
 | `verify.py` | Runs every offline check and records what was checked ([verification](../docs/develop/verification.md)) |
 | `build_release.py` | Builds the wheel that researchers install, installs it in a fresh environment and starts it there |
 | `check_workspace_config.py` | Checks that every package is covered by the workspace and every setting is documented; run by CI |
+| `mirror_studygaze.py` | Writes the repository that holds only StudyGaze, StudyTrace and StudyAgent, from the last commit here |
 | `docs_screenshots.mjs` | Takes the pictures in the documentation from the example study; run with `node` |
 
 ## The design conversation

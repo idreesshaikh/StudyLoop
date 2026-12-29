@@ -1,141 +1,120 @@
 <p align="center">
-  <img src="platform/public/favicon.svg" alt="" width="64" height="64">
+  <img src="https://raw.githubusercontent.com/idreesshaikh/StudyLoop/main/platform/public/favicon.svg" alt="" width="96" height="96">
 </p>
 
 <h1 align="center">StudyLoop</h1>
 
-<p align="center">Design, run, and analyse studies of developers working with AI.</p>
+<p align="center">Research how people work with AI, from plan to results.</p>
 
 <p align="center">
-  <a href="#quickstart">Quickstart</a> ·
+  <a href="#install">Install</a> ·
   <a href="#connect-a-model">Connect a model</a> ·
-  <a href="#the-workflow">Workflow</a> ·
+  <a href="#from-question-to-results">From question to results</a> ·
   <a href="#documentation">Documentation</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="https://github.com/idreesshaikh/StudyLoop/blob/main/CONTRIBUTING.md">Contributing</a>
 </p>
 
-StudyLoop helps researchers run studies of developers working with and without AI.
-**PHOENIX**, the researcher web app, turns a research question into a protocol and
-shows the data it produces. **TERN**, a VS Code extension, runs that protocol with
-each participant and records what it allows.
+StudyLoop is a framework of tools for studies of people at a computer, with or without AI.
+In **StudyLoop Web** you plan the study in a conversation and compare what was recorded. In
+between, you record the sessions with the tools that fit. Everything runs on your own
+computer, without an account.
 
-![PHOENIX Setup with the study design conversation beside the protocol draft](documentation/docs/assets/screens/setup.webp)
+![The design conversation beside the study's protocol](https://raw.githubusercontent.com/idreesshaikh/StudyLoop/main/docs/assets/screens/setup.webp)
 
-## Quickstart
+## Install
 
-Install Git, [Node.js 22.13+ or a newer LTS release](https://nodejs.org/en/download),
-and [uv](https://docs.astral.sh/uv/getting-started/installation/). StudyLoop uses
-Python 3.12, which uv can install for you.
-
-```sh
-git clone https://github.com/idreesshaikh/human-ai-studies-framework.git
-cd human-ai-studies-framework
-uv sync --package middleware --no-dev --frozen
-npm --prefix platform ci
-npm --prefix platform run build
-uv run --no-sync python scripts/run_demo.py
-```
-
-Open <http://127.0.0.1:8000> and select **Example: Copilot and bug fixing
-(synthetic data)**. The example needs no account, API key, or VS Code extension,
-and every session in it is simulated. Ctrl+C stops the server and removes its temporary data.
-[Explore the example study](documentation/docs/get-started/example-study.md)
-
-### Keep your own studies
-
-Stop the example, copy the settings file once, then start the regular server.
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings its own
+Python:
 
 ```sh
-cp .env.example .env.local
-uv run --no-sync --env-file .env.local python -m middleware
+uv tool install https://github.com/idreesshaikh/StudyLoop/releases/download/v1.1.0/studyloop-1.1.0-py3-none-any.whl
+studyloop
 ```
 
-In PowerShell, use `Copy-Item .env.example .env.local` for the first line. The
-sample settings listen on your own machine and save studies in `.study-data/`.
-Templates, direct protocol entry, recruitment planning, and exports work without a
-model. The bundled literature index fills in the background on the first run.
-[Server configuration](documentation/docs/reference/configuration.md)
+Your browser opens with an empty list of studies. To look around first, open a finished
+example study, in which everybody is simulated:
+
+```sh
+studyloop example
+```
+
+It works on macOS, Windows and Linux.
+[More about installing, updating and your studies' folder](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/get-started/index.md)
 
 ## Connect a model
 
-The design conversation needs a language model. Edit `.env.local`, then restart the
-server with the same `--env-file` command. Keep credentials in that local file,
-which Git ignores.
+The design conversation needs a language model of your choice: Mistral, OpenAI, Google
+Gemini, any provider with the same interface, or a program such as Ollama on your own
+computer. Open **Settings**, choose the provider and the model, and paste your key.
+StudyLoop tries the model before it uses it.
 
-**Mistral.** In Mistral Studio, open **API Keys**, choose **New key**, and copy it
-into `.env.local`. StudyLoop uses its default Mistral model unless you set
-`LLM_MODEL`. [Mistral's API key guide](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key)
+The provider receives the text of the conversation and the summaries of the published
+studies shown beside it, never recordings or participants' data. Everything else works
+without a model. [Which model to choose](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/reference/model-providers.md)
 
-```dotenv
-LLM_API_KEY=your-mistral-key
-```
+## From question to results
 
-**Ollama on your machine.** [Install Ollama](https://ollama.com/download), start it,
-and pull a model such as [`qwen2.5:7b`](https://ollama.com/library/qwen2.5:7b) with
-`ollama pull qwen2.5:7b`.
+A study has five pages, in the order you need them.
 
-```dotenv
-LLM_BASE_URL=http://127.0.0.1:11434/v1
-LLM_MODEL=qwen2.5:7b
-LLM_API_KEY=
-```
-
-**Another OpenAI-compatible provider.** Set `LLM_BASE_URL` to the provider's HTTPS
-API base, `LLM_API_KEY` to its key, and `LLM_MODEL` to the exact model ID. Choose a
-chat model that supports JSON output through `response_format: json_object`.
-
-Hosted providers receive the text of the design conversation and the retrieved
-literature. Keep participant details out of design prompts and review your
-provider's data terms. When the bundled library has little on a topic, a design
-turn also sends a few keywords from your messages to Semantic Scholar; set
-`MIDDLEWARE_LIVE_SEARCH=0` to stop that.
-[All model settings and troubleshooting](documentation/docs/reference/model-providers.md)
-
-## The workflow
-
-A study has five tabs in PHOENIX, in the order you usually need them.
-
-| Tab | What you do |
+| Page | What you do |
 | --- | --- |
-| **Setup** | Describe the study in the design conversation, start from a template, or enter the details directly. Review the compiled protocol and apply it: Plan, Run and Data need it |
-| **Literature** | Collect the papers behind your design and link them to protocol decisions |
-| **Plan** | State your assumptions and save a recruitment estimate against the protocol |
-| **Run** | Create participant links and give participants the TERN extension. Capture starts after consent |
-| **Data** | Inspect capture coverage, record pilot and inclusion decisions, and export data, a notebook, or a replication kit |
+| **Protocol** | Plan the study in a conversation, start from a template or fill in the form, then review and apply the protocol |
+| **Literature** | Keep the papers behind the design |
+| **Plan** | Work out how many participants the study needs |
+| **Run** | Add participants, watch their sessions arrive and decide which ones count |
+| **Data** | Compare the measures by condition and export everything |
 
-Participants on other machines need a server they can reach over HTTPS and a TERN
-build that matches your study. [Give participants TERN](documentation/docs/platform/give-participants-tern.md)
+What the conversation asks, every number and every warning follow
+[published rules, each with its source](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/platform/how-the-assistant-plans.md), so
+they are the same with every model. Similar studies come from a library of about 33,000
+papers that updates itself daily.
 
-Sample-size estimates depend on your assumptions. TERN's editor and tool signals are
-observations whose error rates have not been measured, so they need independent
-validation before you draw conclusions about AI use, and they cannot show that a
-control group stayed free of AI. Synthetic sessions are excluded from default
-research exports and estimates.
-[Scope and limits](documentation/docs/reference/scope.md)
+## The tools
+
+| Tool | What it is for |
+| --- | --- |
+| [**StudyLoop Web**](https://github.com/idreesshaikh/StudyLoop/tree/main/platform) | Planning a study, following its sessions and comparing the data |
+| [**StudyGaze**](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze) | Recording the screen, eye movements and questionnaires, with an app on your Mac |
+| [**StudyTrace**](https://github.com/idreesshaikh/StudyLoop/tree/main/studytrace) | Recording the same from the terminal |
+| [**StudyCode**](https://github.com/idreesshaikh/StudyLoop/tree/main/extension) | Recording programming in VS Code, on each participant's own computer |
+| [**StudyBrowser**](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze/browser-extension) | Recording pages and AI chats in Chrome, for StudyGaze |
+| [**StudyAgent**](https://github.com/idreesshaikh/StudyLoop/tree/main/studyagent) | Recording coding agents such as Claude Code and Codex |
+
+They are all in this repository. Each recorder works alone, and StudyLoop Web also takes
+[recordings from other tools](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/reference/recorders.md) and results you enter
+yourself.
+
+## Limits
+
+StudyLoop plans studies in which one person at a time works at a computer. Its sample
+sizes depend on the assumptions shown beside them. StudyCode's signals of AI use have no
+measured error rates, so they are a reason to look and not proof, and they can't show that
+nobody used AI. Simulated sessions never enter a real study.
+[Scope and limits](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/reference/scope.md)
 
 ## Documentation
 
-- **Researchers:** [Get started](documentation/docs/get-started/index.md), then
-  [design a study](documentation/docs/platform/index.md),
-  [plan recruitment](documentation/docs/platform/planning.md),
-  [run it](documentation/docs/platform/participants.md), and
-  [read the data](documentation/docs/platform/data.md).
-- **Participants:** [install and connect TERN](documentation/docs/extension/install.md)
-  and [see what it captures](documentation/docs/extension/captured-data.md).
-- **Reference:** [architecture](docs/architecture.md),
-  [planner methods](docs/planner.md), [scope](docs/scope.md), and
-  [server configuration](documentation/docs/reference/configuration.md).
+**Guide**, at the top of every page in StudyLoop, opens the whole documentation. It is also
+[in this repository](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/index.md):
 
-To read the guide as a site, run `uv sync --all-packages --group docs --frozen`,
-then `uv run --no-sync mkdocs serve -f documentation/mkdocs.yml`.
+- **Researchers:** [get started](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/get-started/index.md),
+  [design a study](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/platform/index.md),
+  [plan recruitment](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/platform/planning.md),
+  [add participants](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/platform/participants.md) and
+  [compare the data](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/platform/data.md)
+- **Participants:** [install StudyCode](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/extension/install.md) and
+  [what it records](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/extension/captured-data.md)
+- **Whoever runs a server:** [run StudyLoop on a server](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/reference/configuration.md)
+- **People who record with StudyGaze:** [run a study](https://github.com/idreesshaikh/StudyLoop/blob/main/studygaze/docs/running-a-study.md)
+- **Developers:** [architecture](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/develop/architecture.md),
+  [design decisions](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/develop/decisions.md) and
+  [contributing](https://github.com/idreesshaikh/StudyLoop/blob/main/CONTRIBUTING.md)
 
-## Contributing, licence, and citation
+## Help, licence and citation
 
-Read the [contributing guide](CONTRIBUTING.md) before you open a pull request, and
-report vulnerabilities through the [security policy](SECURITY.md). If a setup step
-fails, [open an issue](https://github.com/idreesshaikh/human-ai-studies-framework/issues/new/choose)
-with your operating system, your Python and Node versions, and the command and
-error. Use synthetic data in reproductions.
+If something fails, [open an issue](https://github.com/idreesshaikh/StudyLoop/issues/new/choose) with your operating system, the
+output of `studyloop --version` and the message, but without participants' data. Report
+vulnerabilities through the [security policy](https://github.com/idreesshaikh/StudyLoop/blob/main/SECURITY.md).
 
-StudyLoop is available under the [MIT License](LICENSE). If you use it in research,
-cite the software and record the revision you ran: see [CITATION.cff](CITATION.cff).
+StudyLoop is available under the [MIT License](https://github.com/idreesshaikh/StudyLoop/blob/main/LICENSE). If you use it in research,
+[cite it](https://github.com/idreesshaikh/StudyLoop/blob/main/CITATION.cff) with the version you ran.

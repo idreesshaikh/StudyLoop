@@ -1,0 +1,175 @@
+# Architecture
+
+The protocol connects the researcher's intended study to capture and analysis.
+The web app helps build it; the remaining tools consume it.
+
+The supported product is a live, protocol-driven study. Optional producers
+send measurements to the same ingest contract.
+
+Python packages use a `src/` layout. For example, `middleware/app.py` below
+means [middleware/src/middleware/app.py](https://github.com/idreesshaikh/StudyLoop/blob/main/middleware/src/middleware/app.py).
+
+```mermaid
+flowchart TB
+    subgraph Researcher
+        Web["Web workspace<br/>platform/"]
+        Templates["Study templates<br/>templates/"]
+    end
+    subgraph Server
+        API["API and access control<br/>middleware/app.py · routes/ · auth.py"]
+        Compiler["Compiler and validation<br/>compiler.py · protocol/"]
+        DB[("Study storage<br/>SQLite or PostgreSQL")]
+    end
+    Web --> API
+    Templates --> Compiler
+    API --> Compiler
+    API <--> DB
+    API -->|approved configuration| StudyCode["Participant capture<br/>extension/"]
+    StudyCode -->|events and surveys| API
+    External["Optional producers<br/>agent-capture/ · metrics/"] -->|measurements| API
+    API -->|protocol and dataset| Analysis["Notebook and reports<br/>analysis/"]
+```
+
+## Design
+
+### Boundaries
+
+The code follows a small MVC-style split rather than a framework-specific
+layering rule:
+
+- **Models** are the protocol objects in `protocol/`, SQLAlchemy persistence
+  models in `middleware/src/middleware/db.py`, and HTTP wire models in
+  `middleware/src/middleware/schemas.py`.
+- **Controllers** are the FastAPI endpoints in `middleware/src/middleware/routes/`.
+  They authenticate requests, validate input, run a transaction and shape the
+  response. Rules that more than one of them needs belong in service modules.
+- **Views** are the React components in `platform/src/`; they consume API
+  responses and do not own study or database rules.
+- **Services and adapters** are the modules beside the routes, such as `compiler`,
+  `enrollment`, `study_advice`, `literature` and `designs`, and the packages
+  `analysis`, `agent-capture` and `metrics`. They can be tested without a browser.
+
+```mermaid
+flowchart LR
+    View[React views<br/>platform/] -->|HTTP JSON| Controller[FastAPI controllers<br/>middleware/routes/]
+    Controller --> Services[Services and adapters]
+    Services --> Models[Protocol and database models]
+    Protocol[protocol/] --> Models
+    Optional[Optional producers<br/>agent-capture · metrics] -->|events| Controller
+```
+
+`app.py` is the composition root: it builds the shared dependencies and registers
+each route group from `routes/`. Give a new feature its own route module only when
+the group has a clear service boundary; splitting a function merely to reduce a
+line count would hide, rather than remove, coupling.
+
+### The design conversation
+
+The conversation's memory is a plan, not the chat. A language model reads messages and
+words replies; everything a study's quality depends on is computed.
+
+```mermaid
+flowchart LR
+    Message[Message] --> Understand["understand<br/>the model notes what it says"]
+    Understand --> Plan[("The plan<br/>study_plan.py")]
+    Plan --> Advice["study_advice.py<br/>next question, numbers, warnings"]
+    Library[("literature.py")] --> Say
+    Advice --> Say["say<br/>the model words the reply"]
+    Say --> Reply[Reply]
+```
+
+| Module | Responsibility |
+| --- | --- |
+| `design_assistant.py` | One message in, one reply and the changed plan out |
+| `design_dialogue.py` | The model's three jobs, each with its own prompt: `understand` what was said, `suggest` what was left open, `say` the reply. Checks what comes back |
+| `study_advice.py` | [The rules](../platform/how-the-assistant-plans.md): what to ask next, what to choose, what to warn about. No model |
+| `study_plan.py` | The plan: what the researcher said, what was suggested and why. Turns it into a protocol draft the way the form does |
+| `literature.py` | The [literature library](../reference/literature-library.md) and its search |
+| `assistant.py` | The connection to the provider |
+| `preferences.py` | What the Settings page saves |
+
+Each turn that changes the plan stores the whole plan, so the latest one that stands is
+the plan, and undoing a change is rejecting its turn. The routes generate the reply before
+they open a write transaction and then save message, reply and plan together. If no reply
+comes, nothing is saved and the message goes back into the box.
+
+`compiler.py` turns the plan into YAML and checks it through `protocol/loader.py`. Nothing
+becomes a study's protocol until the researcher applies the reviewed draft. A study
+started from a template keeps the template as its unapplied draft.
+
+`designs.py` makes the protocols of the Templates page. Each design in
+`templates/designs.yaml` is a short plan that goes through the same rules and the same
+compiler as a conversation's plan. The compiler lays a plan over one of two skeletons in
+`templates/registry/`, for the same people or for separate groups, which hold the parts no
+plan states, such as the study's phases.
+
+## Capture and storage
+
+`protocol/assignment.py` assigns task/condition blocks. `capture.py` and
+`derive.py` produce the capture configuration and session manifest.
+`middleware/enrollment.py` issues and redeems participant links. A link stores
+the protocol it was issued under, and pairing and each session's capture settings
+come from that copy, so a later change applies only to links issued after it.
+
+```mermaid
+sequenceDiagram
+    participant R as Researcher
+    participant S as Server
+    participant T as StudyCode
+    R->>S: Approve protocol and create participant link
+    T->>S: Redeem link
+    S-->>T: Assignment, consent and capture settings
+    Note over T: Participant reviews consent before recording
+    T->>S: Events with session, source and sequence
+    S-->>T: Inserted, duplicate and flagged counts
+    R->>S: Export this study
+    S-->>R: Scoped dataset and notebook
+```
+
+`extension/src/core/` holds capture logic; `extension/src/vscode/` connects it
+to the editor. Optional external tools consume the same session identity.
+Each producer owns a sequence stream; `(sessionId, source, seq)` identifies
+an event and makes replay idempotent.
+
+`middleware/db.py` defines tables and schema upgrades. `ingest_core.py` inserts
+events and metrics. `auth.py` checks the researcher's token.
+`SessionOpen` and `SessionBlock` map sessions to studies. Per-study reads use
+`_session_scope`; `_joined_rows` applies it before dataset, notebook, and
+replication-kit export. Only a single-user boot-protocol study may adopt unmapped
+legacy sessions.
+
+StudyCode telemetry excludes source and clipboard text. External transcript policies
+can allow content; workspace snapshots store source locally. The language model
+receives the design conversation and the summaries of published studies, never
+participants' rows. Semantic Scholar receives search words only.
+
+## Planning and analysis
+
+`analysis/planner.py` provides pure analytic and seeded simulation power calculations. `POST /studies/{id}/plan` checks them against the recorded protocol and stores an immutable protocol snapshot/hash. Protocol v6 declares typed event-linked measures and survey wording/scales; the extension captures instrument version/hash, pre-task covariates and session tool provenance. Real pilot tags and audit decisions are recorded with identity/date, and the pilot update returns before/after recruitment and variance intervals. See [planner methods and limits](planner.md).
+
+`analysis/dataset.py` prepares the joined dataset. Recipes register required
+events and metrics in `analysis/core.py`. `runner.py` checks the plan and writes
+tables, figures, and reports. `notebook.py` supplies a notebook and dictionary;
+`protocol/export.py` packages a reproducible replication kit.
+
+`GET /studies/{id}/data-bundle` (`middleware/export_bundle.py`) exports collected
+data as a deterministic zip: one UTF-8 CSV per event type, the joined timeline
+(`events/all.json`), one row per session with its order, decision, protocol
+version and measured values (`sessions.csv`), the applied `protocol.yaml`, each version sessions ran under
+(`protocols/`), a data dictionary, uploaded files, and `manifest.json`. The manifest records the format version, protocol id, version
+and sha256, event schema versions, each participant's condition, whether its rows are
+simulated (only the example study's are), and a sha256 per member. The bundle's own
+`README.md` documents the layout. The platform offers it in the Data tab and the
+study header's Export menu.
+
+Analysis dataset views omit whole pilot and researcher-excluded sessions. Raw exports preserve real pilot rows, decisions, and instrument/session provenance. Data bundles and replication kits include a JSON/Markdown design card, which reports recorded assumptions and audit signals without rating validity. Re-run lineage comparisons authorize both studies and never pool data automatically.
+
+## Where maintenance is needed
+
+Keep route handlers thin and access-control tests at their feature boundary.
+Keep optional producers out of the server's hard dependencies. Protocol `phases` remains for schema
+compatibility; there is no phase-transition service.
+
+The model and paper services are tested with fixtures. Tests do not establish
+live-provider availability or methodological validity. See
+[contributing](https://github.com/idreesshaikh/StudyLoop/blob/main/CONTRIBUTING.md) for reproducible checks.

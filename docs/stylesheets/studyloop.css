@@ -1,0 +1,395 @@
+/*
+ * StudyLoop documentation theme: Material for MkDocs in the app's own look, a plain page, soft tiles, the system
+ * font and one blue. Values come from platform/src/styles/tokens.css; change them there first, then mirror them here.
+ *
+ * Material sets 1rem = 20px, and body text is 0.8rem (16px). Sizes inside .md-typeset are in em, so they scale with it.
+ */
+
+:root {
+  --sl-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --sl-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --sl-radius-tile: 0.8rem; /* 16px */
+  --sl-radius-control: 0.4rem; /* 8px */
+}
+
+[data-md-color-scheme="default"] {
+  color-scheme: light;
+  --sl-page: #ffffff;
+  --sl-tile: #f5f5f7;
+  --sl-ink: #1d1d1f;
+  --sl-muted: #66666b;
+  --sl-faint: #8a8a8f;
+  --sl-line: rgb(0 0 0 / 0.09);
+  --sl-fill: rgb(0 0 0 / 0.055);
+  --sl-accent: #0066cc;
+  --sl-accent-wash: #e9f2fd;
+  --sl-caution: #8a5300;
+  --sl-critical: #c41e16;
+  --sl-selection: #cce4ff;
+  --sl-string: #1f7a35;
+  --sl-number: #4a3aa7;
+  --sl-lifted: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 4px 12px rgb(0 0 0 / 0.08), 0 16px 40px rgb(0 0 0 / 0.16);
+}
+
+[data-md-color-scheme="slate"] {
+  color-scheme: dark;
+  --sl-page: #141415;
+  --sl-tile: #1f1f21;
+  --sl-ink: #f5f5f7;
+  --sl-muted: #aeaeb2;
+  --sl-faint: #7f7f84;
+  --sl-line: rgb(255 255 255 / 0.1);
+  --sl-fill: rgb(255 255 255 / 0.08);
+  --sl-accent: #5aacff;
+  --sl-accent-wash: #1f3044;
+  --sl-caution: #ffb340;
+  --sl-critical: #ff8078;
+  --sl-selection: #1f4f82;
+  --sl-string: #4fd968;
+  --sl-number: #9085e9;
+  --sl-lifted: 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 4px 12px rgb(0 0 0 / 0.35), 0 16px 40px rgb(0 0 0 / 0.5);
+}
+
+/* Material reads these; both schemes map to the tokens above. */
+[data-md-color-scheme] {
+  --md-text-font-family: var(--sl-font);
+  --md-code-font-family: var(--sl-mono);
+  --md-default-fg-color: var(--sl-ink);
+  --md-default-fg-color--light: var(--sl-muted);
+  --md-default-fg-color--lighter: var(--sl-faint);
+  --md-default-fg-color--lightest: var(--sl-line);
+  --md-default-bg-color: var(--sl-page);
+  --md-default-bg-color--light: var(--sl-page);
+  --md-default-bg-color--lighter: var(--sl-tile);
+  --md-default-bg-color--lightest: var(--sl-tile);
+  --md-primary-fg-color: var(--sl-page);
+  --md-primary-fg-color--light: var(--sl-page);
+  --md-primary-fg-color--dark: var(--sl-page);
+  --md-primary-bg-color: var(--sl-ink);
+  --md-primary-bg-color--light: var(--sl-muted);
+  --md-accent-fg-color: var(--sl-accent);
+  --md-accent-fg-color--transparent: var(--sl-fill);
+  --md-accent-bg-color: var(--sl-page);
+  --md-accent-bg-color--light: var(--sl-page);
+  --md-typeset-color: var(--sl-ink);
+  --md-typeset-a-color: var(--sl-accent);
+  --md-typeset-mark-color: var(--sl-selection);
+  --md-typeset-table-color: var(--sl-line);
+  --md-typeset-table-color--light: transparent;
+  --md-typeset-kbd-color: var(--sl-page);
+  --md-typeset-kbd-accent-color: var(--sl-line);
+  --md-typeset-kbd-border-color: var(--sl-faint);
+  --md-code-fg-color: var(--sl-ink);
+  --md-code-bg-color: var(--sl-tile);
+  --md-code-hl-color: var(--sl-accent);
+  --md-code-hl-color--light: var(--sl-accent-wash);
+  --md-code-hl-keyword-color: var(--sl-accent);
+  --md-code-hl-string-color: var(--sl-string);
+  --md-code-hl-number-color: var(--sl-number);
+  --md-code-hl-constant-color: var(--sl-number);
+  --md-code-hl-special-color: var(--sl-number);
+  --md-code-hl-function-color: var(--sl-ink);
+  --md-code-hl-name-color: var(--sl-ink);
+  --md-code-hl-variable-color: var(--sl-ink);
+  --md-code-hl-operator-color: var(--sl-muted);
+  --md-code-hl-punctuation-color: var(--sl-muted);
+  --md-code-hl-comment-color: var(--sl-muted);
+  --md-code-hl-generic-color: var(--sl-muted);
+  --md-admonition-fg-color: var(--sl-ink);
+  --md-admonition-bg-color: var(--sl-tile);
+  --md-footer-fg-color: var(--sl-ink);
+  --md-footer-fg-color--light: var(--sl-muted);
+  --md-footer-fg-color--lighter: var(--sl-muted);
+  --md-footer-bg-color: var(--sl-page);
+  --md-footer-bg-color--dark: var(--sl-page);
+  --md-shadow-z1: none;
+  --md-shadow-z2: none;
+  --md-shadow-z3: var(--sl-lifted);
+}
+
+body {
+  background-color: var(--sl-page);
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background-color: var(--sl-selection);
+}
+:focus-visible {
+  outline: 2px solid var(--sl-accent);
+  outline-offset: 2px;
+}
+
+/* Bar ------------------------------------------------------------------- */
+
+.md-header,
+.md-header--shadow {
+  box-shadow: none;
+}
+.md-header__topic:first-child {
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+.md-header__button.md-logo svg {
+  width: auto;
+  height: 1.1rem;
+  fill: var(--sl-ink);
+}
+.md-logo .sl-mark-line {
+  stroke: var(--sl-ink);
+}
+.md-logo .sl-mark-lead {
+  fill: var(--sl-accent);
+}
+.md-source__fact {
+  color: var(--sl-muted);
+}
+@media screen and (min-width: 60em) {
+  .md-search__form,
+  .md-search__form:hover {
+    border-radius: var(--sl-radius-control);
+    background-color: var(--sl-fill);
+  }
+  .md-search__input,
+  .md-search__icon[for="__search"] {
+    color: var(--sl-ink);
+  }
+  .md-search__input::placeholder {
+    color: var(--sl-muted);
+  }
+}
+
+/* Page ------------------------------------------------------------------ */
+
+.md-grid {
+  max-width: 66rem;
+}
+.md-content__inner {
+  padding-bottom: 2rem;
+}
+.md-nav {
+  font-size: 0.7rem;
+}
+.md-nav__link {
+  color: var(--sl-muted);
+}
+.md-nav__link:is(:hover, :focus-visible) {
+  color: var(--sl-ink);
+}
+/* The open page is marked as in the app's bar: ink and weight. */
+.md-nav__item .md-nav__link--active,
+.md-nav__item .md-nav__link--active code,
+.md-nav__title,
+.md-nav--primary > .md-nav__list > .md-nav__item--section > .md-nav__link {
+  color: var(--sl-ink);
+  font-weight: 600;
+}
+.md-nav--primary .md-nav__title,
+.md-nav--secondary .md-nav__title {
+  box-shadow: 0 0 0.4rem 0.4rem var(--sl-page);
+}
+
+/* Reading type ---------------------------------------------------------- */
+
+.md-typeset {
+  font-size: 0.8rem;
+  line-height: 1.6;
+  letter-spacing: -0.006em;
+}
+.md-typeset :is(h1, h2, h3, h4) {
+  color: var(--sl-ink);
+  font-weight: 600;
+  text-wrap: balance;
+}
+.md-typeset h1 {
+  margin: 0 0 0.5em;
+  font-size: 2.125em;
+  line-height: 1.125;
+  letter-spacing: -0.022em;
+}
+.md-typeset h1 + p {
+  font-size: 1.125em;
+  line-height: 1.5;
+  color: var(--sl-muted);
+}
+.md-typeset h2 {
+  margin: 2.2em 0 0.6em;
+  font-size: 1.375em;
+  line-height: 1.25;
+  letter-spacing: -0.017em;
+}
+.md-typeset h3 {
+  margin: 1.8em 0 0.4em;
+  font-size: 1.0625em;
+  line-height: 1.35;
+  letter-spacing: -0.012em;
+}
+.md-typeset h4 {
+  margin: 1.6em 0 0.4em;
+  font-size: 1em;
+}
+.md-typeset :is(p, ul, ol, dl, blockquote) {
+  max-width: 40em;
+}
+.md-typeset :is(.grid, .tabbed-set, .admonition, details, td) :is(p, ul, ol) {
+  max-width: none;
+}
+.md-typeset strong {
+  font-weight: 600;
+}
+.md-typeset a {
+  text-decoration: none;
+}
+.md-typeset a:is(:hover, :focus-visible) {
+  color: var(--sl-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+.md-typeset blockquote {
+  padding: 0;
+  border: 0;
+  color: var(--sl-muted);
+}
+
+/* Code ------------------------------------------------------------------ */
+
+.md-typeset code {
+  font-size: 0.86em;
+}
+.md-typeset :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: 0.25rem;
+  background-color: var(--sl-fill);
+  word-break: break-word;
+}
+.md-typeset td > code {
+  white-space: nowrap;
+  word-break: normal;
+}
+.md-typeset pre > code {
+  padding: 1em 1.2em;
+  border-radius: var(--sl-radius-tile);
+}
+.md-clipboard {
+  color: var(--sl-faint);
+}
+
+/* Tables, notes, pictures: one soft tile each, no outlines --------------- */
+
+.md-typeset table:not([class]) {
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  font-size: 0.875em;
+}
+.md-typeset table:not([class]) th {
+  min-width: 6rem;
+  color: var(--sl-muted);
+  font-weight: 500;
+}
+.md-typeset table:not([class]) :is(th, td) {
+  padding: 0.7em 1.4em 0.7em 0;
+}
+.md-typeset table:not([class]) tbody tr:hover {
+  background-color: transparent;
+  box-shadow: none;
+}
+.md-typeset :is(.admonition, details) {
+  padding: 0 1.2em;
+  border: 0;
+  border-radius: var(--sl-radius-tile);
+  box-shadow: none;
+  font-size: 0.875em;
+}
+.md-typeset :is(.admonition-title, summary) {
+  margin: 0 -1.2em;
+  padding: 1em 1.2em 0 2.9em;
+  border: 0;
+  background-color: transparent !important;
+  font-weight: 600;
+}
+.md-typeset :is(.admonition-title, summary)::before {
+  top: 1.05em;
+  left: 1.1em;
+  background-color: var(--sl-muted) !important;
+}
+.md-typeset :is(.warning, .danger) > :is(.admonition-title, summary)::before {
+  background-color: var(--sl-caution) !important;
+}
+.md-typeset .danger > :is(.admonition-title, summary)::before {
+  background-color: var(--sl-critical) !important;
+}
+.md-typeset :is(.admonition-title, summary) + * {
+  margin-top: 0.25em;
+}
+.md-typeset :is(.admonition, details) > :last-child {
+  margin-bottom: 1.1em;
+}
+.md-typeset details:not([open]) > summary {
+  padding-bottom: 1em;
+}
+.md-typeset :is(p, figure) > img:not(.twemoji) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  border-radius: var(--sl-radius-tile);
+  box-shadow: 0 0 0 1px var(--sl-line);
+}
+.md-typeset p:has(> img:only-child),
+.md-typeset figure {
+  max-width: none;
+  margin: 1.8em 0;
+}
+.md-typeset figcaption {
+  max-width: 40em;
+  margin: 0.8em 0 0;
+  color: var(--sl-muted);
+  font-size: 0.875em;
+  font-style: normal;
+}
+.md-typeset .grid {
+  grid-gap: 0.7rem;
+}
+.md-typeset .grid.cards > :is(ul, ol) > li {
+  padding: 1.1em 1.25em;
+  border: 0;
+  border-radius: var(--sl-radius-tile);
+  background-color: var(--sl-tile);
+}
+.md-typeset .grid.cards > :is(ul, ol) > li:is(:hover, :focus-within) {
+  box-shadow: none;
+}
+.md-typeset .grid.cards > :is(ul, ol) > li > hr {
+  display: none;
+}
+.md-typeset .grid.cards > :is(ul, ol) > li > :first-child {
+  margin-top: 0;
+}
+.md-typeset .grid.cards > :is(ul, ol) > li > :last-child {
+  margin-bottom: 0;
+}
+
+/* Footer ---------------------------------------------------------------- */
+
+.md-footer__title,
+.md-footer__link {
+  font-weight: 500;
+}
+.md-footer-meta,
+.md-copyright,
+.md-copyright__highlight {
+  color: var(--sl-muted);
+}
+.md-top {
+  background-color: var(--sl-tile);
+  color: var(--sl-ink);
+}
+.md-top:is(:hover, :focus) {
+  background-color: var(--sl-tile);
+  color: var(--sl-accent);
+}
+@media print {
+  .md-typeset a {
+    color: inherit;
+  }
+}

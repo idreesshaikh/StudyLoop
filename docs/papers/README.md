@@ -1,8 +1,9 @@
 # Literature seeds
 
-Source records used by corpus import and template review. The tables are parsed
-by the importer; preserve their links and file identifiers. Source summaries
-are discovery context, not independent verification of methodological validity.
+Papers that the templates and the first version of StudyLoop were built on. Every
+literature library starts with them, and MeasureMap samples from them. The tables are read
+by `middleware/literature.py`: keep their links and file identifiers. The summaries say why
+a paper is here. They are no judgement of its methods.
 
 `corpus-index.json` records harvested metadata; refresh it with
 `scripts/corpus_harvest.py`. PDFs are ignored and are not required at runtime.

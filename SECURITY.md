@@ -2,7 +2,7 @@
 
 ## Report privately
 
-Use [GitHub private vulnerability reporting](https://github.com/idreesshaikh/human-ai-studies-framework/security/advisories/new).
+Use [GitHub private vulnerability reporting](https://github.com/idreesshaikh/StudyLoop/security/advisories/new).
 If unavailable, contact a maintainer through their GitHub profile. Provide the
 affected version and a minimal synthetic reproduction. Never put credentials,
 participant records, consent materials, or private source code in public issues.
@@ -17,7 +17,7 @@ Unauthenticated mode is for local use on a trusted machine. Configure access
 controls before sharing an instance. Passing tests do not constitute a security
 or ethics certification.
 
-TERN excludes source text, keystrokes, and clipboard content. Optional transcript
+StudyCode excludes source text, keystrokes, and clipboard content. Optional transcript
 and snapshot tools have separate content policies. Review their configuration,
 selected files, and participant consent before enabling them. Filename checks
 cannot detect secrets embedded in otherwise legitimate source files.
@@ -25,6 +25,10 @@ cannot detect secrets embedded in otherwise legitimate source files.
 The model receives the design conversation and retrieved literature, not
 participant event rows. Study reads and exports require project-scoped access.
 Operators are responsible for storage, access, and retention arrangements.
+
+StudyGaze and StudyTrace record the whole screen and keep the video in the folder you choose.
+They upload nothing and don't encrypt it, so turn on FileVault. StudyAgent keeps no text
+unless you ask for it.
 
 ## Retention
 

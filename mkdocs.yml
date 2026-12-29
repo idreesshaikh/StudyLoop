@@ -1,0 +1,154 @@
+site_name: StudyLoop
+site_description: Research how people work with AI, from plan to results.
+site_url: https://idreesshaikh.github.io/StudyLoop/
+repo_url: https://github.com/idreesshaikh/StudyLoop
+repo_name: idreesshaikh/StudyLoop
+edit_uri: blob/main/docs/
+
+# docs/ holds the site's pages. The literature corpus, the calibration freeze and
+# the theme's icons live beside them but are not pages; the ignored private
+# folders exist only in a maintainer's checkout.
+exclude_docs: |
+  /overrides/
+  /papers/
+  /calibration-freeze.json
+  /examples/
+  /experiments/
+  /private/
+  /superpowers/
+
+theme:
+  name: material
+  custom_dir: docs/overrides
+  favicon: assets/favicon.svg
+  icon:
+    logo: studyloop/mark
+    repo: fontawesome/brands/github
+  # The reader's own system font, as in the app: nothing is downloaded.
+  font: false
+  # Light by default; the toggle switches to dark and the site remembers it.
+  palette:
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark theme
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light theme
+  # The whole researcher's path stays visible in the sidebar, so there are no
+  # top tabs: sections are always open, every page is listed (a section's index
+  # page is an ordinary first item, not a hidden heading link), and each page
+  # shows where it sits and links to the previous and next one.
+  features:
+    - navigation.instant
+    - navigation.path
+    - navigation.sections
+    - navigation.footer
+    - navigation.top
+    - toc.follow
+    - content.code.annotate
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+extra_css:
+  - stylesheets/studyloop.css
+
+validation:
+  omitted_files: warn
+  unrecognized_links: warn
+  anchors: warn
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.snippets
+  - pymdownx.tabbed:
+      alternate_style: true
+  - attr_list
+  - toc:
+      permalink: true
+      permalink_title: Link to this section
+  - md_in_html
+  - tables
+  - footnotes
+  - def_list
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/idreesshaikh/StudyLoop
+  generator: false
+
+copyright: Copyright &copy; 2026 Idrees Razak and contributors. Released under the MIT License.
+
+# The researcher's path: install, design, plan, run, read the data. StudyCode's own
+# guide for participants, the reference and the developer notes follow.
+nav:
+  - Home: index.md
+  - Get started:
+    - Install StudyLoop: get-started/index.md
+    - Explore the example study: get-started/example-study.md
+    - Your first study: get-started/first-study.md
+  - Design a study:
+    - The Protocol page: platform/index.md
+    - Design conversation: platform/design-conversation.md
+    - How the assistant plans: platform/how-the-assistant-plans.md
+    - Templates: platform/templates.md
+    - Studies of people and AI: platform/human-ai.md
+    - Enter the details directly: platform/manual-entry.md
+    - Questionnaires: platform/questionnaires.md
+    - Literature: platform/library.md
+    - Review and apply the protocol: platform/protocol-draft.md
+  - Plan:
+    - Plan recruitment: platform/planning.md
+    - Non-compliance sensitivity: platform/non-compliance.md
+  - Run:
+    - Record with StudyGaze: platform/record-with-studygaze.md
+    - Participant links: platform/participants.md
+    - Give participants StudyCode: platform/give-participants-studycode.md
+    - Review sessions: platform/sessions.md
+    - Sessions without AI: platform/control-arm-review.md
+  - Data:
+    - Compare measurements and export: platform/data.md
+  - StudyCode for participants:
+    - About StudyCode: extension/index.md
+    - Install and connect: extension/install.md
+    - Run a session: extension/using.md
+    - Captured data: extension/captured-data.md
+    - Privacy: extension/privacy.md
+  - Reference:
+    - Connect a model: reference/model-providers.md
+    - The literature library: reference/literature-library.md
+    - Run StudyLoop on a server: reference/configuration.md
+    - Add a study design: reference/designs.md
+    - Add a recorder: reference/recorders.md
+    - Scope and limits: reference/scope.md
+    - Report against the empirical standards: reference/reporting-standards.md
+    - Glossary: reference/glossary.md
+  - Develop:
+    - Architecture: develop/architecture.md
+    - Design decisions: develop/decisions.md
+    - Interface design: develop/design.md
+    - Planner methods: develop/planner.md
+    - Evidence mapping contract: develop/evidence-mapping.md
+    - Evidence-linked methods: develop/evidence-workflow.md
+    - Evidence evaluation: develop/research-evaluation.md
+    - Measure mapping: develop/measure-mapping.md
+    - Verification: develop/verification.md
+    - Example walkthrough: develop/demo-walkthrough.md

@@ -1,11 +1,51 @@
 cff-version: 1.2.0
-message: "If you use StudyLoop in your research, please cite this software."
-title: StudyLoop
+message: "If you use StudyLoop or one of its tools in your research, please cite this software. If you recorded gaze, cite Titta and I2MC as well."
+title: "StudyLoop: a framework for studies of people at a computer, with or without AI"
 type: software
+version: 1.1.0
 authors:
   - given-names: Idrees
     family-names: Razak
-  - given-names: Ole
-    family-names: Becker
-repository-code: https://github.com/idreesshaikh/human-ai-studies-framework
+repository-code: https://github.com/idreesshaikh/StudyLoop
 license: MIT
+keywords:
+  - human-AI interaction
+  - experiment design
+  - eye tracking
+  - software engineering
+  - reproducibility
+references:
+  - type: article
+    title: "Titta: A toolbox for creating PsychToolbox and Psychopy experiments with Tobii eye trackers"
+    authors:
+      - family-names: Niehorster
+        given-names: Diederick C.
+      - family-names: Andersson
+        given-names: Richard
+      - family-names: Nyström
+        given-names: Marcus
+    journal: "Behavior Research Methods"
+    volume: 52
+    issue: 5
+    start: 1970
+    end: 1979
+    year: 2020
+    doi: 10.3758/s13428-020-01358-8
+  - type: article
+    title: "Noise-robust fixation detection in eye movement data: Identification by two-means clustering (I2MC)"
+    authors:
+      - family-names: Hessels
+        given-names: Roy S.
+      - family-names: Niehorster
+        given-names: Diederick C.
+      - family-names: Kemner
+        given-names: Chantal
+      - family-names: Hooge
+        given-names: Ignace T. C.
+    journal: "Behavior Research Methods"
+    volume: 49
+    issue: 5
+    start: 1802
+    end: 1823
+    year: 2017
+    doi: 10.3758/s13428-016-0822-1
