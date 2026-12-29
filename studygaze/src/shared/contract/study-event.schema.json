@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:studyframework:study-event",
+  "title": "Study Event",
+  "description": "One line of a recorder's events file, and one event sent to StudyLoop. Put recorder data in payload. Other top-level fields are allowed; StudyLoop ignores them.",
+  "type": "object",
+  "required": ["v", "ts", "sessionId", "participantId", "condition", "seq", "type", "payload"],
+  "properties": {
+    "v": {
+      "description": "Event schema version. Versions 2-4 cover live capture; version 5 covers the isolated archive vocabulary; version 6 adds declared surveys and pre-task covariates. New recorders write 6.",
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 6
+    },
+    "ts": {
+      "description": "ISO-8601 wall-clock timestamp with ms precision and a time zone, e.g. 2026-12-23T14:05:09.120Z.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "mono": {
+      "description": "Monotonic milliseconds since session start. Immune to NTP jumps and manual clock changes. Omit it when the recorder has no such clock, as when events are read from a log afterwards.",
+      "type": "number",
+      "minimum": 0
+    },
+    "sessionId": {
+      "description": "Unique session identifier. Recorders that follow a StudyTrace session use <participant>-<session>, e.g. P01-S01.",
+      "type": "string",
+      "minLength": 1
+    },
+    "participantId": {
+      "description": "Participant identifier.",
+      "type": "string",
+      "minLength": 1
+    },
+    "condition": {
+      "description": "Condition name declared in the study protocol. Empty when the session has no assigned condition, as in a recording made without StudyLoop.",
+      "type": "string"
+    },
+    "taskId": {
+      "description": "Task identifier from the study protocol, when one is assigned. StudyLoop stamps its own value on ingest.",
+      "type": "string"
+    },
+    "seq": {
+      "description": "Sequence number per session and source, starting at 0 with no gaps, for ordering and gap detection.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "type": {
+      "description": "Event type in lower snake case, e.g. 'editor_focus', 'agent_turn', 'survey_response'.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "payload": {
+      "description": "Event-specific data.",
+      "type": "object"
+    },
+    "source": {
+      "description": "Producer stream, usually the recorder's name. StudyLoop falls back to 'tern' when it is missing.",
+      "type": "string",
+      "default": "tern"
+    }
+  }
+}

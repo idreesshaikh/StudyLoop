@@ -1,0 +1,22 @@
+protocolVersion: 6
+study:
+  id: debugging-assistance
+  title: Debugging a retrying event processor
+conditions: [socratic, direct]
+tasks:
+  - id: D03
+    title: Restore account totals after duplicate and out-of-order deliveries
+    defectSet: d03-revision-collision
+aiAccess:
+  conditions:
+    socratic:
+      aiAllowed: true
+      enforcement: [instruction]
+      verification: [self-report]
+      agent: { channel: terminal, tutoring: socratic, reasoning: default }
+    direct:
+      aiAllowed: true
+      enforcement: [instruction]
+      verification: [self-report]
+      agent: { channel: terminal, tutoring: direct, reasoning: default }
+  deviationStrategy: itt

@@ -1,0 +1,61 @@
+appId: org.studygaze.desktop
+productName: StudyGaze
+electronDist: node_modules/electron/dist
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+extraResources:
+  # StudyTrace and the Python that runs it, from scripts/build_recorder.py.
+  - from: recorder
+    to: recorder
+  # The guide, from scripts/build_help.ts.
+  - from: help
+    to: help
+  - from: THIRD-PARTY-NOTICES.md
+    to: licences/THIRD-PARTY-NOTICES.md
+  - from: node_modules/electron/dist/LICENSE
+    to: licences/electron.txt
+  - from: node_modules/electron/dist/LICENSES.chromium.html
+    to: licences/chromium.html
+  - from: ../studytrace/dist/studytrace-intellij-bridge.zip
+    to: plugins/studytrace-intellij-bridge.zip
+  - from: plugins
+    to: plugins
+    filter:
+      - "**/README.md"
+  - from: src/main/bridge
+    to: bridge
+    filter:
+      - studygaze_bridge.py
+  - from: browser-extension
+    to: browser-extension
+    filter:
+      - manifest.json
+      - background.js
+      - options.html
+      - options.js
+      - icons/**
+      - vendor/**
+      - LICENSE
+      - README.md
+      - THIRD-PARTY-NOTICES.md
+dmg:
+  writeUpdateInfo: false
+mac:
+  # Signed for this Mac only. With an Apple Developer ID: remove this line and set notarize to true.
+  identity: "-"
+  notarize: false
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  category: public.app-category.education
+  target:
+    - target: dmg
+      arch:
+        - arm64
+  extendInfo:
+    NSScreenCaptureUsageDescription: StudyGaze records the participant display during an eye-tracking session.

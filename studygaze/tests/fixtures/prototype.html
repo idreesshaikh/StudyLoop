@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>A study's own prototype</title>
+  <style>
+    body { margin: 0; font: 16px/24px sans-serif; display: flex; height: 700px; }
+    main { width: 600px; }
+    p { margin: 0; }
+    #text { display: block; width: 600px; height: 660px; box-sizing: border-box; }
+    aside { width: 400px; }
+    .talk { height: 400px; overflow: auto; }
+    form { height: 40px; margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <p>Write a letter to your landlord.</p>
+    <textarea id="text"></textarea>
+  </main>
+  <aside>
+    <div class="talk">
+      <div data-chat-role="assistant"><p>How can I help?</p></div>
+    </div>
+    <form><input placeholder="Ask"><button>Send</button></form>
+  </aside>
+</body>
+</html>

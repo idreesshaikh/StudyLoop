@@ -1,0 +1,19 @@
+{
+  "name": "studybrowser",
+  "version": "0.8.1",
+  "private": true,
+  "description": "StudyBrowser: a Chrome extension that records consent-bounded browser evidence for studies. Works with StudyGaze.",
+  "license": "MIT",
+  "author": "Idrees Razak",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.28.2",
+    "rrweb": "^2.4.2",
+    "rrweb-player": "^2.4.2",
+    "typescript": "^7.1.2"
+  }
+}

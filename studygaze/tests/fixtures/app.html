@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>A guide that changes</title>
+  <style>
+    body { margin: 0; padding-top: 60px; font: 16px/24px sans-serif; }
+    header { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #eee; }
+    h1, h2, h3, p, ul, pre { margin: 0 0 8px; }
+    pre { height: 2000px; }
+    .closed { display: none; }
+    .fold { max-height: 0; overflow: hidden; }
+    .reader { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+    #still { display: block; width: 200px; height: 100px; }
+  </style>
+</head>
+<body>
+  <header>Lamp</header>
+  <main>
+    <h1>Guide</h1>
+    <div id="mac"><h2>macOS</h2><p>Use brew.</p></div>
+    <div id="windows" class="closed"><h2>Windows</h2><p>Use winget.</p></div>
+    <p>Never forget the backup.</p>
+    <aside><p>It can't be undone.</p></aside>
+    <aside><nav><a href="#a">On this page</a></nav></aside>
+    <ul><li><p>Needs Node</p></li></ul>
+    <details><summary>More</summary><p>Rarely needed.</p></details>
+    <h2><button>Is it free?</button></h2>
+    <div class="fold"><p>It is.</p></div>
+    <span class="reader">Only read aloud</span>
+    <p id="clock">59 seconds left</p>
+    <img id="late">
+    <canvas id="still"></canvas>
+    <pre>one long program</pre>
+  </main>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# As StudyTrace, whose Python it runs on.
+extend = "../studytrace/pyproject.toml"
+
+[lint.per-file-ignores]
+"tests/*" = ["B023"]

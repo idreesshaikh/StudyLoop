@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light">
+  <title>StudyBrowser</title>
+  <style>
+    /* StudyGaze's look: a plain page, soft tiles, the system font at 13 px and one blue for actions. */
+    :root {
+      color-scheme: light;
+      --bg: #ffffff; --tile: #f5f5f7; --separator: rgba(0, 0, 0, 0.09); --text: #1d1d1f; --text-2: #6e6e73;
+      --field: #ffffff; --control-border: #87878c; --button: #ffffff; --button-hover: #f4f4f6;
+      --button-edge: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 1px 1.5px rgba(0, 0, 0, 0.1);
+      --accent: #0071e3; --accent-hover: #0067d1; --focus: rgba(0, 113, 227, 0.45);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px 24px 28px; min-width: 380px; max-width: 480px;
+      font: 13px/1.385 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      letter-spacing: -0.08px; color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, p { margin: 0; }
+    .app { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; font-weight: 600; }
+    /* What the page is for: whether StudyGaze is there. */
+    h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.5px; line-height: 1.15; }
+    #status-detail { display: block; margin-top: 4px; color: var(--text-2); }
+    #status-detail:empty { display: none; }
+    .tile { display: grid; gap: 12px; margin-top: 10px; padding: 16px; border-radius: 12px; background: var(--tile); }
+    header + main .tile:first-child { margin-top: 22px; }
+    h2 { font-size: 13px; font-weight: 600; }
+    .fields { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 10px; }
+    label { display: grid; gap: 5px; font-size: 12px; color: var(--text-2); }
+    .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+    .foot > span { min-width: 0; color: var(--text-2); overflow-wrap: anywhere; }
+    .foot > span:empty { display: none; }
+    .foot > div { display: flex; flex: none; gap: 8px; margin-left: auto; }
+    small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-2); overflow-wrap: anywhere; }
+    input {
+      width: 100%; height: 28px; padding: 0 8px; border: 1px solid var(--control-border); border-radius: 7px;
+      font: inherit; font-size: 13px; color: var(--text); background: var(--field);
+    }
+    button {
+      height: 28px; padding: 0 12px; border: 0; border-radius: 7px; font: inherit; font-weight: 500; color: var(--text);
+      background: var(--button); box-shadow: var(--button-edge); cursor: default;
+    }
+    button:hover { background: var(--button-hover); }
+    button:disabled { opacity: 0.45; }
+    button.primary { color: #fff; background: var(--accent); box-shadow: none; }
+    button.primary:hover { background: var(--accent-hover); }
+    button[hidden] { display: none; }
+    :focus { outline: none; }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+    .hint { margin-top: 14px; color: var(--text-2); font-size: 12px; }
+    @media (prefers-contrast: more) {
+      :root { --separator: rgba(0, 0, 0, 0.3); --text-2: #4a4a4f; }
+      .tile { box-shadow: inset 0 0 0 1px var(--separator); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="app"><img src="icons/icon48.png" width="20" height="20" alt="">StudyBrowser</p>
+    <div role="status" aria-live="polite">
+      <h1 id="status">Checking the connection…</h1>
+      <span id="status-detail"></span>
+    </div>
+  </header>
+
+  <main>
+    <section class="tile" aria-labelledby="connection-title">
+      <h2 id="connection-title">Connection</h2>
+      <div class="fields">
+        <label>Token
+          <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+        <label>Port
+          <input id="port" type="number" min="1024" max="65535" value="8765"></label>
+      </div>
+      <div class="foot">
+        <span id="saved" role="status"></span>
+        <div><button id="save" type="button" class="primary">Save and Connect</button></div>
+      </div>
+    </section>
+
+    <section class="tile" aria-labelledby="sites-title">
+      <h2 id="sites-title">Study sites</h2>
+      <div class="foot">
+        <span><span id="access">Checking study site access…</span><small id="domains"></small></span>
+        <div>
+          <button id="revoke" type="button" hidden>Revoke Access</button>
+          <button id="grant" type="button" class="primary">Grant Access</button>
+        </div>
+      </div>
+    </section>
+
+    <p class="hint">Grant access once the participant has consented. StudyBrowser records only these sites, and only while
+      StudyGaze records with the browser on. Chrome then shows REC on its icon.</p>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

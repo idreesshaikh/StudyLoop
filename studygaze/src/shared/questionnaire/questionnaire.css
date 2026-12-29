@@ -1,0 +1,156 @@
+/* The questionnaire as participants see it, and the window it is made in. Each app gives the --q colours from its own:
+ * no answer stands out from the others before one is chosen, and nothing moves when one is. */
+:root { --q-chevrons: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='12' viewBox='0 0 8 12'%3E%3Cpath d='M1 4.25 4 1.25l3 3M1 7.75l3 3 3-3' fill='none' stroke='%23808085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.q-sheet { container-type: inline-size; display: grid; gap: 1rem; max-width: 54rem; margin: 0 auto; padding: 3rem 1.75rem; font-size: 0.9375rem; line-height: 1.45; color: var(--q-text); }
+.q-sheet h2, .q-sheet h3, .q-sheet p { margin: 0; }
+.q-sheet h2 { font-size: 1.875rem; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; }
+.q-sheet h2:focus { outline: none; }
+.q-sheet h2.q-title { font-size: 0.9375rem; letter-spacing: 0; color: var(--q-text-2); }
+.q-step { min-height: 1.25rem; margin-bottom: -0.75rem !important; font-size: 0.8125rem; color: var(--q-text-2); font-variant-numeric: tabular-nums; }
+.q-head { display: grid; gap: 0.75rem; }
+.q-head p, .q-page-head p, .q-passage, .q-text, .q-help { white-space: pre-line; }
+.q-passage { max-width: 42rem; }
+.q-part { display: grid; gap: 1rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.q-part:focus { outline: none; }
+/* What was answered before stays readable, the chosen answer first. */
+.q-part:disabled :is(.q-option, .q-point):hover { background: none; }
+.q-part:disabled .q-option:not(:has(input:checked)) { color: var(--q-text-2); }
+.q-part:disabled .q-option:has(input:checked) { font-weight: 600; }
+.q-page-head { display: grid; gap: 0.375rem; margin-top: 0.5rem; }
+.q-page-head h3 { font-size: 1.25rem; line-height: 1.25; font-weight: 600; letter-spacing: -0.015em; }
+
+.q-card { min-width: 0; margin: 0; padding: 1.125rem 1.5rem 0; border: 0; border-radius: 0.75rem; background: var(--q-card); }
+.q-card[data-missing], .q-row[data-missing] { box-shadow: inset 0 0 0 1.5px var(--q-danger); }
+.q-text { float: inline-start; width: 100%; padding: 0; margin-bottom: 1rem !important; font-weight: 500; }
+.q-text ~ * { clear: both; }
+.q-text ~ .q-help { margin-top: -0.75rem; margin-bottom: 1rem; }
+.q-help { font-size: 0.8125rem; color: var(--q-text-2); }
+.q-number { font-variant-numeric: tabular-nums; }
+.q-wrong { min-height: 1.25rem; font-size: 0.8125rem; line-height: 1.25rem; color: var(--q-danger); }
+.q-card > .q-wrong { margin-top: 0.125rem; }
+
+/* Every point is the same size and tone, so that the scale suggests no answer; the whole cell can be pressed. */
+.q-keys, .q-line, .q-cells { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.q-keys { gap: 0.5rem; font-variant-numeric: tabular-nums; }
+.q-point { position: relative; display: grid; place-items: center; min-height: 2.625rem; padding: 0.25rem; border-radius: 0.5rem; text-align: center; overflow-wrap: anywhere; line-height: 1.25; }
+.q-point input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.q-point:has(input:focus-visible) { outline: 3px solid var(--q-focus); outline-offset: 2px; }
+.q-keys > .q-point, .q-cells > .q-point { background: var(--q-button); box-shadow: var(--q-edge); }
+.q-keys > .q-point:hover, .q-cells > .q-point:hover { background: var(--q-hover); }
+.q-keys > .q-point:has(input:checked), .q-cells > .q-point:has(input:checked) { background: var(--q-accent); box-shadow: none; color: var(--q-on-accent); font-weight: 600; }
+.q-line { margin: 0 -0.75rem; }
+.q-line > .q-point { background: linear-gradient(var(--q-mark) 0 0) center / 100% 1px no-repeat; }
+.q-line > :first-child { background-position: right; background-size: 50% 1px; }
+.q-line > :last-child { background-position: left; background-size: 50% 1px; }
+.q-line span { width: 1px; height: 0.75rem; background: var(--q-mark); }
+.q-line > :nth-child(11) span { height: 1.5rem; }
+.q-line > :hover span { width: 3px; height: 1.5rem; }
+.q-line > :has(input:checked) span { width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--q-accent); }
+.q-ends { display: grid; min-height: 1.25rem; margin-top: 0.5rem; font-size: 0.8125rem; line-height: 1.25rem; color: var(--q-text-2); }
+.q-ends > span { display: flex; justify-content: center; white-space: nowrap; }
+.q-ends > [data-end] > span { width: 0; }
+.q-ends > [data-end="low"] { justify-content: flex-start; }
+.q-ends > [data-end="high"] { justify-content: flex-end; }
+.q-ends > [data-end="high"] > span { display: flex; justify-content: flex-end; }
+
+.q-options { display: grid; gap: 0.125rem; margin: 0 -0.625rem; }
+.q-option { display: flex; align-items: center; gap: 0.625rem; min-height: 2.25rem; padding: 0.375rem 0.625rem; border-radius: 0.5rem; }
+.q-option:hover { background: var(--q-fill); }
+.q-option input { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--q-accent); }
+.q-other { display: flex; align-items: center; gap: 0.5rem; padding-inline-end: 0.625rem; }
+.q-other .q-option { flex: none; }
+
+.q-field { width: 100%; min-height: 2.25rem; padding: 0.375rem 0.625rem; border: 1px solid var(--q-mark); border-radius: 0.5rem; background: var(--q-field); font: inherit; color: inherit; }
+.q-field:focus { outline: 3px solid var(--q-focus); outline-offset: 0; }
+.q-field--number { width: 8rem; font-variant-numeric: tabular-nums; }
+.q-unit { display: flex; align-items: center; gap: 0.5rem; }
+textarea.q-field { display: block; resize: vertical; }
+
+/* Statements: their answers stand in columns, under what the columns mean. */
+.q-grid { display: grid; margin: 0 -0.75rem; padding-bottom: 0.75rem; }
+.q-heads, .q-row { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 1.4fr); align-items: center; gap: 1.25rem; padding: 0.375rem 0.75rem; }
+.q-grid[data-columns="many"] > * { grid-template-columns: minmax(12rem, 1fr) minmax(0, 1.8fr); }
+.q-heads { align-items: end; font-size: 0.8125rem; line-height: 1.2; color: var(--q-text-2); }
+.q-heads .q-cells > span { padding: 0 0.125rem; text-align: center; overflow-wrap: anywhere; hyphens: auto; }
+.q-heads .q-ends { margin: 0; }
+.q-row { min-width: 0; margin: 0; border: 0; border-top: 1px solid var(--q-line); }
+.q-row > legend { float: inline-start; padding: 0; }
+.q-row > legend + * { clear: none; min-width: 0; }
+.q-row .q-wrong { display: block; }
+.q-cells { gap: 0.375rem; font-variant-numeric: tabular-nums; }
+.q-cells .q-point { min-height: 2.25rem; }
+.q-cells .q-point em { display: none; font-style: normal; font-size: 0.8125rem; }
+@container (max-width: 40rem) {
+  .q-heads { display: none; }
+  .q-row, .q-grid[data-columns="many"] > .q-row { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding-block: 0.75rem; }
+  .q-cells .q-point em { display: block; }
+}
+
+.q-foot { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.5rem; }
+.q-foot > p { flex: 1; min-width: 0; }
+.q-button { min-height: 2.25rem; padding: 0.375rem 1rem; border: 0; border-radius: 0.5rem; background: var(--q-button); box-shadow: var(--q-edge); font: inherit; color: var(--q-text); }
+.q-button:hover:not(:disabled) { background: var(--q-hover); }
+.q-button:focus-visible { outline: 3px solid var(--q-focus); outline-offset: 2px; }
+.q-button:disabled { opacity: 0.4; }
+.q-button--plain { padding-inline: 0.625rem; margin-inline-start: -0.625rem; background: none; box-shadow: none; color: var(--q-text-2); }
+.q-button--plain:hover:not(:disabled) { background: var(--q-fill); color: var(--q-text); }
+.q-button--primary { background: var(--q-accent); box-shadow: none; color: var(--q-on-accent); font-weight: 500; }
+.q-button--primary:hover:not(:disabled) { background: var(--q-accent-hover); }
+.q-stable { display: grid; }
+.q-stable > * { grid-area: 1 / 1; visibility: hidden; }
+.q-stable > [data-shown] { visibility: visible; }
+
+/* Where it is made: the page at the left, the chosen part's settings at the right. */
+.qe { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--q-ground); color: var(--q-text); font-size: 0.8125rem; line-height: 1.4; }
+.qe[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.qe::backdrop { background: none; }
+.qe p { margin: 0; }
+.qe-bar { display: flex; align-items: center; gap: 0.5rem; min-height: 3.25rem; padding: 0.5rem 1rem; padding-inline-start: var(--qe-inset, 1.25rem); border-bottom: 1px solid var(--q-line); }
+.qe-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9375rem; font-weight: 600; }
+.qe .qe-said { max-width: 45%; margin-inline-end: 0.25rem; text-align: end; }
+.qe-bar .q-button, .qe-bar .q-field { flex: none; }
+.qe-gap { width: 0.5rem; }
+.qe-select { width: 100%; padding-inline-end: 1.75rem; appearance: none; background: var(--q-field) var(--q-chevrons) no-repeat right 0.625rem center; text-overflow: ellipsis; }
+.qe-bar .qe-select { width: auto; max-width: 11rem; }
+.qe-add { border-color: transparent; background-color: var(--q-button); box-shadow: var(--q-edge); }
+.qe-body { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; min-height: 0; }
+.qe-paper, .qe-side, .qe-try { min-height: 0; overflow: auto; }
+.qe-paper .q-sheet { gap: 0.25rem; padding: 1rem; }
+/* A row is as high as what is in it, also when the settings are longer than the window. */
+.qe-side { display: grid; grid-auto-rows: max-content; align-content: start; gap: 1rem; padding: 1.25rem; border-inline-start: 1px solid var(--q-line); }
+.qe-part { position: relative; padding: 0.375rem; border-radius: 1rem; scroll-margin: 1rem; }
+.qe-part:hover { box-shadow: inset 0 0 0 1px var(--q-line); }
+.qe-part[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--q-accent); }
+.qe-part[data-problem]:not([aria-current="true"]) { box-shadow: inset 0 0 0 2px var(--q-danger); }
+.qe-part:focus-visible { outline: 3px solid var(--q-focus); outline-offset: -2px; }
+.qe-part > div { display: grid; gap: 0.375rem; }
+.qe-part > div > .q-help { padding: 0.25rem 0.75rem 0; }
+.qe-part .q-head, .qe-part .q-page-head { margin: 0; padding: 0.5rem 0.75rem; }
+.qe-part .q-page-head { padding-top: 0; }
+.qe-part .q-passage { padding: 0.5rem 0.75rem; }
+.qe-page { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem 0; font-size: 0.8125rem; color: var(--q-text-2); }
+.qe-page::after { content: ""; flex: 1; height: 1px; background: var(--q-line); }
+.qe-empty { color: var(--q-text-2); }
+:is(.q-row > legend, .q-text):has(> .q-mark) { padding-inline-start: 1.625rem; }
+.q-mark + .q-number { display: none; }
+.q-mark { display: inline-block; width: 1.625rem; margin-inline-start: -1.625rem; font-size: 0.8125rem; font-weight: 400; color: var(--q-accent-text); font-variant-numeric: tabular-nums; }
+
+.qe-field { display: grid; gap: 0.25rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.qe-field > label, .qe-field > legend { padding: 0; font-weight: 500; overflow-wrap: anywhere; white-space: pre-line; }
+.qe-field > legend { margin-bottom: 0.25rem; }
+.qe-field > .q-button { justify-self: start; }
+.qe-side .q-field { font-size: 0.8125rem; min-height: 2rem; padding: 0.3125rem 0.5rem; }
+.qe-side .qe-select { padding-inline-end: 1.5rem; }
+.qe-side textarea.q-field { resize: none; field-sizing: content; }
+.qe-hint { color: var(--q-text-2); }
+.qe-pair { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; align-items: start; }
+.qe-tick { display: flex; align-items: flex-start; gap: 0.5rem; min-height: 1.5rem; }
+.qe-tick input { flex: none; width: 1rem; height: 1rem; margin: 0.0625rem 0 0; accent-color: var(--q-accent); }
+.qe-tick small, .qe-language small { display: block; font-size: inherit; color: var(--q-text-2); }
+.qe-tick[data-disabled], .q-field:disabled { opacity: 0.5; }
+.qe-language { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.qe-order { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; padding-top: 1rem; border-top: 1px solid var(--q-line); }
+.qe-gives { margin: 0; border-radius: 0.75rem; background: var(--q-card); }
+.qe-gives > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.625rem 1rem; }
+.qe-gives > div + div { border-top: 1px solid var(--q-line); }
+.qe-gives dd { margin: 0; font-variant-numeric: tabular-nums; }
