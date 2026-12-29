@@ -12,7 +12,7 @@ import pytest
 
 from studytrace.screen_recorder import check_encoder, expected_dimensions, finalize_segments
 from studytrace.sync import find_markers, pair_markers
-from studytrace.video_chunks import Checkpoints, capture_input, encode_command
+from studytrace.video_chunks import Checkpoints, encode_command
 
 
 def test_sizes_and_source():
@@ -21,9 +21,7 @@ def test_sizes_and_source():
     assert expected_dimensions(2560, 1440, "native") == (2560, 1440)
     assert expected_dimensions(2940, 1912, "1080p") == (1660, 1080)
     assert expected_dimensions(600, 800, "1080p") == (600, 800)
-    assert capture_input(0)[-1] == "Capture screen 0:none"
-    if sys.platform == "darwin":
-        check_encoder()
+    check_encoder()
 
 
 @pytest.fixture
@@ -146,15 +144,14 @@ def test_new_recording_uses_checkpoint_defaults(tmp_path, monkeypatch):
     from studytrace import screen_recorder as recorder
 
     out, ready = tmp_path / "screen.mov", tmp_path / "ready"
-    monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(sys, "argv", ["recorder", "--out", str(out), "--display", "1", "--ready", str(ready)])
     monkeypatch.setattr(recorder, "check_encoder", lambda: None)
-    monkeypatch.setattr(recorder.macos, "capture_display", lambda display: (display - 1, 2560, 1440))
+    monkeypatch.setattr(recorder.desktop, "capture_input", lambda display: (["-i", f"screen {display}"], 2560, 1440))
     monkeypatch.setattr(recorder, "_record", lambda *args, **kwargs: (args, kwargs))
     (cmd, output, signal_file, interval), options = recorder.main()
     assert options == {"defer_finalization": False}
     assert (output, signal_file, interval) == (out, ready, 15)
-    assert "Capture screen 0:none" in cmd and "-an" in cmd
+    assert "screen 1" in cmd and "-an" in cmd
     assert "scale=1920:1080" in cmd[cmd.index("-vf") + 1]
 
 

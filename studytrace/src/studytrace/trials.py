@@ -2,7 +2,7 @@
 
     studytrace trials experiment.csv --root recordings
 
-A script on the same Mac, in PsychoPy or anything else, writes a row when something appears: the time on the Mac's
+A script on the same computer, in PsychoPy or anything else, writes a row when something appears: the time on its
 clock and a name, such as ``time.time()`` and ``image 3``. A trial lasts until the next row, and a row without a name
 ends it. One file may cover many sessions: every row goes to the session it falls in, as its ``trials.csv``.
 """
@@ -52,7 +52,7 @@ def rows(path: Path) -> list[tuple[float, str]]:
         except (IndexError, ValueError):
             if n > 1:
                 raise ValueError(
-                    f"{path.name}, row {n}: “{row[at] if at < len(row) else ''}” is not a time on the Mac's clock, "
+                    f"{path.name}, row {n}: “{row[at] if at < len(row) else ''}” is not a time on this computer's clock, "
                     "such as Python's time.time()"
                 ) from None
             header = [cell.strip().lower() for cell in row]
@@ -110,7 +110,7 @@ def ratings(session: Path) -> dict[str, dict[str, int]]:
     if path.is_file() and not path.is_symlink():
         with path.open(encoding="utf-8", newline="") as f:
             for row in csv.DictReader(f):
-                if not (row["rating"] or "").isdigit():  # cut off when the app or the Mac stopped
+                if not (row["rating"] or "").isdigit():  # cut off when the app or the computer stopped
                     continue
                 question = (
                     f"{row['questionnaire']}/{row['question']}"
@@ -145,7 +145,7 @@ def assign(root: Path, files: list[Path]) -> tuple[int, int, int]:
             used.update(inside)
     if not sessions:
         raise ValueError(
-            "none of these times falls in a session of this study. The script must run on the Mac that records, "
+            "none of these times falls in a session of this study. The script must run on the computer that records, "
             "and write its clock, such as Python's time.time()"
         )
     return sessions, trials, len(marks) - len(used)

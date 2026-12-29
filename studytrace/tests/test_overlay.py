@@ -341,28 +341,28 @@ def test_failed_render_leaves_no_truncated_output(tmp_path, monkeypatch):
 
 def test_a_truncated_replay_is_never_renamed_into_place(tmp_path, monkeypatch):
     video = write_video(tmp_path / "in.mp4", n_frames=20)
-    real_writer = cv2.VideoWriter
 
-    class DroppingWriter:  # a writer that silently loses every other frame (as a full disk might)
-        def __init__(self, *args):
-            self.inner, self.n = real_writer(*args), 0
-
-        def isOpened(self):
-            return self.inner.isOpened()
+    class DroppingWriter(overlay.VideoWriter):  # loses every other frame without a word
+        n = 0
 
         def write(self, frame):
             self.n += 1
             if self.n % 2:
-                self.inner.write(frame)
+                super().write(frame)
 
-        def release(self):
-            self.inner.release()
-
-    monkeypatch.setattr(overlay.cv2, "VideoWriter", DroppingWriter)
+    monkeypatch.setattr(overlay, "VideoWriter", DroppingWriter)
     out = tmp_path / "out.mp4"
     with pytest.raises(OSError, match="incomplete"):
         render_overlay(video, steady_gaze(0.5, 0.5), CLOCK, out)
     assert not out.exists() and sorted(p.name for p in tmp_path.iterdir()) == ["in.mp4"]
+
+
+def test_what_ffmpeg_says_is_passed_on(tmp_path):
+    writer = overlay.VideoWriter(tmp_path / "no such folder" / "out.mp4", FPS, 640, 360)
+    with pytest.raises(OSError, match="No such file or directory"):
+        for _ in range(200):  # more than fits in the pipe
+            writer.write(np.zeros((360, 640, 3), np.uint8))
+        writer.close()
 
 
 # ---- option validation ---------------------------------------------------------------------

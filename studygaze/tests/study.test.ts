@@ -933,5 +933,5 @@ if (process.env.STUDYTRACE_PYTHON) it('gives each session the trials an experime
     { name: 'cat', spans: [[5000, 9000]] }, { name: 'dog', spans: [[9000, 60_000]] }])
   await fs.writeFile(file, 'time,trial\n12.5,cat\n')
   open.mockResolvedValueOnce({ canceled: false, filePaths: [file] })
-  await expect(controller.importTrials()).rejects.toThrow('“12.5” is not a time on the Mac\'s clock')
+  await expect(controller.importTrials()).rejects.toThrow('“12.5” is not a time on this computer\'s clock')
 })

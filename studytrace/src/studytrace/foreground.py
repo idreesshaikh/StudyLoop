@@ -27,6 +27,8 @@ from pathlib import Path
 
 from .codegrits_control import LAYERS, MAX_LAYOUT_AREAS, _box
 
+STUDYGAZE = ("org.studygaze.desktop", "studygaze")  # as macOS and as Linux know it
+
 
 def _default_getter(display_name: str = "") -> Callable[[], tuple]:
     """A poll's reading: the front app's name and bundle ID, whether its front window is on the participant display
@@ -34,26 +36,26 @@ def _default_getter(display_name: str = "") -> Callable[[], tuple]:
     (``{"screen", "windows"}``), from one read of the window list. The last two are None when they cannot be read."""
 
     def get() -> tuple:
-        from . import macos
+        from . import desktop
 
-        name, bundle, pid = macos.frontmost_app(with_pid=True)
+        name, bundle, pid = desktop.frontmost_app(with_pid=True)
         try:
-            participant, others = macos.displays(display_name)
-            found = macos.windows() if participant else []
+            participant, others = desktop.displays(display_name)
+            found = desktop.windows() if participant else []
         except Exception:  # the app name still counts without the windows
             participant = None
         if participant is None:
             return name, bundle, None, None
-        on = None if pid is None else macos.front_window_on(pid, participant, others, found)
+        on = None if pid is None else desktop.front_window_on(pid, participant, others, found)
         screen = [int(round(v)) for v in participant]
-        return name, bundle, on, {"screen": screen, "windows": macos.on_display(participant, found)}
+        return name, bundle, on, {"screen": screen, "windows": desktop.on_display(participant, found)}
 
     return get
 
 
 def _off_display(row: dict) -> bool:
     """StudyGaze's own window belongs on another display: the researcher's."""
-    return row.get("on_participant_display") is False and row.get("bundle_id") != "org.studygaze.desktop"
+    return row.get("on_participant_display") is False and row.get("bundle_id") not in STUDYGAZE
 
 
 def currently_off_display(path: Path, now_ms: int, max_age_ms: float) -> bool:
@@ -498,7 +500,7 @@ def main(argv=None) -> int:
         "--suggestions", type=Path, help="where to log the IDE's inline-suggestion events (with --ide-bundle)"
     )
     args = ap.parse_args(argv)
-    from . import macos
+    from . import desktop
     from .codegrits_control import ide_layout, suggestion_events
 
     stop = threading.Event()
@@ -515,7 +517,7 @@ def main(argv=None) -> int:
         windows_path=args.windows,
         suggestions=suggestion_events,  # asked only with a file to log to
         suggestions_path=args.suggestions if args.ide_bundle else None,
-    ).run(stop, sleep=macos.pump)
+    ).run(stop, sleep=desktop.pump)
     return 0
 
 

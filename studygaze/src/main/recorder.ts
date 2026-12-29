@@ -5,7 +5,7 @@ const gigabytes = 2
 
 /** StudyTrace's settings with every value as a comment: a new version's values apply until the researcher sets one. */
 export const asComments = (config: string): string => config.replace(/^(?=[a-z_]+ *=)/gm, '# ')
-  .replace(/^# StudyTrace configuration\..*$/m, '# StudyTrace’s settings on this Mac. Remove the # before a line to change its value.')
+  .replace(/^# StudyTrace configuration\..*$/m, '# StudyTrace’s settings on this computer. Remove the # before a line to change its value.')
 
 /** pip's output as a researcher needs it: how far it is, and what went wrong. */
 export function progress(packages: number): (text: string) => string {
@@ -66,7 +66,7 @@ export class Recorder {
   async adding(): Promise<{ python: string; args: string[] }> {
     if (!this.packages) throw new Error('Eye tracking is already here.')
     const { bavail, bsize } = await fs.statfs(this.home)
-    if (bavail * bsize < gigabytes * 1e9) throw new Error(`Eye tracking needs ${gigabytes} GB of free space on this Mac.`)
+    if (bavail * bsize < gigabytes * 1e9) throw new Error(`Eye tracking needs ${gigabytes} GB of free space on this computer.`)
     await this.link()
     return { python: join(this.part, 'bin', 'python'), args: ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input',
       '--progress-bar', 'off', '--no-deps', '--require-hashes', '--only-binary', ':all:', '--cache-dir', join(this.part, 'downloads'),

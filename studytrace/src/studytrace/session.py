@@ -122,13 +122,15 @@ def _spawn_process(argv: list, log_path: Path, on_spawn=None) -> int:
 
 
 def _keep_awake(pids: list) -> None:
-    """A session that runs for hours must not be cut by sleep: macOS's ``caffeinate`` holds the Mac and its
-    displays awake until each recorder exits, whoever started the session (StudyGaze holds its own as well)."""
-    if not shutil.which("caffeinate"):
-        return
-    for pid in pids:
+    """A session that runs for hours must not be cut by sleep: the computer stays awake until each recorder exits,
+    whoever started the session (StudyGaze holds its own as well)."""
+    from .desktop import keep_awake
+
+    for command in map(keep_awake, pids):
+        if not shutil.which(command[0]):
+            return
         subprocess.Popen(
-            ["caffeinate", "-dims", "-w", str(pid)],
+            command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -221,8 +223,7 @@ def _terminate_process(pid: int, timeout_s: float) -> bool:
 
     ``_spawn_process`` makes each recorder the leader of its own process group. Only the recorder gets SIGTERM:
     it stops its own children the way they need (the screen recorder lets its encoder write the last fragment).
-    Children still running once their recorder has gone get SIGINT, on which screencapture and FFmpeg finish
-    their files. Whatever is left at the deadline is killed with the whole group, so no child keeps recording
+    Children still running once their recorder has gone get SIGINT, on which FFmpeg finishes its file. Whatever is left at the deadline is killed with the whole group, so no child keeps recording
     after a stop.
 
     ``True``: everything exited without SIGKILL. ``False``: SIGKILL was needed and nothing is left. Raises when
@@ -287,10 +288,10 @@ def _display(cfg: Config) -> tuple:
 
 
 def _flash(display_index: int) -> list:
-    from . import macos
+    from . import desktop
     from .sync import MARKER_PATTERN
 
-    return macos.show_flash_marker(display_index, MARKER_PATTERN)
+    return desktop.show_flash_marker(display_index, MARKER_PATTERN)
 
 
 def _start_screen(

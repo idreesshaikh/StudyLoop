@@ -13,7 +13,8 @@ dependencies = [
     # Everything that records the screen, the editors, the browser and agents, and reads a session. StudyGaze carries
     # exactly these, so nothing here may need the eye-tracking extra: tests/test_base_install.py checks it.
     "imageio-ffmpeg",
-    "pyobjc-framework-Quartz",
+    "pyobjc-framework-Quartz; sys_platform == 'darwin'",
+    "python-xlib; sys_platform == 'linux'",
     "numpy",
     "pandas",
     "h5py",
@@ -83,7 +84,14 @@ exclude = [
 
 [tool.uv]
 # TittaPy 2.1.0 publishes macOS wheels for Apple Silicon only
-environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]
+environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+override-dependencies = [
+    "wxPython; sys_platform == 'darwin'",      # PsychoPy's own app, which nothing here opens; no Linux wheels on PyPI
+    "python3-xlib; sys_platform == 'never'",   # pyautogui's: an old copy of python-xlib that would replace it
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

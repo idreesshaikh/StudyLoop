@@ -8,7 +8,7 @@ import { Button } from './UI'
 import { count, facts } from '../lib/format'
 
 /**
- * The questionnaires, over the whole screen: the participant answers on the study Mac, so nothing of the session (its
+ * The questionnaires, over the whole screen: the participant answers on the study computer, so nothing of the session (its
  * condition, its data quality) may show. The researcher opens it and hands over; only its own buttons leave it.
  */
 export function Questionnaires({ who, surveys, condition, language, during, onAnswer, onClose }: {
@@ -42,7 +42,7 @@ export function Questionnaires({ who, surveys, condition, language, during, onAn
           <div className="questionnaires-page">
             <h2 ref={heading} id="questionnaire-title" tabIndex={-1}>Questionnaires for {who.participant}</h2>
             <ul>{surveys.map((item) => <li key={item.id}>{item.title} <span>{facts(count(questionsOf(item).length, 'question'), language && languageName(item.translations?.[language] ? language : item.language ?? 'en'))}</span></li>)}</ul>
-            <p>Hand the Mac to the participant, then choose Begin.</p>
+            <p>Hand the computer to the participant, then choose Begin.</p>
             <div className="questionnaires-actions">
               <Button onClick={onClose}>Not Now</Button>
               <Button variant="primary" onClick={() => setStep(0)}>Begin</Button>

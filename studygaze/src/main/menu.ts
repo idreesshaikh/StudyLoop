@@ -1,5 +1,6 @@
 import type { MenuItemConstructorOptions } from 'electron'
 import type { MenuCommand } from '@shared/study'
+import { SHOW_IN_FILES } from '@shared/system'
 
 export interface MenuState {
   /** The studies on this Mac, the last opened first. */
@@ -28,7 +29,7 @@ export function studyActions({ open }: MenuState, send: Send): MenuItemConstruct
     item('Import from StudyLoop…', 'import-protocol', own),
     item('Import Trials…', 'import-trials', own),
     item('Import Results…', 'import-results', own),
-    item('Show Study in Finder', 'show-study', own),
+    item(SHOW_IN_FILES.replace('Show', 'Show Study'), 'show-study', own),
     { type: 'separator' },
     item('Export Study…', 'export-study', own),
     item('Export AI Prompts…', 'export-prompts', own),

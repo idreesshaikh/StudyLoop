@@ -82,7 +82,7 @@ def test_refuses_to_append_to_an_existing_log(tmp_path: Path):
 
 def test_real_frontmost_app_has_a_name():
     pytest.importorskip("AppKit")
-    from studytrace.macos import frontmost_app
+    from studytrace.desktop import frontmost_app
 
     name, bundle = frontmost_app()
     assert isinstance(name, str) and name
@@ -134,7 +134,7 @@ def test_off_display_time_survives_a_last_line_cut_inside_a_character(tmp_path: 
 
 def test_a_window_on_no_screen_is_unknown_not_off_display():
     """Windows slide past the screen edge while switching apps or Spaces; only another screen counts as off."""
-    from studytrace.macos import display_of_point
+    from studytrace.desktop import display_of_point
 
     main, other = (0, 0, 1470, 956), (1470, 0, 2560, 1440)
     assert display_of_point(700, 400, main, [other]) is True
@@ -412,7 +412,7 @@ def test_the_windows_on_the_participant_display_are_logged_when_they_change(tmp_
 
 
 def test_the_default_reading_takes_one_window_list_for_the_front_window_and_the_participant_display(monkeypatch):
-    from studytrace import macos
+    from studytrace import desktop
 
     found = [
         {
@@ -423,9 +423,9 @@ def test_the_default_reading_takes_one_window_list_for_the_front_window_and_the_
             "box": [-1920, 0, 900, 900],
         }
     ]
-    monkeypatch.setattr(macos, "frontmost_app", lambda with_pid: ("IntelliJ IDEA", "com.jetbrains.intellij", 7))
-    monkeypatch.setattr(macos, "displays", lambda name: ((-1920, -200, 1920, 1080), [(0, 0, 1470, 956)]))
-    monkeypatch.setattr(macos, "windows", lambda: found)
+    monkeypatch.setattr(desktop, "frontmost_app", lambda with_pid: ("IntelliJ IDEA", "com.jetbrains.intellij", 7))
+    monkeypatch.setattr(desktop, "displays", lambda name: ((-1920, -200, 1920, 1080), [(0, 0, 1470, 956)]))
+    monkeypatch.setattr(desktop, "windows", lambda: found)
     get = foreground._default_getter("DELL")
     assert get() == (
         "IntelliJ IDEA",
@@ -436,9 +436,9 @@ def test_the_default_reading_takes_one_window_list_for_the_front_window_and_the_
             "windows": [{k: found[0][k] for k in ("app", "bundle_id", "box", "layer")}],
         },
     )
-    monkeypatch.setattr(macos, "windows", lambda: 1 / 0)  # the window list unreadable: the app still counts
+    monkeypatch.setattr(desktop, "windows", lambda: 1 / 0)  # the window list unreadable: the app still counts
     assert get() == ("IntelliJ IDEA", "com.jetbrains.intellij", None, None)
-    monkeypatch.setattr(macos, "displays", lambda name: (None, [(0, 0, 1470, 956)]))  # the display not found
+    monkeypatch.setattr(desktop, "displays", lambda name: (None, [(0, 0, 1470, 956)]))  # the display not found
     assert get() == ("IntelliJ IDEA", "com.jetbrains.intellij", None, None)
 
 
@@ -546,7 +546,7 @@ def test_the_window_list_keeps_ordinary_floating_and_menu_windows_and_asks_again
 
 
 def test_the_windows_logged_leave_out_hidden_windows_and_overlays_over_the_whole_display():
-    from studytrace.macos import front_window_on, on_display
+    from studytrace.desktop import front_window_on, on_display
 
     participant = (0, 0, 1470, 956)
     found = [
@@ -579,7 +579,7 @@ def test_a_full_disk_stops_the_windows_log_not_the_foreground_log(tmp_path: Path
 
 
 def test_the_front_window_and_the_windows_on_the_participant_display_come_from_one_window_list():
-    from studytrace.macos import front_window_on, on_display
+    from studytrace.desktop import front_window_on, on_display
 
     participant, other = (1470, 0, 2560, 1440), (0, 0, 1470, 956)  # the participant display is not the main one
     found = [

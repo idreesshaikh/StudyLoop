@@ -8,7 +8,7 @@ import { Button, Spinner } from './UI'
 
 /** What each command is called while it runs, once it has gone well, and otherwise. */
 const names: Record<StudyCommand, [doing: string, done: string, failed?: string]> = {
-  preflight: ['Checking this Mac', 'Ready to record', 'This Mac isn’t ready'],
+  preflight: ['Checking this computer', 'Ready to record', 'This computer isn’t ready'],
   smoke: ['Testing the display’s corners', ''], calibrate: ['Calibrating', ''], start: ['Starting the recording', ''], stop: ['Saving the recording', ''],
   recover: ['Recovering the recording', ''], validate: ['Checking accuracy', ''], 'check-accuracy': ['Checking accuracy', ''], replay: ['Drawing the gaze on the video', ''],
   fixations: ['Detecting fixations', ''], 'import-codegrits': ['Importing CodeGRITS', ''],

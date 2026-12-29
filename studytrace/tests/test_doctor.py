@@ -1,6 +1,8 @@
 import json
 import sys
 
+import pytest
+
 from studytrace import doctor
 from studytrace.config import load_config
 from studytrace.device import DeviceInfo, DisplayAreaCheck, SetupReport
@@ -27,6 +29,7 @@ def test_imports_are_tried_in_a_separate_process():
     assert check_imports("StudyTrace", ("wave",)) == [] and "wave" not in sys.modules
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS asks before an app may record the screen")
 def test_a_terminal_that_may_not_record_the_screen_is_told_where_to_allow_it(monkeypatch):
     import Quartz
 
@@ -94,7 +97,7 @@ def test_setup_checks_report_each_problem_with_a_fix():
     failed = {c.name: c for c in checks if c.status == "fail"}
     assert set(failed) == {"Display setup", "Participant monitor"}
     assert "Eye Tracker Manager" in failed["Display setup"].fix
-    assert "System Settings" in failed["Participant monitor"].fix
+    assert "display settings" in failed["Participant monitor"].fix
 
 
 def test_codegrits_is_checked_only_when_asked_for(monkeypatch, tmp_path):

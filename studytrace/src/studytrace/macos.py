@@ -1,12 +1,10 @@
-"""Everything that needs macOS. This is the only module that imports AppKit or Quartz.
+"""What desktop.py asks of macOS. This is the only module that imports AppKit or Quartz."""
 
-On another operating system these functions are what has to be re-implemented; until then they fail with a
-clear message instead of an obscure import error.
-"""
-
+import contextlib
 import sys
-import time
 
+CAPTURE = "avfoundation"  # FFmpeg's name for what records the screen
+NOTICE_S = 2.5
 SCREEN_ACCESS = (
     "Allow it under System Settings > Privacy & Security > Screen & System Audio Recording, then open the app again."
 )
@@ -23,7 +21,7 @@ def screen_access() -> bool:
 def _require_macos(what: str) -> None:
     if sys.platform != "darwin":
         raise NotImplementedError(
-            f"{what} is implemented for macOS only (this is {sys.platform}); implement it in studytrace/macos.py"
+            f"{what} works on macOS and Linux only (this is {sys.platform}); another system needs its own macos.py"
         )
 
 
@@ -71,19 +69,6 @@ def bundle_id(pid: int) -> str:
 
     app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
     return "" if app is None else str(app.bundleIdentifier() or "")
-
-
-def display_of_point(x: float, y: float, main: tuple, others: list) -> bool | None:
-    """True when (x, y) lies on the main display, False when it lies on another connected display, None when it lies
-    on none of them: a window sliding between Spaces or apps is briefly off every screen, which is not another screen.
-    Displays are (x, y, width, height) in global coordinates."""
-
-    def inside(d: tuple) -> bool:
-        return d[0] <= x < d[0] + d[2] and d[1] <= y < d[1] + d[3]
-
-    if inside(main):
-        return True
-    return False if any(inside(d) for d in others) else None
 
 
 def displays(display_name: str = "") -> tuple[tuple | None, list]:
@@ -144,45 +129,6 @@ def windows() -> list[dict]:
     return found
 
 
-def front_window_on(pid: int, participant: tuple, others: list, found: list) -> bool | None:
-    """Whether the front ordinary window of the app ``pid`` is centred on the participant display, False when on
-    another display, None when that cannot be told. Windows under 50 points a side are skipped: panels and tooltips."""
-    for window in found:
-        x, y, width, height = window["box"]
-        if window["pid"] == pid and window.get("layer", 0) == 0 and width >= 50 and height >= 50:
-            return display_of_point(x + width / 2, y + height / 2, participant, others)
-    return None
-
-
-def on_display(participant: tuple, found: list) -> list[dict]:
-    """The windows that show on the participant display, front to back, as ``{"app", "bundle_id", "box", "layer"}``
-    (``layer``: the window's level, 0 for an ordinary window, more for one kept above them, so that an analysis can
-    leave out another app's floating overlay). Left out: a window wholly inside one in front of it, which no point can
-    reach, and a window kept above the others that covers nine tenths of the display or more, which is taken to be a
-    transparent overlay."""
-    px, py, pw, ph = participant
-
-    def inside(inner: list, outer: list) -> bool:
-        return (
-            outer[0] <= inner[0]
-            and outer[1] <= inner[1]
-            and inner[0] + inner[2] <= outer[0] + outer[2]
-            and inner[1] + inner[3] <= outer[1] + outer[3]
-        )
-
-    kept: list[dict] = []
-    for w in found:
-        x, y, width, height = w["box"]
-        if not (x < px + pw and px < x + width and y < py + ph and py < y + height):
-            continue
-        if w.get("layer", 0) != 0 and width >= 0.9 * pw and height >= 0.9 * ph:
-            continue
-        if any(inside(w["box"], front["box"]) for front in kept):
-            continue
-        kept.append({"app": w["app"], "bundle_id": w["bundle_id"], "box": w["box"], "layer": w.get("layer", 0)})
-    return kept
-
-
 def pump(seconds: float) -> None:
     """Sleep while running the main run loop (NSWorkspace only reports changes to a run loop that is running)."""
     _require_macos("running the run loop")
@@ -192,19 +138,13 @@ def pump(seconds: float) -> None:
     NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(seconds))
 
 
-def show_flash_marker(display_index: int, pattern: tuple) -> list:
-    """Show ``pattern`` ((offset_ms, "white"|"black"), ...) full-screen on display ``display_index``.
-
-    Returns the wall-clock ns of every transition. The window is borderless, click-through and does not
-    activate the app, so keyboard focus stays where it was. The last colour is held for as long as the one before it.
-    """
-    _require_macos("the flash marker")
+def _overlay(screen, color):
+    """A borderless window over a whole screen and above everything on it, which takes neither clicks nor the
+    keyboard and doesn't activate the app."""
     from AppKit import (
         NSApplication,
         NSApplicationActivationPolicyAccessory,
         NSBackingStoreBuffered,
-        NSColor,
-        NSScreen,
         NSWindow,
         NSWindowCollectionBehaviorCanJoinAllSpaces,
         NSWindowCollectionBehaviorFullScreenAuxiliary,
@@ -214,84 +154,54 @@ def show_flash_marker(display_index: int, pattern: tuple) -> list:
     from Quartz import CGShieldingWindowLevel
 
     NSApplication.sharedApplication().setActivationPolicy_(NSApplicationActivationPolicyAccessory)
-    screens_ = NSScreen.screens()
-    if not 0 <= display_index < len(screens_):
-        raise IndexError(f"no display {display_index}; {len(screens_)} connected")
-    screen = screens_[display_index]
-    window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_screen_(
-        NSMakeRect(0, 0, screen.frame().size.width, screen.frame().size.height),
-        NSWindowStyleMaskBorderless,
-        NSBackingStoreBuffered,
-        False,
-        screen,
-    )
-    window.setFrame_display_(screen.frame(), True)  # global coordinates: cover exactly that display
-    window.setLevel_(CGShieldingWindowLevel())
-    window.setOpaque_(True)
-    window.setHasShadow_(False)
-    window.setIgnoresMouseEvents_(True)
-    window.setCollectionBehavior_(
-        NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary
-    )
-    colors = {"white": NSColor.whiteColor(), "black": NSColor.blackColor()}
-    hold_s = (pattern[-1][0] - pattern[-2][0]) / 1000.0 if len(pattern) > 1 else 0.1
-    transitions_ns = []
-    t0 = time.perf_counter()
-    try:
-        for offset_ms, color in pattern:
-            remaining = t0 + offset_ms / 1000.0 - time.perf_counter()
-            if remaining > 0:
-                pump(remaining)
-            window.setBackgroundColor_(colors[color])
-            if offset_ms == pattern[0][0]:
-                window.orderFrontRegardless()
-            window.display()
-            transitions_ns.append(time.time_ns())
-        pump(hold_s)
-    finally:
-        window.orderOut_(None)
-        window.close()
-    pump(0.05)
-    return transitions_ns
-
-
-NOTICE_S = 2.5
-TARGET_PX, TARGET_INNER_PX = 30, 5  # Titta's validation target, in the display's pixels (its TARGET_SIZE and a sixth)
-
-
-def _target_window(screen):
-    """A borderless, click-through, transparent window over ``screen`` holding Titta's target: a black disc crossed
-    by a white cross, with a black dot at the centre. The participant's screen stays visible around it, so the pupil
-    keeps the size it has while they work: a pupil-based tracker reports gaze shifted with pupil size (Culemann et
-    al., 2026, doi:10.3758/s13428-025-02912-y), and a check on a different background would measure another
-    pupil. The disc shows on light screens, the cross on dark ones. Returns (window, target layer)."""
-    from AppKit import (
-        NSApplication,
-        NSApplicationActivationPolicyAccessory,
-        NSBackingStoreBuffered,
-        NSColor,
-        NSWindow,
-        NSWindowCollectionBehaviorCanJoinAllSpaces,
-        NSWindowCollectionBehaviorFullScreenAuxiliary,
-        NSWindowStyleMaskBorderless,
-    )
-    from Foundation import NSMakeRect
-    from Quartz import CALayer, CGShieldingWindowLevel
-
-    NSApplication.sharedApplication().setActivationPolicy_(NSApplicationActivationPolicyAccessory)
     size = screen.frame().size
     window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_screen_(
         NSMakeRect(0, 0, size.width, size.height), NSWindowStyleMaskBorderless, NSBackingStoreBuffered, False, screen
     )
-    window.setFrame_display_(screen.frame(), False)
+    window.setFrame_display_(screen.frame(), False)  # global coordinates: cover exactly that display
     window.setLevel_(CGShieldingWindowLevel())
-    window.setOpaque_(False)
+    window.setOpaque_(color.alphaComponent() == 1)
+    window.setBackgroundColor_(color)
     window.setHasShadow_(False)
     window.setIgnoresMouseEvents_(True)
     window.setCollectionBehavior_(
         NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary
     )
-    window.setBackgroundColor_(NSColor.clearColor())
+    return window
+
+
+@contextlib.contextmanager
+def cover(display_index: int):
+    """A window over the whole display. Gives what fills it with "white" or "black"; the first colour shows it."""
+    _require_macos("the flash marker")
+    from AppKit import NSColor, NSScreen
+
+    colors = {"white": NSColor.whiteColor(), "black": NSColor.blackColor()}
+    window = _overlay(NSScreen.screens()[display_index], colors["black"])
+
+    def fill(color: str) -> None:
+        window.setBackgroundColor_(colors[color])
+        if not window.isVisible():
+            window.orderFrontRegardless()
+        window.display()
+
+    try:
+        yield fill
+    finally:
+        window.orderOut_(None)
+        window.close()
+
+
+TARGET_PX, TARGET_INNER_PX = 30, 5  # Titta's validation target, in the display's pixels (its TARGET_SIZE and a sixth)
+
+
+def _target_window(screen):
+    """A transparent window over ``screen`` holding Titta's target: a black disc crossed by a white cross, with a
+    black dot at the centre. Returns (window, target layer)."""
+    from AppKit import NSColor
+    from Quartz import CALayer
+
+    window = _overlay(screen, NSColor.clearColor())
     view = window.contentView()
     view.setWantsLayer_(True)
     view.layer().setBackgroundColor_(NSColor.clearColor().CGColor())
@@ -349,47 +259,39 @@ def _place(target, size, x: float, y: float) -> None:
     CATransaction.flush()
 
 
-def show_targets(display_index: int, positions, seconds) -> list:
-    """Show Titta's validation target at each display-area position ((0, 0) the top left) on display
-    ``display_index`` for the matching ``seconds``, after a notice of ``NOTICE_S``. Returns each target's (shown,
-    hidden) wall-clock ns. Like the flash, the window is click-through and does not activate the app, so keyboard focus stays where it was."""
+@contextlib.contextmanager
+def target(display_index: int):
+    """The participant is told what is coming for ``NOTICE_S``. Then gives what puts Titta's validation target at a
+    display-area position ((0, 0) the top left)."""
     _require_macos("the accuracy check")
     from AppKit import NSScreen
 
-    screens_ = NSScreen.screens()
-    if not 0 <= display_index < len(screens_):
-        raise RuntimeError(f"display {display_index} is not connected ({len(screens_)} are)")
-    screen = screens_[display_index]
-    window, target = _target_window(screen)
+    screen = NSScreen.screens()[display_index]
+    window, dot = _target_window(screen)
     size = screen.frame().size
-    times = []
+
+    def place(x: float, y: float) -> None:
+        _place(dot, size, x, y)
+        window.display()
+        pump(0)
+
     try:
-        target.setHidden_(True)
+        dot.setHidden_(True)
         label = _notice(window, size)
         window.orderFrontRegardless()
         window.display()
         pump(NOTICE_S)
         label.removeFromSuperlayer()
-        target.setHidden_(False)
-        for (x, y), hold in zip(positions, seconds, strict=True):
-            _place(target, size, x, y)
-            window.display()
-            pump(0)
-            shown = time.time_ns()
-            if times:
-                times[-1] = (times[-1][0], shown)
-            times.append((shown, None))
-            pump(hold)
-        times[-1] = (times[-1][0], time.time_ns())
+        dot.setHidden_(False)
+        yield place
     finally:
         window.orderOut_(None)
         window.close()
-    pump(0.05)
-    return times
 
 
-def capture_display(display: int) -> tuple[int, int, int]:
-    """Translate a one-based NSScreen index to FFmpeg's CGGetActiveDisplayList index."""
+def capture_input(display: int) -> tuple[list[str], int, int]:
+    """FFmpeg's input for a display, counted from one as in ``screens``, and its size in pixels. FFmpeg counts them as
+    CGGetActiveDisplayList does."""
     _require_macos("capturing a display")
     from AppKit import NSScreen
     from Quartz import CGGetActiveDisplayList
@@ -405,8 +307,14 @@ def capture_display(display: int) -> tuple[int, int, int]:
     if error or display_id not in active[:count]:
         raise RuntimeError("Participant display changed or is inactive")
     frame, scale = screen.frame(), screen.backingScaleFactor()
+    source = f"Capture screen {list(active[:count]).index(display_id)}:none"
     return (
-        list(active[:count]).index(display_id),
+        ["-f", CAPTURE, "-capture_cursor", "1", "-framerate", "30", "-i", source],
         round(frame.size.width * scale),
         round(frame.size.height * scale),
     )
+
+
+def keep_awake(pid: int) -> list[str]:
+    """The command that keeps the Mac and its displays from sleeping until a process ends."""
+    return ["caffeinate", "-dims", "-w", str(pid)]

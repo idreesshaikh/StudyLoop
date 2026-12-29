@@ -154,7 +154,7 @@ export const rateOf = (draft: Recording, { tracker }: Devices): number | null =>
   draft.gaze === 'tobii' && tracker?.frequencies.some((rate) => Math.round(rate) === draft.gazeRate) ? draft.gazeRate : null
 
 const trackerProblem = ({ tracker }: Devices): string => !tracker ? 'Looking for the eye tracker…'
-  : tracker.status === 'missing' ? 'Connect the eye tracker to this Mac with its USB cable.' : tracker.message ?? ''
+  : tracker.status === 'missing' ? 'Connect the eye tracker to this computer with its USB cable.' : tracker.message ?? ''
 
 /** Everything the New Session page says, from what was typed and what this Mac has. */
 export function readiness(snapshot: StudySnapshot, draft: Draft, devices: Devices): Readiness {

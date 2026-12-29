@@ -114,7 +114,7 @@ describe('a new session', () => {
     expect(missing(none, { distance: '650' })).toContain('from 20 to 200 cm')
     expect(missing(none, { distance: '', gaze: 'none' })).toBe('')
     expect(missing(none, { consent: false })).toContain('consent')
-    expect(missing(none, {}, { ...devices, tracker: { ...devices.tracker!, status: 'missing' } })).toBe('Connect the eye tracker to this Mac with its USB cable.')
+    expect(missing(none, {}, { ...devices, tracker: { ...devices.tracker!, status: 'missing' } })).toBe('Connect the eye tracker to this computer with its USB cable.')
     expect(missing(none, { browser: 'text' })).toBe('Name the websites to record in Setup, or turn the browser off.')
     expect(missing(snapshotOf([], { browser: { ...browser, allowlist: ['wikipedia.org'] } }), { browser: 'text' })).toContain('StudyBrowser')
     const chrome = { ...browser, allowlist: ['wikipedia.org'], connected: true, siteAccess: true }

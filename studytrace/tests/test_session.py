@@ -1596,13 +1596,13 @@ def test_a_started_session_holds_off_sleep_until_its_recorders_exit(tmp_path):
     assert held == [list(pids.values())] and pids
 
 
-@pytest.mark.skipif(not shutil.which("caffeinate"), reason="macOS only")
-def test_caffeinate_ends_with_the_process_it_watches():
+@pytest.mark.skipif(not (shutil.which("caffeinate") or shutil.which("systemd-inhibit")), reason="nothing to ask")
+def test_the_computer_may_sleep_again_once_the_process_ends():
     from studytrace.session import _keep_awake
 
     sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"])
     _keep_awake([sleeper.pid])
-    watching = ["pgrep", "-f", f"caffeinate -dims -w {sleeper.pid}"]
+    watching = ["pgrep", "-f", f"caffeinate -dims -w {sleeper.pid}|tail --pid={sleeper.pid}"]
     assert subprocess.run(watching, capture_output=True).returncode == 0
     sleeper.wait()
     deadline = time.time() + 5

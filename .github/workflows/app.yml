@@ -1,10 +1,11 @@
-name: StudyLoop app
+name: Apps
 
-# Builds StudyLoop for Mac and Linux and opens each once, as a researcher would. A release adds them to its downloads.
+# Builds StudyLoop and StudyGaze for Mac and Linux, and uses each once as a researcher would. A release adds them to its
+# downloads.
 on:
   push:
-    branches: [main]
-    paths: ["desktop/**", ".github/workflows/app.yml", "studygaze/scripts/build_recorder.py"]
+    branches: [main, linux]
+    paths: ["desktop/**", "studygaze/**", "studytrace/**", ".github/workflows/app.yml"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -16,7 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  app:
+  studyloop:
     name: StudyLoop on ${{ matrix.system }}
     runs-on: ${{ matrix.system }}
     strategy:
@@ -76,4 +77,107 @@ jobs:
             desktop/dist/StudyLoop.dmg
             desktop/dist/StudyLoop.deb
             desktop/dist/StudyLoop.AppImage
+          retention-days: 7
+
+  bridge:
+    name: The bridge for JetBrains IDEs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/cache@v5
+        id: built
+        with:
+          path: studytrace/dist/studytrace-intellij-bridge.zip
+          key: bridge-${{ hashFiles('studytrace/intellij-bridge/**', 'studytrace/assets/icon.svg') }}
+
+      - name: Build it
+        # Against the oldest version it supports, "since-build" in its plugin.xml.
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSLo idea.tar.gz https://download.jetbrains.com/idea/idea-2026.1.tar.gz
+          echo "f57d3dba9970c774cf377583629aea540418e677ec6365570e76dea9cb2f3f9b  idea.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/idea"
+          tar -xzf idea.tar.gz -C "$RUNNER_TEMP/idea" --strip-components 1 --wildcards '*/lib/*'
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" studytrace/intellij-bridge/build.sh "$RUNNER_TEMP/idea"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bridge
+          path: studytrace/dist/studytrace-intellij-bridge.zip
+          retention-days: 7
+
+  studygaze:
+    name: StudyGaze on ${{ matrix.system }}
+    needs: bridge
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: studygaze/package-lock.json
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: bridge
+          path: studytrace/dist
+
+      - name: Build the app
+        working-directory: studygaze
+        run: |
+          uv python install 3.10
+          npm ci
+          npm run dist
+          ls -l dist
+
+      - name: Try its recorder on a Mac
+        # A Mac asks before an app may record the screen, and nobody is here to allow it.
+        if: runner.os == 'macOS'
+        working-directory: studygaze
+        run: |
+          APP="dist/mac-arm64/StudyGaze.app"
+          codesign --verify --deep --strict "$APP"
+          PYTHONPATH="$APP/Contents/Resources/recorder/studytrace/src" "$APP/Contents/Resources/recorder/python/bin/python3.10" -m studytrace.cli --help
+
+      - name: Install it on Linux and record a session
+        if: runner.os == 'Linux'
+        working-directory: studygaze
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy xvfb openbox ./dist/StudyGaze.deb
+          npm install --no-save playwright-core
+          Xvfb :99 -screen 0 1920x1080x24 &
+          export DISPLAY=:99
+          openbox &
+          node scripts/try_app.mjs "$(command -v studygaze)" pictures
+          node scripts/try_app.mjs dist/StudyGaze.AppImage
+
+      - uses: actions/upload-artifact@v7
+        if: always() && runner.os == 'Linux'
+        with:
+          name: pictures
+          path: studygaze/pictures
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: StudyGaze-${{ runner.os }}
+          path: |
+            studygaze/dist/StudyGaze.dmg
+            studygaze/dist/StudyGaze.deb
+            studygaze/dist/StudyGaze.AppImage
           retention-days: 7

@@ -6,6 +6,7 @@ import { keysSaid, languagesIn, momentOf, ratedWith } from '@shared/questionnair
 import { placesOf } from '@shared/schedule'
 import { recordersOf } from '@shared/setup'
 import { VIEWING_DISTANCE_CM, type GazeSource, type StudyIds, type StudySnapshot, type StudyTracker } from '@shared/study'
+import { SHOW_IN_FILES } from '@shared/system'
 import { Accuracy, KEEPS, RECORD, RECORDERS } from '../components/Recorders'
 import { Button, Group, Row, Select, Switch, TextInput, Toolbar } from '../components/UI'
 import { asPilot, connectedOf, draftFor, inPlace, rateOf, readiness, type Draft } from '../lib/draft'
@@ -63,7 +64,7 @@ export function NewSession({ snapshot, draft, devices, busy, onDraft, onAsk, onR
       note={busy ? '' : blocker || (step === 'start' && !pictures ? TIMED : '')}>
       {current && <>
         <Button variant="plain" className="button--icon" aria-label="Move to Trash…" title="Move to Trash…" disabled={busy} onClick={() => onTrash(current)}><Trash2 size={16} aria-hidden="true" /></Button>
-        <Button variant="plain" className="button--icon" aria-label="Show in Finder" title="Show in Finder" onClick={() => onShow(current)}><Folder size={16} aria-hidden="true" /></Button>
+        <Button variant="plain" className="button--icon" aria-label={SHOW_IN_FILES} title={SHOW_IN_FILES} onClick={() => onShow(current)}><Folder size={16} aria-hidden="true" /></Button>
       </>}
       {!snapshot.eyeTracking && draft.gaze !== 'none'
         ? <Button variant="primary" className="button--next" onClick={() => void window.lab.openSettings()}>Open Settings…</Button>
@@ -128,7 +129,7 @@ export function NewSession({ snapshot, draft, devices, busy, onDraft, onAsk, onR
         <div className="column">
           <Group title="Recorded" detail="Chosen in Setup">
             <Row label={RECORDERS.screen} detail={display ? `${display.name}, ${display.width} × ${display.height}` : display === null ? 'No main display' : 'Looking…'}>Always</Row>
-            {gazed && <Row label={RECORDERS.gaze} {...draft.gaze === 'none' ? { detail: 'No gaze' } : !snapshot.eyeTracking ? { detail: 'Not on this Mac yet', wrong: true } : trackerState(tracker)} control>
+            {gazed && <Row label={RECORDERS.gaze} {...draft.gaze === 'none' ? { detail: 'No gaze' } : !snapshot.eyeTracking ? { detail: 'Not on this computer yet', wrong: true } : trackerState(tracker)} control>
               <Select value={gaze} disabled={kept && Boolean(current?.calibration) || busy} onChange={(event) => {
                 const [source, rate] = event.target.value.split(' ')
                 set({ gaze: source as GazeSource, gazeRate: rate ? Number(rate) : draft.gazeRate })

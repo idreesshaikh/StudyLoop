@@ -29,7 +29,8 @@ POINTER_PT = 2  # how far outside the window a viewport placed by the pointer ma
 TOOLBAR_PT = 160
 MAX_BOXES = 5000
 # The Chrome window under the gaze: Chrome, its channels and its installed web apps (com.google.Chrome.app.*), or
-# another Chromium browser StudyBrowser can be loaded in. A window of another app with the same bounds is not it.
+# another Chromium browser StudyBrowser can be loaded in, as macOS and as Linux name them. A window of another app with
+# the same bounds is not it.
 CHROMIUM = (
     "com.google.chrome",
     "org.chromium.",
@@ -38,6 +39,12 @@ CHROMIUM = (
     "company.thebrowser.",
     "com.vivaldi.",
     "com.operasoftware.",
+    "google-chrome",
+    "chromium",
+    "microsoft-edge",
+    "brave-browser",
+    "vivaldi",
+    "opera",
 )
 NOWHERE = ("", "", "")
 

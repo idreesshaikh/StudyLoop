@@ -4,6 +4,7 @@ import { onScale, type Item } from '@shared/questionnaire/model'
 import type { Questionnaire, Responses } from '@shared/questionnaires'
 import { HIGHEST, withoutRange } from '@shared/setup'
 import { EXCLUSIONS, lacksFixations, type Exclusion, type SessionOverview, type StudyCommand, type StudyIds, type StudySession } from '@shared/study'
+import { SHOW_IN_FILES } from '@shared/system'
 import { VideoAreas, useAreas } from '../components/Areas'
 import { Accuracy, RECORDERS } from '../components/Recorders'
 import { SessionStrip, StripReading } from '../components/SessionStrip'
@@ -181,7 +182,7 @@ export function Session({ row, folder, name, results, planned, busy, act, tell, 
   return <>
     <Toolbar title={name} subtitle={about(row, `${day(row.timestamp)} at ${time.format(row.timestamp)}`)}>
       <Button variant="plain" className="button--icon" aria-label="Move to Trash…" title="Move to Trash…" disabled={!free} onClick={onTrash}><Trash2 size={16} aria-hidden="true" /></Button>
-      <Button variant="plain" className="button--icon" aria-label="Show in Finder" title="Show in Finder" onClick={onShow}><Folder size={16} aria-hidden="true" /></Button>
+      <Button variant="plain" className="button--icon" aria-label={SHOW_IN_FILES} title={SHOW_IN_FILES} onClick={onShow}><Folder size={16} aria-hidden="true" /></Button>
       {due ? <Button variant="primary" className="button--next" disabled={!free} onClick={() => void onRun('validate')}>Check Accuracy</Button>
         : missing ? <Button variant="primary" className="button--next" disabled={!free} onClick={onAsk}>Ask Questionnaires…</Button>
         : <Button variant="primary" className="button--next" disabled={!free} onClick={onNew}>New Session</Button>}
@@ -197,7 +198,7 @@ export function Session({ row, folder, name, results, planned, busy, act, tell, 
             // Switching to the other video sets the old one back to the start, which is nobody's doing.
             onTimeUpdate={({ currentTarget: player }) => { if (player.readyState && Math.abs(player.currentTime - POSTER) > 0.05) position.current = player.currentTime }} />
             {drawing && shape && overview && <VideoAreas video={player} shape={shape} overview={overview} areas={areas} planned={planned} results={drawn!.results} onChange={save} onPicture={(name, make) => void act(async () => window.lab.savePicture(`${row.participant} ${row.session} ${name}`, await make()))} onDone={() => setDrawing(false)} />}</div>
-            : <p className="stage">{broken ? 'This video can’t be played here. Show in Finder opens its folder.' : 'No video was saved.'}</p>}
+            : <p className="stage">{broken ? `This video can’t be played here. ${SHOW_IN_FILES} opens its folder.` : 'No video was saved.'}</p>}
           {overview ? <SessionStrip key={`${folder}/${row.participant}/${row.session}`} overview={overview} video={player} areas={areas} results={drawn?.results} /> : overview === undefined && <StripReading video={player} />}
           <Attention row={row} problems={overview?.problems} />
         </div>

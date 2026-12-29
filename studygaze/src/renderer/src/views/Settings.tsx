@@ -7,7 +7,7 @@ import { Button, Group, Row, Switch } from '../components/UI'
 import { nextDraft, readiness } from '../lib/draft'
 import { useLab } from '../lib/lab'
 
-/** This Mac, whatever the study: the Settings window. */
+/** This computer, whatever the study: the Settings window. */
 export function Settings(): React.JSX.Element {
   const { snapshot, activity, message, busy, act, tell, dismiss } = useLab()
   const [copied, setCopied] = useState(false)
@@ -22,13 +22,13 @@ export function Settings(): React.JSX.Element {
   return (
     <main className="settings">
       <h1 className="sr-only">Settings</h1>
-      <Group title="This Mac">
+      <Group title="This computer">
         <Row label="Eye tracking" detail={eyeTracking ? 'Software for Tobii trackers' : '270 MB from PyPI, under Tobii’s and PsychoPy’s licences'}>
           {eyeTracking ? 'Installed' : <Button disabled={busy} onClick={() => run('add-eye-tracking')}>Add</Button>}</Row>
         <Row label="Ready to record" detail={eyeTracking ? 'Disk, screen access, display and eye tracker' : 'Disk, screen access and display'}>
           <Button disabled={busy} onClick={() => run('preflight')}>Check</Button></Row>
         <Row label="Display corners" detail="A red square in each"><Button disabled={busy} onClick={() => run('smoke')}>Test</Button></Row>
-        <Row label="Limits and video" detail="In config.toml, for this Mac">
+        <Row label="Limits and video" detail="In config.toml, for this computer">
           <Button aria-label="Open config.toml" onClick={() => tell(window.lab.openConfig)}>Open</Button></Row>
       </Group>
       <Group title="Extensions" detail="Offered in each study’s Setup">

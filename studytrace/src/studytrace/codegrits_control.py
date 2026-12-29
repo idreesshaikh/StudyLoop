@@ -5,6 +5,8 @@ import os
 import pwd
 import socket
 import stat
+import struct
+import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -43,17 +45,24 @@ def ide_memory(*, timeout_s: float = 2.0) -> tuple[int, int] | None:
     return (live, limit) if limit > 0 else None
 
 
-SOL_LOCAL, LOCAL_PEERPID = 0, 2  # <sys/un.h>; Python's socket module has no names for them
+SOL_LOCAL, LOCAL_PEERPID = 0, 2  # macOS's <sys/un.h>; Python's socket module has no names for them
+
+
+def _other_end(client) -> int:
+    """The process at the other end of a local socket."""
+    if sys.platform == "linux":
+        return struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
+    return client.getsockopt(SOL_LOCAL, LOCAL_PEERPID)
 
 
 def hosting_ide(*, timeout_s: float = 2.0) -> str:
-    """The bundle id of the IDE the bridge runs in (``com.jetbrains.pycharm``), which is the IDE CodeGRITS tracks. macOS
-    names the process at the other end of the socket. "" when it cannot say."""
-    from .macos import bundle_id
+    """The bundle id of the IDE the bridge runs in (``com.jetbrains.pycharm``), which is the IDE CodeGRITS tracks. ""
+    when it can't be told."""
+    from .desktop import bundle_id
 
     try:
         with _bridge(timeout_s) as client:
-            pid = client.getsockopt(SOL_LOCAL, LOCAL_PEERPID)
+            pid = _other_end(client)
             _ask(client, "status", 1024)  # a whole request: the bridge logs one that breaks off
         return bundle_id(pid)
     except (CodegritsControlError, NotImplementedError):

@@ -9,6 +9,7 @@ Needs uv. The versions are those of StudyTrace's uv.lock.
 import hashlib
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import tomllib
@@ -28,7 +29,7 @@ def run(*command, **options):
 
 
 def requirements(*extra, project=TRACE):
-    """A project's locked packages with their hashes, one block of lines per package."""
+    """A project's locked packages for this system with their hashes, one block of lines per package."""
     text = run("uv", "export", "--project", project, "--frozen", "--no-dev", "--no-emit-project", "--no-annotate", "--no-header",
                *extra, stdout=subprocess.PIPE).stdout
     blocks = []
@@ -37,7 +38,9 @@ def requirements(*extra, project=TRACE):
             blocks[-1] += "\n" + line
         else:
             blocks.append(line)
-    return {block.split("==")[0]: block for block in blocks}
+    # Only the other system's are left out here. Some also ask for a version of macOS, which only the researcher's Mac knows.
+    other = "linux" if sys.platform == "darwin" else "darwin"
+    return {block.split("==")[0]: block for block in blocks if other not in block or f"'{sys.platform}'" in block}
 
 
 def carry_python(out, version, packages):
@@ -70,9 +73,9 @@ def size_mb(folder):
 def main():
     base = requirements()
     python = carry_python(OUT, VERSION, base)
-    shutil.rmtree(next((OUT / "python" / "lib").glob("python3*")) / "site-packages" / "PyObjCTest")
+    shutil.rmtree(next((OUT / "python" / "lib").glob("python3*")) / "site-packages" / "PyObjCTest", ignore_errors=True)
 
-    # A package that PyPI has only as source is built here, so adding eye tracking never runs a build on the researcher's Mac.
+    # A package that PyPI has only as source is built here, so adding eye tracking never runs a build on the researcher's computer.
     wheels = OUT / "wheels"
     added = {name: block for name, block in requirements("--extra", "eye-tracking").items() if name not in base}
     for name, block in added.items():

@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from .desktop import CAPTURE
 from .storage import write_json
 
 
@@ -23,7 +24,7 @@ def encoder() -> str:
 def check_encoder() -> None:
     """Raises when FFmpeg can't record the screen."""
     executable = encoder()
-    for flag, feature in [("-devices", "avfoundation"), ("-encoders", "libx264")]:
+    for flag, feature in [("-devices", CAPTURE), ("-encoders", "libx264")]:
         try:
             result = subprocess.run([executable, "-hide_banner", flag], capture_output=True, timeout=5, text=True)
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -44,19 +45,6 @@ def expected_dimensions(width: int, height: int, quality: str) -> tuple[int, int
         w, h = h, w
     scale = min(1, w / width, h / height)
     return max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
-
-
-def capture_input(index: int) -> list[str]:
-    return [
-        "-f",
-        "avfoundation",
-        "-capture_cursor",
-        "1",
-        "-framerate",
-        "30",
-        "-i",
-        f"Capture screen {index}:none",
-    ]
 
 
 def encode_command(source: list[str], dimensions: tuple[int, int]) -> list[str]:

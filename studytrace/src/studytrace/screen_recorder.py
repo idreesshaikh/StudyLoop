@@ -1,4 +1,4 @@
-"""macOS screen capture supervisor and crash recovery."""
+"""Supervises the screen recording, and recovers it after a crash."""
 
 import argparse
 import os
@@ -9,10 +9,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import macos
+from . import desktop
 from .video_chunks import (
     Checkpoints,
-    capture_input,
     check_encoder,
     encode_command,
     expected_dimensions,
@@ -20,31 +19,6 @@ from .video_chunks import (
 )
 
 __all__ = ["check_encoder", "expected_dimensions", "finalize_segments", "main"]
-
-
-def _stop_capture(proc) -> None:
-    """Ask screencapture to finalize its movie, then escalate without orphaning it."""
-    if proc.poll() is not None:
-        return
-    try:
-        proc.send_signal(signal.SIGINT)
-        proc.wait(timeout=10)
-        return
-    except ProcessLookupError:
-        return
-    except subprocess.TimeoutExpired:
-        pass
-    try:
-        proc.terminate()
-        proc.wait(timeout=3)
-    except ProcessLookupError:
-        return
-    except subprocess.TimeoutExpired:
-        try:
-            proc.kill()
-        except ProcessLookupError:
-            pass
-        proc.wait()
 
 
 def _record(command, out: Path, ready: Path, seconds: int, *, defer_finalization=False) -> int:
@@ -107,54 +81,20 @@ def main():
     parser.add_argument("--quality", choices=("1080p", "720p", "native"), default="1080p")
     parser.add_argument("--segment-seconds", type=int, default=15)
     parser.add_argument("--defer-finalization", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--legacy", action="store_true", help="Use native screencapture without checkpoints")
     args = parser.parse_args()
-    if sys.platform != "darwin":
-        raise RuntimeError("automatic screen recording requires macOS")
     if args.out.exists():
         raise FileExistsError(f"refusing to overwrite {args.out}")
-    if not args.legacy:
-        if args.out.name != "screen.mov":
-            parser.error("checkpoint recording requires an output named screen.mov")
-        check_encoder()
-        index, width, height = macos.capture_display(args.display)
-        size = expected_dimensions(width, height, args.quality)
-        return _record(
-            encode_command(capture_input(index), size),
-            args.out,
-            args.ready,
-            args.segment_seconds,
-            defer_finalization=args.defer_finalization,
-        )
-    proc = subprocess.Popen(["/usr/sbin/screencapture", "-v", "-x", "-C", f"-D{args.display}", str(args.out)])
-    stop_requested = False
-
-    def stop(_signum, _frame):
-        # Never wait in a signal handler: the main thread may already hold the subprocess lock in wait(),
-        # and re-entering wait() there deadlocks. Just record the request; the main loop stops the capture.
-        nonlocal stop_requested
-        stop_requested = True
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    # Allow macOS time to start capture or report a permission error before the flash.
-    time.sleep(3)
-    if proc.poll() is not None:
-        raise RuntimeError(
-            f"screencapture exited during startup ({proc.returncode}); check Screen Recording permission"
-        )
-    args.ready.write_text(str(proc.pid))
-    while proc.poll() is None:
-        if stop_requested:
-            stop_requested = False
-            _stop_capture(proc)  # waits and escalates in the main thread, never in a signal handler
-            continue
-        try:
-            proc.wait(timeout=0.2)
-        except subprocess.TimeoutExpired:
-            pass
-    args.ready.unlink(missing_ok=True)
-    return proc.returncode
+    if args.out.name != "screen.mov":
+        parser.error("checkpoint recording requires an output named screen.mov")
+    check_encoder()
+    source, width, height = desktop.capture_input(args.display)
+    return _record(
+        encode_command(source, expected_dimensions(width, height, args.quality)),
+        args.out,
+        args.ready,
+        args.segment_seconds,
+        defer_finalization=args.defer_finalization,
+    )
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 """The eye tracker's identity and stored display area versus the real participant screen.
 
 Uses ``tobii_research`` (imported lazily, inside ``read_device_info``) and never ``TittaPy``, so the two SDKs
-never meet in one process. Display enumeration is the only OS-specific part and lives in ``macos.py``.
+never meet in one process. What the system has to say about displays comes from ``desktop.py``.
 """
 
 from collections.abc import Sequence
@@ -82,9 +82,9 @@ def read_device_info(tracker=None) -> DeviceInfo:
 
 
 def list_displays() -> list:
-    from . import macos
+    from . import desktop
 
-    return [DisplayInfo(**screen) for screen in macos.screens()]
+    return [DisplayInfo(**screen) for screen in desktop.screens()]
 
 
 def participant_display(displays: Sequence[DisplayInfo], cfg: Config) -> DisplayInfo:

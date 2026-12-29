@@ -2,13 +2,15 @@
 
 The original recording is never modified. Placement uses the video's own pixel grid
 (normalized gaze x width/height), so Retina scaling does not matter. A dot, and the ring that shows how far off it can
-be, are drawn only when a
-valid, on-screen gaze sample lies within ``max_gap_ms / 2`` of the frame's time: nothing is
+be, are drawn only when a valid, on-screen gaze sample lies within ``max_gap_ms / 2`` of the frame's time: nothing is
 interpolated across tracking gaps. Variable-frame-rate input (native macOS recordings) is resampled
 to a constant rate by container timestamps so the replay plays at the true speed.
 """
 
+import contextlib
 import os
+import subprocess
+import tempfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from .sync import VideoClock
+from .video_chunks import encoder
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,39 @@ def probe_video(video_in: Path) -> tuple:
     width, height = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     cap.release()
     return fps, width, height
+
+
+class VideoWriter:
+    """BGR frames as an H.264 video, which browsers and Electron play."""
+
+    def __init__(self, path: Path, fps: float, width: int, height: int):
+        frames = ["-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}", "-r", str(fps), "-i", "pipe:0"]
+        h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20", "-r", str(fps)]
+        self.said = tempfile.TemporaryFile()
+        self.ffmpeg = subprocess.Popen(
+            [encoder(), "-hide_banner", "-loglevel", "error", *frames, *h264, "-movflags", "+faststart", str(path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=self.said,
+        )
+
+    def write(self, frame: np.ndarray) -> None:
+        try:
+            self.ffmpeg.stdin.write(frame.tobytes())
+        except BrokenPipeError:
+            self.close()
+
+    def close(self) -> None:
+        """Raises when FFmpeg could not write the video."""
+        with contextlib.suppress(BrokenPipeError):
+            self.ffmpeg.stdin.close()
+        if self.ffmpeg.wait():
+            self.said.seek(0)
+            raise OSError(f"FFmpeg could not write the replay: {self.said.read().decode(errors='replace').strip()}")
+
+    def stop(self) -> None:
+        self.ffmpeg.kill()
+        self.ffmpeg.wait()
 
 
 def _iter_frames(video_in: Path) -> Iterator:
@@ -172,10 +208,7 @@ def render_overlay(
         return True
 
     partial = video_out.parent / f".{video_out.stem}.partial{video_out.suffix}"
-    # H.264 keeps the replay playable in Chromium/Electron; MPEG-4 Part 2 (mp4v) is not.
-    writer = cv2.VideoWriter(str(partial), cv2.VideoWriter_fourcc(*"avc1"), fps, (width, height))
-    if not writer.isOpened():
-        raise OSError(f"cannot open an H.264 video writer for {partial}")
+    writer = VideoWriter(partial, fps, width, height)
     n_frames = n_dots = 0
     try:
         frames = _iter_frames(video_in)
@@ -198,7 +231,7 @@ def render_overlay(
             writer.write(out)
             n_frames += 1
             j += 1
-        writer.release()
+        writer.close()
         written = cv2.VideoCapture(str(partial))
         n_written = int(written.get(cv2.CAP_PROP_FRAME_COUNT))
         written.release()
@@ -206,7 +239,7 @@ def render_overlay(
             raise OSError(f"the replay has {n_written} frames but {n_frames} were rendered: output is incomplete")
         os.replace(partial, video_out)
     except BaseException:
-        writer.release()
+        writer.stop()
         partial.unlink(missing_ok=True)
         raise
     return OverlayReport(

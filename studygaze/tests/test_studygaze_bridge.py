@@ -122,7 +122,7 @@ class ParticipantDisplayTests(unittest.TestCase):
         bridge.studytrace_config_file(self.cfg, config_path)
         (self.directory / "P01" / "S01").mkdir(parents=True)
         err = io.StringIO()
-        with patch("studytrace.macos.show_targets") as show, contextlib.redirect_stderr(err):
+        with patch("studytrace.desktop.show_targets") as show, contextlib.redirect_stderr(err):
             code = bridge.main(["check-accuracy", "P01", "S01", "--root", str(self.directory), "--config", str(config_path)])
         self.assertEqual(code, 1)
         self.assertIn("Check failed: this session is not recording", err.getvalue())

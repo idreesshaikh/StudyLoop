@@ -79,7 +79,7 @@ def test_what_is_wrong_is_said(study, tmp_path, monkeypatch, capsys):
         return capsys.readouterr().err
 
     # A clock that starts with the experiment can't be placed.
-    assert "row 2: “12.5” is not a time on the Mac's clock, such as Python's time.time()" in fails(
+    assert "row 2: “12.5” is not a time on this computer's clock, such as Python's time.time()" in fails(
         "time,trial", "12.5,cat"
     )
     assert "there are no trials in experiment.csv" in fails("time,trial")

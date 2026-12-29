@@ -2,8 +2,8 @@
 set -eu
 
 cd "$(dirname "$0")"
-idea_app=${1:-"/Applications/IntelliJ IDEA.app"}
-lib="$idea_app/Contents/lib"
+idea=${1:-"/Applications/IntelliJ IDEA.app/Contents"}
+lib="$idea/lib"
 if [ ! -d "$lib" ]; then
     echo "IntelliJ libraries not found: $lib" >&2
     exit 1

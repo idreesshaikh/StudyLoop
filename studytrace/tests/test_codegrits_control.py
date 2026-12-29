@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from studytrace import codegrits_control, macos
+from studytrace import codegrits_control, desktop
 from studytrace.codegrits_control import CodegritsControlError, _request, change_tracking
 
 
@@ -77,7 +77,7 @@ def test_the_ide_is_found_from_the_process_that_answers(tmp_path, monkeypatch):
     thread = threading.Thread(target=serve)
     thread.start()
     monkeypatch.setattr(codegrits_control, "_socket_path", lambda: path)
-    monkeypatch.setattr(macos, "bundle_id", lambda pid: "com.jetbrains.pycharm" if pid == os.getpid() else "")
+    monkeypatch.setattr(desktop, "bundle_id", lambda pid: "com.jetbrains.pycharm" if pid == os.getpid() else "")
     assert codegrits_control.hosting_ide() == "com.jetbrains.pycharm"
     thread.join(timeout=3)
     assert codegrits_control.hosting_ide() == ""  # the IDE has closed

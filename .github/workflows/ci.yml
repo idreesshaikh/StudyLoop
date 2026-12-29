@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, linux]
   pull_request:
 
 jobs:
@@ -48,8 +48,12 @@ jobs:
 
   # Tobii's software and the screen recording exist for Macs with Apple silicon only.
   recorders:
-    name: StudyGaze, StudyTrace and StudyAgent
-    runs-on: macos-latest
+    name: StudyGaze, StudyTrace and StudyAgent on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v7
 
@@ -70,6 +74,15 @@ jobs:
           uv sync --all-packages --frozen
           npm --prefix studygaze ci
           npm --prefix studygaze/browser-extension ci
+
+      - name: Give Linux a screen and a window manager
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy xvfb openbox libglu1-mesa
+          Xvfb :99 -screen 0 1920x1080x24 &
+          DISPLAY=:99 openbox &
+          echo DISPLAY=:99 >> "$GITHUB_ENV"
 
       - name: StudyTrace
         working-directory: studytrace

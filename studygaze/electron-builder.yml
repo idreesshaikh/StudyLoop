@@ -1,5 +1,6 @@
 appId: org.studygaze.desktop
 productName: StudyGaze
+artifactName: StudyGaze.${ext}
 electronDist: node_modules/electron/dist
 directories:
   output: dist
@@ -62,3 +63,12 @@ mac:
         - arm64
   extendInfo:
     NSScreenCaptureUsageDescription: StudyGaze records the participant display during an eye-tracking session.
+linux:
+  category: Science
+  maintainer: idreesshaikh6300@gmail.com
+  synopsis: Record the screen, eye movements and questionnaires
+  target:
+    - deb
+    - AppImage
+toolsets:
+  appimage: 1.0.3

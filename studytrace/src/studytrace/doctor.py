@@ -1,4 +1,4 @@
-"""``studytrace doctor``: what this Mac records with, and what has to be fixed first.
+"""``studytrace doctor``: what this computer records with, and what has to be fixed first.
 
 A check is a line, with the fix under it when there is something to do. Imports are tested in separate processes so TittaPy and tobii_research are never loaded together.
 """
@@ -52,12 +52,14 @@ def check_imports(name: str, modules: tuple) -> list:
 
 def versions() -> Check:
     """For a report of a problem."""
-    detail = f"{__version__}, macOS {platform.mac_ver()[0]}, Python {platform.python_version()}"
+    mac = platform.mac_ver()[0]
+    system = f"macOS {mac}" if mac else platform.freedesktop_os_release().get("PRETTY_NAME", platform.platform())
+    detail = f"{__version__}, {system}, Python {platform.python_version()}"
     return Check("StudyTrace", "ok", detail)
 
 
 def check_screen() -> Check:
-    from .macos import SCREEN_ACCESS, screen_access
+    from .desktop import SCREEN_ACCESS, screen_access
 
     if screen_access():
         return Check("Screen recording", "ok", "allowed")
@@ -136,7 +138,7 @@ def checks_from_setup(info: DeviceInfo, report: SetupReport) -> list:
         fix = "Connect the monitor named in config.toml."
         checks.append(Check("Participant monitor", "fail", "not connected", fix))
     elif not report.display_is_main:
-        fix = "Make it the main display under System Settings > Displays."
+        fix = "Make it the main display in the system's display settings."
         checks.append(Check("Participant monitor", "fail", "not the main display", fix))
     else:
         checks.append(Check("Participant monitor", "ok", "the main display"))

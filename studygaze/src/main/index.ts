@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { setupIpc, type IpcContext } from './ipc'
 import { videoResponse } from './media'
 import { studyActions, studyList } from './menu'
-import { toFront, toResearcher } from './windows'
+import { hide, toFront, toResearcher } from './windows'
 import type { MenuCommand } from '@shared/study'
+import { MAC } from '@shared/system'
 
 app.setName('StudyGaze')
 
@@ -72,8 +73,9 @@ function buildMenu(): void {
       submenu: [
         { role: 'about' }, { type: 'separator' },
         { label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: openSettings }, { type: 'separator' },
-        { role: 'services' }, { type: 'separator' },
-        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }
+        ...(MAC ? [{ role: 'services' as const }, { type: 'separator' as const },
+          { role: 'hide' as const }, { role: 'hideOthers' as const }, { role: 'unhide' as const }, { type: 'separator' as const }] : []),
+        { role: 'quit' }
       ]
     },
     {
@@ -111,7 +113,7 @@ function buildMenu(): void {
     {
       role: 'help',
       submenu: [
-        { label: 'StudyGaze Help', accelerator: 'Cmd+?', click: () => void shell.openPath(guide('running-a-study')) },
+        { label: 'StudyGaze Help', accelerator: MAC ? 'Cmd+?' : 'F1', click: () => void shell.openPath(guide('running-a-study')) },
         { label: 'Your First Session', click: () => void shell.openPath(guide('first-session')) },
         { label: 'Open Example Study', click: () => send('open-example') },
         { type: 'separator' },
@@ -161,6 +163,7 @@ function openSettings(): void {
   if (settingsWindow) return settingsWindow.show()
   const window = newWindow({ title: 'Settings', width: 600, height: 620, useContentSize: true, resizable: false, minimizable: false, maximizable: false, fullscreenable: false })
   settingsWindow = window
+  if (!MAC) window.removeMenu()
   toResearcher(window)
   window.on('closed', () => { settingsWindow = null })
   void loadRenderer(window, 'settings')
@@ -170,7 +173,8 @@ function openSettings(): void {
 function openPictures(): BrowserWindow {
   const window = newWindow({ ...screen.getPrimaryDisplay().bounds, title: 'Pictures', frame: false, backgroundColor: '#808080' })
   window.setAlwaysOnTop(true, 'screen-saver')
-  window.setSimpleFullScreen(true)
+  if (MAC) window.setSimpleFullScreen(true)
+  else window.setFullScreen(true)
   window.webContents.on('before-input-event', (event, key) => {
     if (key.key === 'Escape') window.destroy()
     else if (key.meta) event.preventDefault()
@@ -184,7 +188,7 @@ function openPictures(): BrowserWindow {
 function createWindow(): BrowserWindow {
   const window = newWindow({
     title: 'StudyGaze', width: 1280, height: 840, minWidth: 1080, minHeight: 640,
-    titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 18 }
+    ...(MAC && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 20, y: 18 } })
   })
 
   toResearcher(window)
@@ -202,7 +206,7 @@ function createWindow(): BrowserWindow {
       })
     } else if (ipcContext?.study.hasOpenRecording) {
       event.preventDefault()
-      app.hide()
+      hide(window)
     }
   })
 

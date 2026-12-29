@@ -11,11 +11,6 @@ from pathlib import Path
 
 from studytrace.config import capture_args, capture_config, load_config
 
-SCREEN_ACCESS_HELP = (
-    "Allow StudyGaze in System Settings > Privacy & Security > Screen & System Audio Recording, "
-    "then open it again."
-)
-
 
 def recordings_drive(root, minimum_gb):
     if not math.isfinite(minimum_gb) or minimum_gb < 0:
@@ -33,10 +28,10 @@ def recordings_drive(root, minimum_gb):
 
 
 def screen_permission():
-    from studytrace.macos import screen_access
+    from studytrace.desktop import SCREEN_ACCESS, screen_access
 
     if not screen_access():
-        raise RuntimeError(SCREEN_ACCESS_HELP)
+        raise RuntimeError(f"StudyGaze may not record the screen. {SCREEN_ACCESS}")
 
 
 def participant_display_config(cfg, displays, display_index=None):
@@ -146,7 +141,7 @@ def stop_recording(directory, cfg):
 
 def check_accuracy(directory, cfg):
     """Show the validation targets on the recorded screen and measure accuracy from the gaze being recorded."""
-    from studytrace import macos
+    from studytrace import desktop
     from studytrace.accuracy_check import describe, refusal, run_check
     from studytrace.device import list_displays
     from studytrace.replay import load_clock_map
@@ -157,7 +152,7 @@ def check_accuracy(directory, cfg):
     clock = load_clock_map(directory / "gaze", cfg.quality.max_drift_ms)
     print("Showing the targets. The participant looks at each one until it moves.", flush=True)
     record = run_check(
-        directory, index, show=macos.show_targets, to_unix_ms=clock.device_us_to_unix_ms,
+        directory, index, show=desktop.show_targets, to_unix_ms=clock.device_us_to_unix_ms,
         wait_s=3 * cfg.quality.flush_interval_s + 2,
     )
     lines = describe(record, directory, cfg.quality.max_accuracy_deg, cfg.quality.max_data_loss_pct)

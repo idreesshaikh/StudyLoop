@@ -39,7 +39,7 @@ def test_screen_only_downscale_and_optional_plugins(tmp_path):
         "1600,foreground,ide_layout,editor,wall_clock\n"  # where IntelliJ's panels were: not an app row
         "1700,foreground,suggestion_show,com.github.copilot,wall_clock\n"  # nor an inline suggestion
     )
-    writer = cv2.VideoWriter(str(tmp_path / "screen.mov"), cv2.VideoWriter_fourcc(*"avc1"), 30, (1280, 720))
+    writer = cv2.VideoWriter(str(tmp_path / "screen.mov"), cv2.VideoWriter_fourcc(*"mp4v"), 30, (1280, 720))
     assert writer.isOpened()
     for _ in range(10):
         writer.write(np.zeros((720, 1280, 3), np.uint8))

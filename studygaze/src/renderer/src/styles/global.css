@@ -74,7 +74,7 @@ html, body, #root { height: 100%; }
 body {
   margin: 0;
   overflow: hidden;
-  font: 13px/18px -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+  font: 13px/18px -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
   letter-spacing: -0.08px;
   color: var(--text);
   background: var(--bg);
@@ -97,6 +97,7 @@ svg { flex: none; }
 
 /* The traffic lights stand in the empty top of the sidebar; it and the toolbar move the window. */
 .sidebar { display: flex; flex-direction: column; min-height: 0; padding: 52px 0 0; border-right: 1px solid var(--separator); background: var(--group); user-select: none; -webkit-app-region: drag; }
+.is-framed .sidebar { padding-top: 12px; }
 .sidebar > * { -webkit-app-region: no-drag; }
 .sidebar-name { display: flex; flex: none; align-items: center; gap: 4px; height: 28px; margin: 0 12px 8px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; font-weight: 600; text-align: left; }
 .sidebar-name > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

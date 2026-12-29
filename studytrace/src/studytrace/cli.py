@@ -148,7 +148,7 @@ def cmd_status(args) -> int:
 
 
 def cmd_check_accuracy(args) -> int:
-    from . import macos
+    from . import desktop
     from .accuracy_check import describe, refusal, run_check
     from .replay import load_clock_map
     from .session import _display
@@ -163,7 +163,7 @@ def cmd_check_accuracy(args) -> int:
     record = run_check(
         session_dir,
         _display(cfg)[0],
-        show=macos.show_targets,
+        show=desktop.show_targets,
         to_unix_ms=clock.device_us_to_unix_ms,
         wait_s=3 * cfg.quality.flush_interval_s + 2,
     )
@@ -401,7 +401,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.set_defaults(func=func)
         return p
 
-    p = add("doctor", cmd_doctor, "what this Mac still needs", common)
+    p = add("doctor", cmd_doctor, "what this computer still needs", common)
     p.add_argument("--codegrits", action="store_true", help="also check CodeGRITS in the JetBrains IDE")
     p = add("smoke", cmd_smoke, "show a red square in each corner of the recorded monitor", common)
     p.add_argument("--screen", type=int, default=None)
