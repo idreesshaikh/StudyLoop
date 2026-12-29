@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use StudyLoop or one of its tools in your research, please cite this software. If you recorded gaze, cite Titta and I2MC as well."
 title: "StudyLoop: a framework for studies of people at a computer, with or without AI"
 type: software
-version: 1.1.0
+version: 1.1.1
 authors:
   - given-names: Idrees
     family-names: Razak

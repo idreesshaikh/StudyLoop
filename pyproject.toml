@@ -2,7 +2,7 @@
 # the templates. scripts/build_release.py builds and tries it.
 [project]
 name = "studyloop"
-version = "1.1.0"
+version = "1.1.1"
 description = "Research how people work with AI, from plan to results"
 readme = "README.md"
 license = "MIT"
@@ -134,6 +134,7 @@ ignore = [
 "middleware/src/middleware/paper_index.py" = ["S608"]
 
 [tool.pytest.ini_options]
+tmp_path_retention_policy = "failed"  # a whole run otherwise leaves half a gigabyte
 testpaths = [
     "metrics",
     "protocol",
