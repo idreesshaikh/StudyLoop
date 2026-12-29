@@ -57,7 +57,7 @@ one in a reply, and never tells you the same one twice.
 | Compares groups that exist already, such as novices and experts | Whatever else they differ in could explain the difference, so it is no proof of a cause | [Dasgupta 2014](https://pmc.ncbi.nlm.nih.gov/articles/PMC4041504/) |
 | Compares such groups, and you want the same people in both | Nobody can be an expert and a novice. It says so once; if you insist, it does as you say | |
 | Has everybody in the same order, such as before and after a training | A better second result can be practice | [Feitelson 2021](https://arxiv.org/abs/2103.08769) |
-| Has fewer people than a medium difference needs | Says how large a difference has to be to show, and how many people a medium one needs. Once you have worked out your own number under [Plan](planning.md), that one counts | [Brysbaert 2019](https://doi.org/10.5334/joc.72) |
+| Has fewer people than a medium difference needs | Says how large a difference has to be to show, and how many people a medium one needs. When everyone does every condition, more tasks in each help too. Once you have worked out your own number under [Plan](planning.md), that one counts | [Brysbaert 2019](https://doi.org/10.5334/joc.72), [Brysbaert and Stevens 2018](https://doi.org/10.5334/joc.10) |
 | Can't share its people equally among the orders | Names the next number that can | [MacKenzie](https://www.yorku.ca/mack/RN-Counterbalancing.html) |
 | Varies two factors at once | Whether one difference depends on the other is the hardest to show. With the same people, that change has to be about twice as large as the difference itself | A difference between two differences varies twice as much |
 | Has two groups in the same order, such as before and after with a training for one of them | Only how differently the two groups change shows what the training does, so that is the main question. The second test alone can be better through practice | [Marsden and Torgerson 2012](https://doi.org/10.1080/03054985.2012.731208) |
@@ -85,13 +85,19 @@ them.
 It can misunderstand you, and it words suggestions such as the tasks. So read the plan:
 everything it understood is there, and saying what is wrong corrects it.
 
-We test the conversation in two ways, both with made-up people:
+We test the conversation in three ways, all with made-up people:
 
 - **Does it note what is said?** `scripts/check_understanding.py` sends made-up messages and
   compares what the model notes with what a careful person would.
 - **Does a conversation end with the right study?** `scripts/rehearse_chat.py` lets 16
   simulated researchers talk to it, among them a novice, somebody who changes their mind
   and somebody whose study doesn't fit StudyLoop, and checks the plan they end up with.
+- **Does it plan what researchers did?** The same script plays the authors of ten published
+  studies of people and AI, who know their question and their people but not the design. In
+  the last run of each, seven plans matched the paper and one study was rightly refused,
+  because it needs hundreds of people online. One plan had the same people in both
+  conditions where the authors had two groups, and one asked people how well they had
+  understood the code where the authors tested it.
 
 This keeps us from breaking the conversation. It says nothing about how real researchers
 get on with it, because simulated ones are easier to please.

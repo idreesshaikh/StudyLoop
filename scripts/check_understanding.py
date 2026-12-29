@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""How well a model notes what a researcher says: 36 messages, each with what a careful
+"""How well a model notes what a researcher says: 43 messages, each with what a careful
 person would write down, and what they would leave out because nobody said it.
 
     uv run --no-sync --env-file .env.local python scripts/check_understanding.py MODEL …
 
-Makes about 36 requests a model. The messages are made up. A score says how reliably a
+Makes 43 requests a model. The messages are made up. A score says how reliably a
 model fills in the plan, not how good its studies are.
 """
 
@@ -227,6 +227,62 @@ CASES = [
         "Should each person use both, or only one?",
         {"comparison": _is("same people")},
         ["people", "measures"],
+    ),
+    (
+        "Do developers check code differently when they know that an AI wrote it?",
+        {},
+        "",
+        {
+            "conditions": lambda v: isinstance(v, list) and len(v) == 2,
+            "spoils": _is("yes"),
+        },
+        ["people", "minutes"],
+    ),
+    (
+        "Do people rate paintings lower when the label says an AI made them?",
+        {},
+        "",
+        {"spoils": _is("no")},
+        ["people", "minutes"],
+    ),
+    (
+        "Do people find paintings more beautiful when a human made them than when an "
+        "AI did? Eye tracking would be a nice bonus.",
+        {},
+        "",
+        {"questions": _has("beautiful"), "record": _has("gaze")},
+        ["people", "minutes"],
+    ),
+    (
+        "Two of us rate afterwards how secure each solution is, from 0 to 10.",
+        {"goal": "Is code less secure with an AI?", "conditions": ["AI", "No AI"]},
+        "What would you measure?",
+        {"results": _has("secur")},
+        ["notMeasured", "questions"],
+    ),
+    (
+        "There are two pieces of code, 20 minutes each, and we can write a few "
+        "questions that test whether people understood them.",
+        {"goal": "Is code understood better with an AI?", "conditions": ["AI", "Web"]},
+        "What will people do?",
+        {"tasks": bool, "results": bool},
+        ["notMeasured", "questions"],
+    ),
+    (
+        "We only have two pieces of code, not four, 20 minutes each.",
+        {"goal": "Is code read faster with an AI?", "conditions": ["AI", "Web"]}
+        | {"comparison": "same people", "tasksEach": 2},
+        "What will people do?",
+        {"tasks": bool, "tasksEach": _is(1)},
+        ["people", "minutes"],
+    ),
+    (
+        "Maybe we should use different tasks for each condition, so that they don't "
+        "learn the answers?",
+        _TWO,
+        "Could one person use both without the first spoiling the second?",
+        {},
+        ["comparison", "people", "minutes"],
     ),
     (
         "They read an explanation of recursion, with or without an animation, and then "

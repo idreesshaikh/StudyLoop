@@ -238,6 +238,32 @@ def test_a_study_that_cannot_run_here_stays_so_until_they_accept_another():
     assert plan.notes["outside"] == "interviews"
     note(plan, {"fits": True})
     assert "outside" not in plan.notes
+    assert plan.values["plannedParticipants"] == 15
+
+
+def test_the_people_of_an_online_study_are_not_those_of_a_first_round_here():
+    online = {"outside": "online survey", "people": 200, "who": "an online panel"}
+    plan = Plan()
+    note(plan, online)
+    note(plan, {"fits": True})
+    assert not plan.has("plannedParticipants")
+    assert not plan.has("participantDescription")
+    note(plan, online)
+    note(plan, {"fits": True, "people": 12, "who": "students"})
+    assert plan.values["plannedParticipants"] == 12
+    assert plan.values["participantDescription"] == "students"
+
+
+def test_two_tasks_stay_two_when_everyone_does_both_conditions_after_all():
+    plan = Plan()
+    code = [{"title": f"Fix {name}", "minutes": 20} for name in ("parser", "cache")]
+    note(plan, {"conditions": ["AI", "Web"], "comparison": "separate groups"})
+    note(plan, {"tasks": code, "tasksEach": 2, "minutes": 90, "people": 32})
+    study_advice.settle(plan, finish=True)
+    assert len(plan.values["tasks"]) == 2
+    note(plan, {"comparison": "same people"})
+    study_advice.settle(plan, finish=True)
+    assert [t["title"] for t in plan.values["tasks"]] == ["Fix parser", "Fix cache"]
 
 
 def test_the_length_of_the_visit_is_not_the_length_of_a_task():

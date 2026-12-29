@@ -174,14 +174,16 @@ Answer with one JSON object. Leave out every key the message says nothing about:
   training), "relations" (nothing is compared: they ask how something people differ in,
   such as experience, goes with something else they measure), "nothing" (neither). Only
   if they say it or it can't be otherwise. "Compare A and B with students" says who
-  takes part, not who does which: leave it out.
+  takes part, not who does which: leave it out. So does "Do people work differently
+  when …", and so does wanting different tasks or material for each condition.
 "spoils": with two or more conditions, whether someone who did one is spoiled for the
   next. Judge it from what is compared. "no" for versions of a website, app, tool, text,
   picture, colour, format or layout, and for working with or without an AI or another
   tool: with fresh material both stay fair. "yes" when they learn something they can't
   unlearn, or a surprise is gone: a lesson, an explanation of one topic, a
-  hint, a trick. Only getting quicker with practice spoils nothing. Leave out only if
-  it could be either.
+  hint, a trick, or knowing something about all of the material ("when they know that
+  an AI wrote it"). Labels that differ from picture to picture spoil nothing. Only
+  getting quicker with practice spoils nothing. Leave out only if it could be either.
 "who": who takes part.
 "people": how many people in total they plan or can get, as a number.
 "minutes": how long one person can stay in all, as a number, if they say so. The length
@@ -189,27 +191,31 @@ Answer with one JSON object. Leave out every key the message says nothing about:
 "tasks": what people do, a list of {{"title": 2 to 6 words, "description": what they
   said about it, with how many if they said so, "minutes": number if said}}. Describe
   what one person does in one condition, and never name a condition: "40 pictures, half
-  of each kind" is "Look at 20 pictures". Short items
+  of each kind" is "Look at 20 pictures", and "write a letter with the AI" is "Write a
+  letter". Thinking aloud is no task of its own but how they do one. Short items
   done one after the other, such as texts, pictures, charts or functions, are one task
   with that material. Longer work is a task for each thing they work on: "we have two
   reports to check" are the tasks "Check report 1" and "Check report 2".
 "tasksEach": how many longer tasks each person does in each condition, if said. Short
-  items of one task don't count, and neither does the number there are in all.
+  items of one task don't count, and neither does the number there are in all. 1 if
+  they have only as many as there are conditions.
 "measures": ids from the list below for what they want to measure. All of them, also
   those the plan has; [] if they want none of the plan's any more. "Time to find a book"
   names both a task (find a book) and its measure (E14).
 "questions": their own questions or ratings that people answer on a scale, worded as
   the participant would read them ("How beautiful is this picture?"). Liking,
   preference, trust, confidence and any other opinion or feeling without an id below is
-  such a question: word it for them ("How much do you like this menu?").
+  such a question: word it for them ("How much do you like this menu?"), also when only
+  the goal asks for it ("Do people find it more beautiful?").
 "scale": {{"points": 2, 5, 7 or 9, "low": word, "high": word}} for these questions.
 "eachPicture": true if these are asked after every picture.
-"results": what the researcher counts, scores, sees or reads off another program in
-  each session and enters afterwards, when no id below records it: correct answers, a
-  test score, errors, whether somebody finished, how often they got stuck, the average
-  reaction time in ms. A list of {{"name": 1 to 5 words, with the unit if it has one,
-  "highest": the highest number that can occur (5000 for ms), or 1 only for yes or
-  no}}. All of them, also those the plan has.
+"results": what the researcher or an expert counts, scores, rates, sees or reads off
+  another program and enters after each session, when no id below records it: correct
+  answers to questions that test what people understood or remember, a test score, how
+  secure the code is, errors, whether somebody finished, how often they got stuck, the
+  average reaction time in ms. A list of {{"name": 1 to 5
+  words, with the unit if it has one, "highest": the highest number that can occur
+  (5000 for ms), or 1 only for yes or no}}. All of them, also those the plan has.
 "areas": the parts of a picture, page or screen they want to know about by eye
   tracking, when they ask how long people look at it or whether they notice it: names of
   1 to 4 words ("Price tag"), with a question mark for whether it is noticed ("Warning
@@ -248,6 +254,12 @@ machine", "Old ticket machine"], "spoils": "no", "who": "colleagues", "people": 
 {{"goal": "Do pilots look at the display differently from passengers?", "search":
 "cockpit display expertise gaze pilots", "conditions": ["Pilots", "Passengers"],
 "comparison": "existing groups", "record": ["gaze"]}}
+<message>Do people like a robot's voice better than a human's? We could record their
+eyes, too.</message>
+{{"goal": "Do people like a robot's voice better than a human's?", "search": "robot
+voice versus human voice preference", "conditions": ["Robot voice", "Human voice"],
+"questions": ["How much do you like this voice?"], "scale": {{"points": 7, "low": "Not
+at all", "high": "Very much"}}, "record": ["gaze"]}}
 <message>We only want to see where visitors lose their way in our museum app.</message>
 {{"goal": "Where do visitors lose their way in the museum app?", "search": "museum app
 navigation usability problems", "conditions": ["Museum app"], "comparison": "nothing",
@@ -322,6 +334,10 @@ def _names_several(tasks: list[dict], conditions: list[str]) -> bool:
     return any(said & (a - b) and said & (b - a) for a, b in combinations(names, 2))
 
 
+#: The change from separate groups to everyone doing every condition.
+_JOINED = ["between-subjects", "within-subjects"]
+
+
 def note(plan: Plan, heard: dict) -> bool:
     """Write what was understood into the plan. True when the plan's values changed."""
     if heard.get("startOver") is True:
@@ -337,10 +353,16 @@ def note(plan: Plan, heard: dict) -> bool:
             plan.suggested["researchQuestions"] = "Your goal, as a question."
     if conditions := _lines(heard.get("conditions"), 80, _MAX_CONDITIONS):
         plan.state("conditions", conditions)
+    before_design = plan.values.get("design")
     if heard.get("comparison") == "same people" and _belong(plan):
         notes["belong"] = True
     else:
         _note_comparison(plan, heard.get("comparison"))
+    if [before_design, plan.values.get("design")] == _JOINED:
+        # Two tasks were both for one condition, and are now one for each.
+        plan.values.pop("tasksPerCondition", None)
+        if notes.get("tasks"):
+            notes["tasks"] = {**notes["tasks"], "each": None}
     now = _note_factors(plan) if conditions or heard.get("comparison") else {}
     if heard.get("spoils") in ("yes", "no"):
         notes["spoils"] = heard["spoils"]
@@ -386,7 +408,10 @@ def note(plan: Plan, heard: dict) -> bool:
         notes["handedOver"] = True
     outside = heard.get("outside")
     if heard.get("fits") is True:
-        notes.pop("outside", None)
+        if notes.pop("outside", None) == "online survey" and not heard.get("people"):
+            # Two hundred at home are not who comes to a first round here.
+            for field in ("plannedParticipants", "participantDescription"):
+                plan.values.pop(field, None)
     elif isinstance(outside, str) and outside in OUTSIDE:
         notes["outside"] = outside
     return json.dumps([plan.values, plan.suggested], sort_keys=True) != before

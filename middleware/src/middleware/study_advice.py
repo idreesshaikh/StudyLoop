@@ -719,11 +719,13 @@ def _sample(
         if both
         else ""
     )
+    # Each more task makes a person's average in a condition steadier.
+    more = "give everyone more tasks in each condition, " if within else ""
     return [
         Concern(
             f"With {planned} people this study {shows}. A medium one needs "
-            f"{enough}{other}. If you can’t get more, report it as a first look, or "
-            "enter the difference you expect under Plan.",
+            f"{enough}{other}. If you can’t get more, {more}report it as a first look, "
+            "or enter the difference you expect under Plan.",
             # No button for more people: they were asked how many they can get.
             "Let everyone do every condition" if both else "",
             shows.split(" (")[0],
