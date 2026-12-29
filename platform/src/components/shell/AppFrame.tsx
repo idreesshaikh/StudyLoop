@@ -7,6 +7,7 @@ import { GuideLink } from "@/components/shell/GuideLink";
 import { Wordmark } from "@/components/brand/Wordmark";
 import { useAuth } from "@/lib/auth.tsx";
 import { cn } from "@/lib/cn";
+import { GUIDE } from "@/lib/guide";
 import { signInHref } from "@/lib/returnTo";
 import { useRouteTitle } from "@/lib/useDocumentTitle";
 import { browserNameStore, studyDisplayName, studyNamesVersion, subscribeStudyNames } from "@/lib/studyNames";
@@ -58,6 +59,13 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       <a href="#workspace-content" className="sr-only rounded-control bg-surface-raised type-control text-accent shadow-lifted focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:p-3">
         Skip to main content
       </a>
+
+      {import.meta.env.MODE === "demo" && (
+        <p className="border-b border-border px-4 py-2 text-center type-caption text-muted">
+          This is a demo with simulated participants, and it saves nothing.{" "}
+          <a className="link" href={`${GUIDE}get-started/`}>Install StudyLoop</a>
+        </p>
+      )}
 
       {!studyId && (
         <header className="bar">

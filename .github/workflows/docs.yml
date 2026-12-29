@@ -27,8 +27,24 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Build
-        run: uv run --only-group docs --frozen mkdocs build --strict
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+
+      - name: Build the documentation
+        run: |
+          uv sync --all-packages --group docs --frozen
+          uv run --no-sync mkdocs build --strict
+
+      - name: Build the demo and click through it
+        working-directory: platform
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run build
+          node scripts/build-demo.mjs ../site/demo
 
       - uses: actions/upload-pages-artifact@v5
         with:

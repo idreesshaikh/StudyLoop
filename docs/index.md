@@ -17,7 +17,7 @@ protocol decides which tool records the sessions:
 
     Install StudyLoop, design a study, recruit participants and read the data.
 
-    [Get started](get-started/index.md)
+    [Get started](get-started/index.md) or [try the demo](https://idreesshaikh.github.io/StudyLoop/demo/)
 
 -   **For participants**
 

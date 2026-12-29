@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Ellipsis } from "lucide-react";
+import { GUIDE } from "@/lib/guide";
 import { api, type EnrollmentTokenView, type StudySummary, type ToggleCatalogEntry } from "@/lib/api";
 import { studyApi, type StudyStatusDoc } from "@/lib/studyApi";
 import { plannerApi, type AuditResult, type SessionDecision } from "@/lib/plannerApi";
@@ -292,7 +293,7 @@ export function EnrollmentPanel({
   const toStart = !linked && !sorted.length && (
     <>
       Open the study file in{" "}
-      <a href="/guide/platform/record-with-studygaze/" target="_blank" rel="noreferrer" className="link">StudyGaze</a>{" "}
+      <a href={`${GUIDE}platform/record-with-studygaze/`} target="_blank" rel="noreferrer" className="link">StudyGaze</a>{" "}
       and record there. Then import its export here.
     </>
   );

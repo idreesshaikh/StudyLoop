@@ -4,6 +4,7 @@ import { Surface } from "@/components/shell/Surface";
 import { EmptyState } from "@/components/shell/EmptyState";
 import { NoProtocol } from "@/components/shell/NoProtocol";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { GUIDE } from "@/lib/guide";
 import {
   answerLabel,
   conditionLabel,
@@ -783,7 +784,7 @@ function Answer({
         {planned && recruited !== undefined && !falsePositives && !enough && (
           <span>
             <Link className="link" to={editProtocol(protocolField.planned)}>Change this number</Link> or see{" "}
-            <a className="link" href="/guide/platform/planning/#if-that-is-too-many" target="_blank" rel="noreferrer">what else helps</a>.
+            <a className="link" href={`${GUIDE}platform/planning/#if-that-is-too-many`} target="_blank" rel="noreferrer">what else helps</a>.
           </span>
         )}{" "}
         {balanced && <span>With {balanced}, every {evenly} has equally many people.</span>}{" "}

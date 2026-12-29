@@ -23,7 +23,7 @@ The first time takes up to a minute, because your computer checks a new program.
 browser opens with an empty list of studies. Leave the terminal open while you
 work, and stop StudyLoop there with ++ctrl+c++.
 
-To look around first, open an example study with simulated participants. It is deleted
+To look around first, [try the demo](https://idreesshaikh.github.io/StudyLoop/demo/) on the website, or open an example study with simulated participants. It is deleted
 when you stop it, and never mixes with your own studies:
 
 ```bash
