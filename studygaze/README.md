@@ -65,7 +65,7 @@ software under Tobii's licence for research use, and needs 2 GB of free space.
 ## Documentation
 
 - [Your first session](docs/first-session.md): an example to look at, then a short session of your own, in ten minutes.
-- [Running a study](docs/running-a-study.md): preparing the Mac, piloting and recording participants.
+- [Running a study](docs/running-a-study.md): preparing the computer, piloting and recording participants.
 - [Study design](docs/study-design.md): the known problems of such studies, what StudyGaze does about each, and what it
   leaves to you.
 - [What each measurement means](docs/research-checks.md): what to report for each, and what it can't show.

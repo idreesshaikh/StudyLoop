@@ -58,7 +58,7 @@ def front_page(readme: str) -> str:
     )
     readme = readme.replace(top[0], centred)
     readme = readme.replace('src="assets/icon.svg"', 'src="logo.png"')
-    return re.sub(r"(\]\()([^)\s]+)", up, readme)
+    return re.sub(r"""(\]\(|href=")([^)\s"]+)""", up, readme)
 
 
 def main() -> None:
