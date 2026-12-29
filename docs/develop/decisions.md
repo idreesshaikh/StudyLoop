@@ -314,6 +314,8 @@ positions as a circle has been used for the same purpose [25].
 
 ## Decision 10: one Mac app, StudyGaze, and planning only where it changes a recording
 
+*Decision 26 replaces the part about one app.*
+
 StudyLoop is the framework and its website. StudyGaze is the one app to install. There is no separate design app.
 
 - **People expect one program.** Tobii Pro Lab has Design, Record and Analyze in one application, and iMotions has study
@@ -666,7 +668,24 @@ finished study: four simulated sessions of two people, small enough to come with
 changed. A page with pictures then leads through a short recording of one's own. Neither needs an eye tracker or a participant.
 Simulated sessions stay out of every analysis.
 
+## Decision 26: two apps, one to plan and compare, one to record
+
+- **StudyLoop is an app, too.** Before, it needed a second program to install it, and a terminal that stays open. The app is a window
+  around the same server, less than 100 lines, so there is still one StudyLoop to maintain. The browser version stays for Windows, and
+  for servers that participants reach with a link.
+- **Two apps, not one.** The recorder often runs on another computer than the planning: the lab's, beside the tracker. It asks for the
+  right to record the screen, needs X11 on Linux and carries Tobii's software, none of which a person who plans a study should have to
+  accept. Who only records needs no StudyLoop.
+- **Together they feel like one.** With both on one computer, **Record in StudyGaze** opens the planned study there, and **Send to
+  StudyLoop** brings the sessions back. A page on the web can hold such a link as well, so StudyGaze only takes a study from this computer.
+- **Mac and Linux.** The Tobii software runs on both, and so does every other part. On Linux, a program may only see the windows of others
+  and record the screen without asking under X11. Wayland needs work of its own.
+- **One command installs either.** A Mac warns about a downloaded app that isn't registered with Apple, which costs 99 dollars a year. It
+  doesn't about one that a command fetched, and the command also updates the app.
+
 ## Not built yet
+
+- Recording under Wayland (Decision 26). An eye tracker on Linux is built, but not tried.
 
 - Prompts to assistants other than ChatGPT, Claude, Claude Code, Codex and a study's own prototype. They are in the screen video, but nobody counts them.
 - Scores for how well people rely on an AI, from their answers before and after its advice [49]. Both answers are in the data.

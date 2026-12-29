@@ -4,10 +4,9 @@
 
 <h1 align="center">StudyGaze</h1>
 
-<p align="center">Eye-tracking studies on your Mac, free and open source.</p>
+<p align="center">Eye-tracking studies on Mac and Linux, free and open source.</p>
 
 <p align="center">
-  <a href="https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.dmg">Download for Mac</a> ·
   <a href="#install">Install</a> ·
   <a href="docs/first-session.md">Your first session</a> ·
   <a href="#documentation">Documentation</a> ·
@@ -26,7 +25,7 @@ looked at.
 - **Show** pictures full screen, each for a set time or until a key is pressed, in an order drawn for each session. Or let
   participants use any program, or an experiment in PsychoPy that says what it showed when.
 - **Record** the screen, the gaze and the app in front on one clock. Accuracy is measured before and after, a session
-  that is interrupted can be recovered, and everything stays on your Mac.
+  that is interrupted can be recovered, and everything stays on your computer.
 - **Enter** what you count or judge yourself, such as errors or a score, beside each session's video.
 - **Look** at the gaze on the video, detect fixations, and draw areas to see how long each was looked at, on a timeline
   or as a focus map. On your own pictures, one map and one set of areas cover every participant. Web pages need no
@@ -38,11 +37,27 @@ the Tobii Pro Spark. Without one, StudyGaze records the screen alone.
 
 ## Install
 
-StudyGaze runs on Macs with Apple silicon.
+On a Mac with Apple silicon, paste this into Terminal:
 
-1. Download [StudyGaze.dmg](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.dmg), open it and drag StudyGaze to Applications.
-2. Open StudyGaze. The first time, macOS says that it can't check the app, because it isn't registered with Apple. Choose
-   **Done**, then **System Settings → Privacy & Security → Open Anyway**.
+```sh
+curl -fsSL https://idreesshaikh.github.io/StudyLoop/install.sh | sh -s StudyGaze
+```
+
+On Linux with an Intel or AMD processor:
+
+```sh
+wget -qO- https://idreesshaikh.github.io/StudyLoop/install.sh | sh -s StudyGaze
+```
+
+StudyGaze is then among your apps. The same command updates it.
+
+- **Without the terminal:** download [StudyGaze.dmg](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.dmg), open it and drag StudyGaze to
+  Applications. The first time, macOS says that it can't check the app, because it isn't registered with Apple. Choose **Done**,
+  then **System Settings → Privacy & Security → Open Anyway**. For Ubuntu and Debian there is
+  [StudyGaze.deb](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.deb).
+- **On Linux, StudyGaze needs X11.** Ubuntu 22.04 and 24.04 have it: on the login screen, choose **Ubuntu on Xorg** behind the gear.
+  Systems that only have Wayland, such as Ubuntu 26.04 with GNOME, don't work yet, and StudyGaze says so.
+- **What is tested:** on Linux, recording the screen on a virtual computer, but no eye tracker yet. On a Mac, both.
 
 To record gaze, choose **StudyGaze → Settings → Eye tracking → Add** once. It downloads 270 MB, which includes Tobii's own
 software under Tobii's licence for research use, and needs 2 GB of free space.
@@ -64,7 +79,7 @@ none of the others. A study adds the ones it needs, and what they record joins t
 
 | Tool | What it is for |
 | --- | --- |
-| [StudyLoop](https://github.com/idreesshaikh/StudyLoop) | its web app: designing a study from the literature, preregistering it, and comparing its data |
+| [StudyLoop](https://github.com/idreesshaikh/StudyLoop) | its own app: designing a study from the literature, preregistering it, and comparing its data |
 | [StudyTrace](../studytrace) | the recorder inside StudyGaze, on its own in the terminal |
 | [StudyCode](https://github.com/idreesshaikh/StudyLoop/tree/main/extension) | what happens in VS Code |
 | [StudyBrowser](browser-extension) | pages and AI chats in Chrome |
@@ -80,10 +95,10 @@ You need Node.js 22.13 or newer, [uv](https://docs.astral.sh/uv/) and, for the J
 ../studytrace/intellij-bridge/build.sh        # once: the bridge for JetBrains IDEs
 npm ci
 npm run dev                                   # the app, with live reload
-npm run dist                                  # dist/StudyGaze-<version>-arm64.dmg, with everything it needs inside
+npm run dist                                  # the app for this computer in dist/, with everything it needs inside
 ```
 
-The build is ad-hoc signed, so macOS asks for Screen Recording permission again after every rebuild. With an Apple Developer ID, remove `identity`
+On a Mac the build is ad-hoc signed, so macOS asks for Screen Recording permission again after every rebuild. With an Apple Developer ID, remove `identity`
 from `electron-builder.yml` and set `notarize` to `true`.
 
 ## Test

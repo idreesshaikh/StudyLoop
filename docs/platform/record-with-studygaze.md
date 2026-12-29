@@ -1,6 +1,6 @@
 # Record with StudyGaze
 
-StudyGaze is the recorder for studies in which the participant sits beside you: a Mac app
+StudyGaze is the recorder for studies in which the participant sits beside you: an app
 that records the screen, eye movements if you have a tracker, and the questionnaires. A
 study uses it unless its protocol records in [VS Code alone](participants.md). Nobody needs
 a link.
@@ -8,17 +8,16 @@ a link.
 New to StudyGaze? [Your first session](https://github.com/idreesshaikh/StudyLoop/blob/main/studygaze/docs/first-session.md) takes ten
 minutes: an example to look at, then a short recording of your own.
 
-The study goes to StudyGaze as one file, and the sessions come back as another.
+With both apps on one computer, one button takes the study to StudyGaze and one brings the
+sessions back. Otherwise both travel as a file.
 
 ## 1. Take the study to StudyGaze
 
-1. [Install StudyGaze](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze#install) on the Mac you record with, one with Apple
-   silicon. For eye tracking, choose **Add** once in its settings.
-2. In StudyLoop, [apply the protocol](protocol-draft.md), open **Run** and choose
-   **Download study file**. Once there are sessions, it is under **Export → Study file**.
-3. In StudyGaze, choose **New Study from StudyLoop…** and that file.
-
-4. If the study uses ChatGPT, Claude or a website, connect Chrome once: in StudyGaze’s
+1. [Install StudyGaze](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze#install) on the computer you record
+   with. For eye tracking, choose **Add** once in its settings.
+2. In the StudyLoop app, [apply the protocol](protocol-draft.md), open **Run** and choose
+   **Record in StudyGaze**. The study opens there.
+3. If the study uses ChatGPT, Claude or a website, connect Chrome once: in StudyGaze’s
    settings, **StudyBrowser** has the extension’s folder, which you load in
    `chrome://extensions` with Developer mode on, and the token for its options. The websites
    to record are under **Setup → Recorded**. ChatGPT and Claude are there already.
@@ -26,8 +25,13 @@ The study goes to StudyGaze as one file, and the sessions come back as another.
 StudyGaze then has the conditions, the tasks, who does what in which order, what is
 recorded and the questionnaires. Only pictures to show and what is recorded can still be
 changed there. Everything else you change in StudyLoop, so that both always say the same:
-apply the protocol again, download the file again, and choose **Import from StudyLoop…** in
-StudyGaze. Sessions already recorded keep the version they had.
+apply the protocol again and choose **Record in StudyGaze** again. Sessions already recorded
+keep the version they had.
+
+**StudyGaze is on another computer, or you use StudyLoop in a browser?** **Run** then has
+**Download study file** instead, and once there are sessions, **Export → Study file**. In
+StudyGaze, choose **New Study from StudyLoop…** and that file, or **Import from StudyLoop…**
+for a newer version of it.
 
 ## 2. Record
 
@@ -47,13 +51,14 @@ when your study shows pictures, or beside a finished session's video. It says wh
 
 ## 3. Bring the sessions back
 
-1. In StudyGaze, choose **Export for StudyLoop…** in the menu under the study's name.
-2. In StudyLoop, choose **Import recordings…** on **Run** and pick the file.
+In StudyGaze, choose **Send to StudyLoop** in the menu under the study's name while
+StudyLoop is open. For a study that came as a file, the menu has **Export for StudyLoop…**
+instead: choose **Import recordings…** on **Run** and pick that file.
 
 The sessions appear in the list on **Run**, and their measures under
 [Data](data.md). Do it as often as you like, also in the middle of the study: what is there
 already isn't added twice, a result you corrected is updated, and a decision you saved in
-StudyLoop stays. The file holds measures, events and answers. The videos stay on the Mac that recorded them.
+StudyLoop stays. The file holds measures, events and answers. The videos stay on the computer that recorded them.
 
 ## The list on Run
 
@@ -67,7 +72,7 @@ If somebody drops out and nobody takes their place, open one of their sessions, 
 
 ## Record in several places
 
-Two labs, or two Macs in one lab, can share a study:
+Two labs, or two computers in one lab, can share a study:
 
 1. Under **Edit details → Participants**, name the **Places**, one per line, such as two cities.
    Apply the protocol and give everyone the same study file. Each opens it in their own
@@ -88,7 +93,7 @@ In a study with one condition, **Data** can divide each measure **By place**, an
 names its place in `sessions.csv`. To test whether the labs differ, make them two conditions of a
 study with **Existing groups**: StudyGaze then asks for each participant's group.
 
-Each Mac keeps a study folder of its own. Don't let two of them write in one shared folder.
+Each computer keeps a study folder of its own. Don't let two of them write in one shared folder.
 
 ## With StudyCode as well
 
@@ -98,7 +103,7 @@ it. Create the links before you download the study file, because it says who got
 
 ## From the terminal
 
-StudyTrace is the same recorder without the app. This writes the file for step 3:
+StudyTrace is the same recorder without the app. This writes the file to import:
 
 ```bash
 studytrace studyloop-export --study STUDY-ID --out sessions.json

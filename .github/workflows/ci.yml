@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, linux]
+    branches: [main]
   pull_request:
 
 jobs:
@@ -81,6 +81,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -qy xvfb openbox libglu1-mesa
           Xvfb :99 -screen 0 1920x1080x24 &
+          until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.1; done
           DISPLAY=:99 openbox &
           echo DISPLAY=:99 >> "$GITHUB_ENV"
 

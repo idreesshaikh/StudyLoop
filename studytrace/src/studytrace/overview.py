@@ -38,12 +38,13 @@ def _json(path: Path) -> dict:
 def _apps(
     rows: list[dict], start: float, end: float, stale_ms: float, name: str = "app_name"
 ) -> dict[str, list[list[float]]]:
-    """Each app's spans in front, in ms. A reading holds until the next one, or until it is stale."""
+    """Each app's spans in front, in ms. A reading holds until the next one, or until it is stale. With no app in front,
+    as on an empty Linux desktop, the time belongs to none."""
     spans: dict[str, list[list[float]]] = {}
     for i, row in enumerate(rows):
         until = min(rows[i + 1]["unix_ms"] if i + 1 < len(rows) else math.inf, row["unix_ms"] + stale_ms, end)
         since = max(row["unix_ms"], start)
-        if until <= since:
+        if until <= since or not row[name]:
             continue
         mine = spans.setdefault(row[name], [])
         if mine and mine[-1][1] >= since:

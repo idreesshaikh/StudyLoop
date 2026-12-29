@@ -118,7 +118,7 @@ def displays(display_name: str = "") -> tuple[tuple | None, list]:
 @cache
 def _names() -> dict[str, str]:
     """The installed apps' names, by the class of their windows."""
-    data = [Path.home() / ".local/share", "/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"]
+    data = [os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share", "/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"]
     data += (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
     found: dict[str, str] = {}
     for file in (file for folder in data for file in Path(folder).glob("applications/*.desktop")):

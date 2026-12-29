@@ -46,4 +46,5 @@ const session = folders(study).flatMap(folders)[0]
 const metadata = JSON.parse(readFileSync(join(session, 'metadata.json'), 'utf8'))
 const lines = (file) => readFileSync(join(session, file), 'utf8').trim().split('\n').length
 console.log(readdirSync(session).join(' '))
+console.log(readFileSync(join(session, 'foreground.jsonl'), 'utf8'), readFileSync(join(session, 'windows.jsonl'), 'utf8'))
 console.log({ warnings: metadata.warnings, video: statSync(join(session, 'screen.mov')).size, apps: lines('foreground.jsonl'), windows: lines('windows.jsonl') })

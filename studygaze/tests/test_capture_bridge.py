@@ -20,7 +20,7 @@ class CaptureBridgeTests(unittest.TestCase):
         workspace = tempfile.TemporaryDirectory()
         self.addCleanup(workspace.cleanup)
         self.root = Path(workspace.name)
-        self.common = ["--config", str(ROOT.parent / "StudyTrace/config.toml"), "--root", str(self.root)]
+        self.common = ["--config", str(ROOT.parent / "studytrace/config.toml"), "--root", str(self.root)]
         display = DisplayInfo("Mock display", 2560, 1440, 1, True, (600, 340))
         for target, result in [
             ("studytrace.device.list_displays", [display]),

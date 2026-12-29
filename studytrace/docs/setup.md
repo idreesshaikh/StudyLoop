@@ -1,15 +1,15 @@
-# Setup on a Mac
+# Setup
 
-StudyTrace runs on Apple Silicon Macs. It records from the Tobii trackers that the Tobii Pro SDK 2.1 bundled with TittaPy 2.1 drives: the Pro Spark, Nano, Fusion and Spectrum. It has been used in sessions with a Pro Spark only, so pilot any other model before a study. Other operating systems need separate capture work.
+StudyTrace runs on Macs with Apple silicon and on Linux with X11, where it has not been used with an eye tracker yet. It records from the Tobii trackers that the Tobii Pro SDK 2.1 bundled with TittaPy 2.1 drives: the Pro Spark, Nano, Fusion and Spectrum. It has been used in sessions with a Pro Spark only, so pilot any other model before a study.
 
 ## One-time setup
 
 1. Install StudyTrace as the [README](../README.md#install) says. For gaze, include the eye-tracking part and install Tobii Pro Eye Tracker Manager. Without a tracker, skip step 2.
 2. Connect the tracker and participant monitor, and make the participant monitor the main display. In Tobii Pro Eye Tracker Manager, create a display setup for it. Use a separate researcher display for the controls when available.
 3. Edit `config.toml` with the participant monitor name and its measured visible width and height. Without measurements, StudyTrace uses the size the display reports and accepts a difference of up to `reported_size_tolerance_mm` from the tracker's display area, because reported sizes are rounded. An installed `studytrace` reads the `config.toml` of the folder it runs in and saves to `recordings/` there; the file needs only the values you change. Run `studytrace doctor` and fix any reported issue.
-4. Allow the Terminal app **Screen & System Audio Recording** in macOS Privacy & Security. The first `studytrace doctor` makes macOS ask for it.
+4. On a Mac, allow the Terminal app **Screen & System Audio Recording** in macOS Privacy & Security. The first `studytrace doctor` makes macOS ask for it.
 5. Install the CodeGRITS plugin in the JetBrains IDE. In its settings, enable IDE Tracking and Eye Tracking, select the Tobii tracker, set its sample frequency to the rate your sessions record at (60 Hz on a Spark), turn Screen Recording off, and set its output folder to `codegrits_out` in the folder you record in.
-6. To let StudyTrace start and stop CodeGRITS automatically, build its bridge in StudyTrace's repository with `./intellij-bridge/build.sh`. This needs a JDK with `javac` and `jar`; the bridge targets IntelliJ 2026.1. Install `dist/studytrace-intellij-bridge.zip` from the JetBrains IDE's **Settings → Plugins → gear → Install Plugin from Disk**, restart the JetBrains IDE and open one project. Then run `studytrace doctor --codegrits`: it also names the Python interpreter that CodeGRITS has to use.
+6. To let StudyTrace start and stop CodeGRITS automatically, build its bridge in StudyTrace's repository with `./intellij-bridge/build.sh`, followed by the folder that contains the IDE's `lib` unless that is IntelliJ IDEA in Applications. This needs a JDK with `javac` and `jar`; the bridge targets IntelliJ 2026.1. Install `dist/studytrace-intellij-bridge.zip` from the JetBrains IDE's **Settings → Plugins → gear → Install Plugin from Disk**, restart the JetBrains IDE and open one project. Then run `studytrace doctor --codegrits`: it also names the Python interpreter that CodeGRITS has to use.
 
 CodeGRITS's screen-recording option stays off. StudyTrace makes the one screen video and keeps CodeGRITS XML beside it as separate data.
 

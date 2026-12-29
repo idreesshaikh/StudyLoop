@@ -70,6 +70,7 @@ mac:
     NSScreenCaptureUsageDescription: StudyGaze records the participant display during an eye-tracking session.
 linux:
   category: Science
+  syncDesktopName: true # the entry's name is desktopName in package.json, so that the dock knows whose window it is
   maintainer: idreesshaikh6300@gmail.com
   synopsis: Record the screen, eye movements and questionnaires
   target:

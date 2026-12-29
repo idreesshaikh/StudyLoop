@@ -157,7 +157,10 @@ svg { flex: none; }
 .row-value > .button + span { min-width: 160px; text-align: right; }
 .row-value > .button--plain { min-width: 0; }
 .row-value > .input { width: 160px; }
-.row-value > .input--reason { width: 212px; }
+/* Narrower where a wide system font needs the room for its name. */
+.row-text:has(+ .row-value > .input--reason) { flex: none; }
+.row-value:has(> .input--reason) { flex: 0 1 212px; min-width: 0; }
+.row-value > .input--reason { width: 100%; }
 .unit { display: grid; align-items: center; justify-items: end; color: var(--text-2); }
 .unit > .input { grid-area: 1 / 1; width: 160px; padding-right: 32px; }
 .input[type=number] { appearance: textfield; }

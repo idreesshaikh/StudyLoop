@@ -4,8 +4,8 @@ name: Apps
 # downloads.
 on:
   push:
-    branches: [main, linux]
-    paths: ["desktop/**", "studygaze/**", "studytrace/**", ".github/workflows/app.yml"]
+    branches: [main]
+    paths: ["desktop/**", "studygaze/**", "studytrace/**", "docs/install.sh", ".github/workflows/app.yml"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - uses: actions/setup-node@v7
         with:
@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - uses: actions/cache@v5
         id: built
@@ -120,7 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - uses: actions/setup-node@v7
         with:
@@ -151,7 +151,15 @@ jobs:
         run: |
           APP="dist/mac-arm64/StudyGaze.app"
           codesign --verify --deep --strict "$APP"
-          PYTHONPATH="$APP/Contents/Resources/recorder/studytrace/src" "$APP/Contents/Resources/recorder/python/bin/python3.10" -m studytrace.cli --help
+          export PYTHONPATH="$APP/Contents/Resources/recorder/studytrace/src"
+          "$APP/Contents/Resources/recorder/python/bin/python3.10" -m studytrace.cli --help
+          "$APP/Contents/Resources/recorder/python/bin/python3.10" - <<'EOF'
+          from studytrace import desktop
+          from studytrace.sync import MARKER_PATTERN
+
+          assert len(desktop.show_flash_marker(0, MARKER_PATTERN)) == len(MARKER_PATTERN)
+          assert len(desktop.show_targets(0, [(0.2, 0.2), (0.8, 0.8)], [0.5, 0.5])) == 2
+          EOF
 
       - name: Install it on Linux and record a session
         if: runner.os == 'Linux'
@@ -161,15 +169,15 @@ jobs:
           sudo apt-get install -qy xvfb openbox ./dist/StudyGaze.deb
           npm install --no-save playwright-core
           Xvfb :99 -screen 0 1920x1080x24 &
+          until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.1; done
           export DISPLAY=:99
           openbox &
           node scripts/try_app.mjs "$(command -v studygaze)" pictures
-          node scripts/try_app.mjs dist/StudyGaze.AppImage
 
       - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'Linux'
         with:
-          name: pictures
+          name: pictures-${{ runner.os }}
           path: studygaze/pictures
           retention-days: 7
 
@@ -180,4 +188,61 @@ jobs:
             studygaze/dist/StudyGaze.dmg
             studygaze/dist/StudyGaze.deb
             studygaze/dist/StudyGaze.AppImage
+          retention-days: 7
+
+  together:
+    name: Both together on ${{ matrix.system }}
+    needs: [studyloop, studygaze]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Study*-${{ runner.os }}
+          merge-multiple: true
+          path: dist
+
+      - name: Install both with the command from the guide
+        run: |
+          for app in StudyLoop StudyGaze; do FROM="file://$PWD/dist" sh docs/install.sh "$app"; done
+          npm install --no-save --prefix desktop playwright-core
+
+      - name: Hand a study over on a Mac
+        # Without recording it: a Mac asks before an app may record the screen, and nobody is here to allow it.
+        if: runner.os == 'macOS'
+        run: |
+          sleep 10
+          pkill -x StudyLoop
+          pkill -x StudyGaze
+          sleep 3
+          node desktop/try_together.mjs /Applications/StudyLoop.app/Contents/MacOS/StudyLoop /Applications/StudyGaze.app/Contents/MacOS/StudyGaze pictures
+
+      - name: Hand a study over on Linux, record a session and send it back
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy xvfb openbox xdg-utils
+          Xvfb :99 -screen 0 1920x1080x24 &
+          until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.1; done
+          export DISPLAY=:99
+          openbox &
+          node desktop/try_together.mjs ~/.local/share/StudyLoop/StudyLoop.AppImage ~/.local/share/StudyGaze/StudyGaze.AppImage pictures record
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: together-${{ runner.os }}
+          path: pictures
           retention-days: 7

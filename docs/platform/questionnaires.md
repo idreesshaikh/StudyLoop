@@ -1,7 +1,7 @@
 # Questionnaires
 
 Ask participants anything, in their own language: write a questionnaire yourself, bring one
-from LimeSurvey, or use a published one. StudyGaze asks it on the study’s Mac, over the whole
+from LimeSurvey, or use a published one. StudyGaze asks it on the study’s computer, over the whole
 screen, at the moment you choose.
 
 ![The questionnaire editor with a made-up questionnaire: the page participants see at the left, the chosen question's settings at the right](../assets/screens/questionnaire.webp)

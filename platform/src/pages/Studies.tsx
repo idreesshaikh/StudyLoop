@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api, type StudySummary } from "@/lib/api";
+import { DEMO } from "@/lib/guide";
 import { clearSavedForm } from "@/lib/manualProtocol";
 import { useAsync } from "@/lib/useAsync";
 import { clampName, NAME_MAX_LENGTH, plainErrorMessage } from "@/lib/uiText";
@@ -210,6 +211,10 @@ export function Studies() {
               </Button>
               <Button asChild variant="secondary">
                 <Link to="/repertoire">Browse templates</Link>
+              </Button>
+              {/* StudyLoop's own app opens its example instead (desktop/main.cjs). */}
+              <Button asChild variant="ghost" className="w-full">
+                <a href={DEMO} target="_blank" rel="noreferrer">Look at an example first</a>
               </Button>
             </div>
           }

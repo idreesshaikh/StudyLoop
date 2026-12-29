@@ -87,6 +87,11 @@ def test_overview_places_apps_gaze_and_activity_on_one_clock(session):
     assert result["ai"]["watched"] == ["browser", "agents"]
 
 
+def test_time_on_an_empty_desktop_belongs_to_no_app():
+    rows = [{"unix_ms": at, "app_name": app} for at, app in ((0, "Editor"), (1000, ""), (3000, "Editor"))]
+    assert overview._apps(rows, 0, 4000, 30_000) == {"Editor": [[0, 1000], [3000, 4000]]}
+
+
 def test_the_minutes_with_an_ai_are_those_with_its_page_in_front(session):
     apps = [(0, "com.apple.dt.Xcode"), (20, "com.google.Chrome"), (50, "com.apple.Terminal"), (70, "com.google.Chrome")]
     (session / "foreground.jsonl").write_text(

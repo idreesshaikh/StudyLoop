@@ -50,6 +50,7 @@ beforeAll(async () => {
   await build({ entryPoints: [join(EXTENSION, 'src/watch-entry.ts')], bundle: true, format: 'iife', target: 'chrome116', outfile: join(folder, 'watch.js'), logLevel: 'warning' })
   const open = async (page: string, does: string[]) => {
     const { stdout } = await promisify(execFile)(electron, [
+      ...process.platform === 'linux' ? ['--no-sandbox'] : [], // its sandbox needs an owner that npm can't give it
       join(__dirname, 'fixtures/page-parts-main.cjs'), join(folder, 'watch.js'), join(__dirname, 'fixtures', page), JSON.stringify(does)
     ], { timeout: 40_000, killSignal: 'SIGKILL' })
     return JSON.parse(stdout.slice(stdout.indexOf('[{')))

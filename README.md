@@ -15,30 +15,30 @@
 </p>
 
 StudyLoop is a framework of tools for studies of people at a computer, with or without AI.
-In **StudyLoop Web** you plan the study in a conversation and compare what was recorded. In
-between, you record the sessions with the tools that fit. Everything runs on your own
-computer, without an account.
+In the **StudyLoop** app you plan the study in a conversation and compare what was
+recorded. In between, you record the sessions with the tools that fit, such as the
+**StudyGaze** app. Everything runs on your own computer, without an account.
 
 ![The design conversation beside the study's protocol](https://raw.githubusercontent.com/idreesshaikh/StudyLoop/main/docs/assets/screens/setup.webp)
 
 ## Install
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings its own
-Python:
+On a Mac with Apple silicon, paste this into Terminal:
 
 ```sh
-uv tool install https://github.com/idreesshaikh/StudyLoop/releases/download/v1.1.1/studyloop-1.1.1-py3-none-any.whl
-studyloop
+curl -fsSL https://idreesshaikh.github.io/StudyLoop/install.sh | sh -s StudyLoop
 ```
 
-Your browser opens with an empty list of studies. To look around first, open a finished
-example study, in which everybody is simulated:
+On Linux:
 
 ```sh
-studyloop example
+wget -qO- https://idreesshaikh.github.io/StudyLoop/install.sh | sh -s StudyLoop
 ```
 
-It works on macOS, Windows and Linux.
+StudyLoop is then among your apps. To look around, choose **Look at an example first**: a
+finished study in which everybody is simulated.
+
+On Windows, StudyLoop [runs in your browser](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/get-started/index.md#on-windows-studyloop-web).
 [More about installing, updating and your studies' folder](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/get-started/index.md)
 
 ## Connect a model
@@ -73,14 +73,15 @@ papers that updates itself daily.
 
 | Tool | What it is for | Get it |
 | --- | --- | --- |
-| [**StudyLoop Web**](https://github.com/idreesshaikh/StudyLoop/tree/main/platform) | Planning a study, following its sessions and comparing the data | [Install](#install), or [try the demo](https://idreesshaikh.github.io/StudyLoop/demo/) |
-| [**StudyGaze**](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze) | Recording the screen, eye movements and questionnaires, with an app on your Mac | [Download for Mac](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.dmg) |
+| [**StudyLoop**](https://github.com/idreesshaikh/StudyLoop/tree/main/platform) | Planning a study, following its sessions and comparing the data | [Install](#install), or [try the demo](https://idreesshaikh.github.io/StudyLoop/demo/) |
+| [**StudyLoop Web**](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/get-started/index.md#on-windows-studyloop-web) | The same in a browser, for Windows and for servers | [Install](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/get-started/index.md#on-windows-studyloop-web), or [set up a server](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/reference/configuration.md) |
+| [**StudyGaze**](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze) | Recording the screen, eye movements and questionnaires | [Install](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze#install) |
 | [**StudyTrace**](https://github.com/idreesshaikh/StudyLoop/tree/main/studytrace) | Recording the same from the terminal | [Install](https://github.com/idreesshaikh/StudyLoop/tree/main/studytrace#install) |
 | [**StudyCode**](https://github.com/idreesshaikh/StudyLoop/tree/main/extension) | Recording programming in VS Code, on each participant's own computer | [Download for VS Code](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyCode.vsix) |
 | [**StudyBrowser**](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze/browser-extension) | Recording pages and AI chats in Chrome | Comes with StudyGaze |
 | [**StudyAgent**](https://github.com/idreesshaikh/StudyLoop/tree/main/studyagent) | Recording coding agents such as Claude Code and Codex | [Install](https://github.com/idreesshaikh/StudyLoop/tree/main/studyagent#install) |
 
-They are all in this repository. Each recorder works alone, and StudyLoop Web also takes
+They are all in this repository. Each recorder works alone, and StudyLoop also takes
 [recordings from other tools](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/reference/recorders.md) and results you enter
 yourself.
 
@@ -114,7 +115,7 @@ nobody used AI. Simulated sessions never enter a real study.
 ## Help, licence and citation
 
 If something fails, [open an issue](https://github.com/idreesshaikh/StudyLoop/issues/new/choose) with your operating system, the
-output of `studyloop --version` and the message, but without participants' data. Report
+version of StudyLoop and the message, but without participants' data. Report
 vulnerabilities through the [security policy](https://github.com/idreesshaikh/StudyLoop/blob/main/SECURITY.md).
 
 StudyLoop is available under the [MIT License](https://github.com/idreesshaikh/StudyLoop/blob/main/LICENSE). If you use it in research,

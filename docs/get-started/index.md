@@ -1,9 +1,42 @@
 # Install StudyLoop
 
-StudyLoop runs on your own computer, under macOS, Windows or Linux, and opens in your
-browser. It needs no account.
+StudyLoop runs on your own computer and needs no account. On a Mac and on Linux it is an
+app. On Windows it opens in your browser.
 
-## Install and open it
+To look around without installing anything, [try the demo](https://idreesshaikh.github.io/StudyLoop/demo/).
+
+## On a Mac
+
+You need a Mac with Apple silicon. Open **Terminal** and paste:
+
+```bash
+curl -fsSL https://idreesshaikh.github.io/StudyLoop/install.sh | sh -s StudyLoop
+```
+
+This downloads StudyLoop, puts it into your Applications folder and opens it.
+
+??? note "Without the terminal"
+
+    Download [StudyLoop.dmg](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyLoop.dmg),
+    open it and drag StudyLoop to Applications. The first time you open it, macOS says that
+    it can't check the app, because it isn't registered with Apple. Choose **Done**, then
+    **System Settings → Privacy & Security → Open Anyway**.
+
+## On Linux
+
+You need an Intel or AMD processor. Paste into a terminal:
+
+```bash
+wget -qO- https://idreesshaikh.github.io/StudyLoop/install.sh | sh -s StudyLoop
+```
+
+StudyLoop is then in the list of apps, for you alone and without a password. To install it
+for everybody on a computer with Ubuntu or Debian, use
+[StudyLoop.deb](https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyLoop.deb) instead.
+
+## On Windows: StudyLoop Web
+
+This is the same StudyLoop in your browser. It works on a Mac and on Linux, too.
 
 1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings its
    own Python.
@@ -19,16 +52,15 @@ browser. It needs no account.
     studyloop
     ```
 
-The first time takes up to a minute, because your computer checks a new program. Then your
-browser opens with an empty list of studies. Leave the terminal open while you
-work, and stop StudyLoop there with ++ctrl+c++.
+Leave the terminal open while you work, and stop StudyLoop there with ++ctrl+c++.
 
-To look around first, [try the demo](https://idreesshaikh.github.io/StudyLoop/demo/) on the website, or open an example study with simulated participants. It is deleted
-when you stop it, and never mixes with your own studies:
+## Look at a finished study first
 
-```bash
-studyloop example
-```
+StudyLoop opens with an empty list of studies. **Look at an example first** shows a
+finished one with simulated participants, later also under **File → Open Example Study**. It
+is deleted when you close it, and never mixes with your own studies. In the browser version,
+the button leads to the demo on the website, and `studyloop example` opens the example on
+your computer.
 
 ## Connect a model
 
@@ -48,7 +80,7 @@ tool that fits the work you study, and a study can use several.
 
 | You want to record | Tool | Where it runs |
 | --- | --- | --- |
-| Eye movements and the screen, on a Mac beside you | **StudyGaze** | A Mac app ([install](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze#install), [your first session](https://github.com/idreesshaikh/StudyLoop/blob/main/studygaze/docs/first-session.md)) |
+| Eye movements, the screen and questionnaires, with you beside the participant | **StudyGaze** | An app for Mac and Linux ([install](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze#install), [your first session](https://github.com/idreesshaikh/StudyLoop/blob/main/studygaze/docs/first-session.md)) |
 | The same, started from scripts | **StudyTrace** | The terminal of a Mac ([install](https://github.com/idreesshaikh/StudyLoop/tree/main/studytrace#install)) |
 | Programming in VS Code, on each participant's own computer | **StudyCode** | An extension that [participants install](../extension/install.md) |
 
@@ -59,8 +91,8 @@ and results you enter yourself.
 ## Your studies
 
 They are kept in one folder, `StudyLoop` in your home folder. Copy it while StudyLoop is
-closed and you have a backup. `studyloop --folder PATH` keeps them somewhere else, and
-each folder has its own studies.
+closed and you have a backup. The app and the browser version use the same folder.
+`studyloop --folder PATH` keeps the studies of the browser version somewhere else.
 
 Only your own computer can reach this StudyLoop. If participants take part from their
 computers, or colleagues share it, it has to run
@@ -68,23 +100,21 @@ computers, or colleagues share it, it has to run
 
 ## Update and remove
 
-To update, install the `.whl` file of the
-[latest release](https://github.com/idreesshaikh/StudyLoop/releases/latest) the same way. To remove it:
+To update, quit StudyLoop and install it again the same way. To remove it, move the app to
+the Trash. On Linux, delete `StudyLoop` in `~/.local/share` and `studyloop.desktop`
+in `~/.local/share/applications`. For the browser version, the command is
+`uv tool uninstall studyloop`.
 
-```bash
-uv tool uninstall studyloop
-```
-
-Neither touches your studies.
+None of this touches your studies.
 
 ## If something fails
 
 - **`studyloop` isn't found.** Run `uv tool update-shell`, then open a new terminal.
-- **The page doesn't open.** The terminal says the address, usually
+- **The page doesn't open in your browser.** The terminal says the address, usually
   <http://127.0.0.1:8000>. If another program has that port, StudyLoop takes the next.
 - **Anything else.** [Open an issue](https://github.com/idreesshaikh/StudyLoop/issues/new/choose)
-  with your operating system, the output of `studyloop --version` and the message.
-  Leave out participants' data.
+  with your operating system, the version of StudyLoop and the message. Leave out
+  participants' data.
 
 To change StudyLoop itself, or to run it from its source, see
 [Contributing](https://github.com/idreesshaikh/StudyLoop/blob/main/CONTRIBUTING.md).

@@ -1,6 +1,6 @@
 # Recording a session
 
-How to record with `studytrace`, what keeps a long session safe, and how to test without a tracker. [Setup on a Mac](setup.md) comes first.
+How to record with `studytrace`, what keeps a long session safe, and how to test without a tracker. [Setup](setup.md) comes first.
 
 ## Record from the terminal
 

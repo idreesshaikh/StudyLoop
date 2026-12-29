@@ -35,7 +35,13 @@ def show(server, name: str, box: tuple, menu: bool = False):
     window.change_property(server.get_atom("_NET_WM_PID"), Xatom.CARDINAL, 32, [os.getpid()])
     window.map()
     server.sync()
-    time.sleep(0.5)  # the window manager puts its frame around it
+    listed = server.get_atom("_NET_CLIENT_LIST_STACKING")
+    for _ in range(100):  # the window manager puts its frame around it, and may only be starting itself
+        found = server.screen().root.get_full_property(listed, X.AnyPropertyType)
+        if menu or (found and window.id in found.value):
+            break
+        time.sleep(0.1)
+    time.sleep(0.2)
     return window
 
 

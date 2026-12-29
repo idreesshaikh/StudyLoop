@@ -1,18 +1,18 @@
 # Running a study
 
-How to set up StudyGaze on the study Mac, pilot, and record participants. The app has this guide under **Help → StudyGaze Help**.
+How to set up StudyGaze on the study's computer, pilot, and record participants. The app has this guide under **Help → StudyGaze Help**.
 
 New to StudyGaze? Start with [Your first session](first-session.md), which needs neither an eye tracker nor a participant.
 
-## Set up the Mac once
+## Set up the computer once
 
 These choices are in **Settings** (⌘,) and hold for every study.
 
 1. **Eye tracking**, if you record gaze. **Add** downloads 270 MB and takes about five minutes. For a Tobii tracker, also install Tobii Pro Eye Tracker Manager.
-2. **Display.** With a laptop and a monitor, the participant sits at the monitor and StudyGaze stays on the laptop. In macOS's **System Settings → Displays**, extend the desktop and make the display with the tracker the main one: that is the one recorded. Give the participant a keyboard and mouse of their own. Then confirm its active area in Tobii Pro Eye Tracker Manager. Then test the **Display corners**: a red square must sit in each.
+2. **Display.** With a laptop and a monitor, the participant sits at the monitor and StudyGaze stays on the laptop. In the system's settings for displays, extend the desktop and make the display with the tracker the main one: that is the one recorded. Give the participant a keyboard and mouse of their own. Then confirm its active area in Tobii Pro Eye Tracker Manager. Then test the **Display corners**: a red square must sit in each.
 3. **Extensions** record what happens in other programs. Switch on those your studies need.
    - **Browser.** Under **StudyBrowser**, open the extension's folder, load it in `chrome://extensions` with Developer mode on, and paste the token into its options. Load it in one Chrome profile only.
-   - **JetBrains IDE.** Install [CodeGRITS](https://github.com/codegrits/CodeGRITS), then the bridge that comes with StudyGaze: in the IDE's **Settings → Plugins → gear → Install Plugin from Disk**, choose `StudyGaze.app/Contents/Resources/plugins/studytrace-intellij-bridge.zip` (in the Finder, Control-click StudyGaze and choose **Show Package Contents**). Restart the IDE and open one project. In CodeGRITS's settings, turn on IDE Tracking and Eye Tracking, choose the Tobii tracker and the rate your sessions record at, and keep Screen Recording off. The Python interpreter is `~/Library/Application Support/StudyGaze/eye-tracking/bin/python3` and the output folder is `~/Library/Application Support/StudyGaze/codegrits_out`.
+   - **JetBrains IDE.** Install [CodeGRITS](https://github.com/codegrits/CodeGRITS), then the bridge that comes with StudyGaze: in the IDE's **Settings → Plugins → gear → Install Plugin from Disk**, choose `StudyGaze.app/Contents/Resources/plugins/studytrace-intellij-bridge.zip` (in the Finder, Control-click StudyGaze and choose **Show Package Contents**; on Linux it is in `/opt/StudyGaze/resources/plugins`). Restart the IDE and open one project. In CodeGRITS's settings, turn on IDE Tracking and Eye Tracking, choose the Tobii tracker and the rate your sessions record at, and keep Screen Recording off. The Python interpreter is `~/Library/Application Support/StudyGaze/eye-tracking/bin/python3` and the output folder is `~/Library/Application Support/StudyGaze/codegrits_out`.
    - **VS Code.** Install StudyCode, StudyLoop's VS Code extension.
    - **Coding agents.** Nothing to install. In **New Session**, choose the [folder](../plugins/agents/README.md) they run in.
    - **Any other recorder** is listed by itself while it is connected. To write one, see **Reference → Add a recorder** in StudyLoop's documentation.
@@ -22,9 +22,9 @@ These choices are in **Settings** (⌘,) and hold for every study.
 
 ## Make the study
 
-A study is a folder on your drive, so P01 in one study never meets P01 in another. The menu under the study's name makes, opens and renames studies. To move one to another Mac, copy its folder and choose **Open Study…**.
+A study is a folder on your drive, so P01 in one study never meets P01 in another. The menu under the study's name makes, opens and renames studies. To move one to another computer, copy its folder and choose **Open Study…**.
 
-**With StudyLoop:** save the **Study file (.yaml)** from the study's **Export** menu there, and choose **New Study from StudyLoop…** here. **Setup** then shows what it states. Only the pictures and what is recorded are changed here; **Import…** reads a newer version.
+**With StudyLoop:** choose **Record in StudyGaze** there, on the study's **Run** page. If StudyLoop is on another computer or in a browser, save the study file there and choose **New Study from StudyLoop…** here. **Setup** then shows what it states. Only the pictures and what is recorded are changed here. For a newer version, do the same again.
 
 **Without it:** choose **New Study…** and fill in **Setup**. Everything is saved as you type.
 
@@ -38,7 +38,7 @@ A study is a folder on your drive, so P01 in one study never meets P01 in anothe
 
 Once a participant was recorded, the page can only be read until you choose **Change**. Sessions already recorded keep the setup they had.
 
-To record one study in several places, name them in StudyLoop and give every Mac the same study file. **New Session** then asks for the **Place** once, and each place has participant numbers of its own.
+To record one study in several places, name them in StudyLoop and give every computer the same study file. **New Session** then asks for the **Place** once, and each place has participant numbers of its own.
 
 ### Your own questionnaires
 
@@ -109,7 +109,7 @@ The filled button at the top right is always the next step. If StudyGaze or the 
 | Coding agents | Prompts, answers and tool calls, from their own logs | [The folder they run in](../plugins/agents/README.md) |
 | An experiment of yours | What it showed, and when | [A table it writes](#trials-of-an-experiment) |
 
-In the browser, passwords, keys and tokens are masked before they reach the disk. Turn off Chrome's Energy Saver (Settings → Performance) or keep the Mac on mains power: otherwise Chrome stops a busy tab that has been hidden for five minutes.
+In the browser, passwords, keys and tokens are masked before they reach the disk. Turn off Chrome's Energy Saver (Settings → Performance) or keep the computer on mains power: otherwise Chrome stops a busy tab that has been hidden for five minutes.
 
 ## Participants and the schedule
 
@@ -174,7 +174,7 @@ missed.to_csv("missed.csv")
 
 ## Trials of an experiment
 
-An experiment of your own, with sounds, videos or keys to press, can say what was on the screen. In PsychoPy, or any script on the same Mac, write a row with the time and a name whenever something appears:
+An experiment of your own, with sounds, videos or keys to press, can say what was on the screen. In PsychoPy, or any script on the same computer, write a row with the time and a name whenever something appears:
 
 ```python
 import csv, time
@@ -219,7 +219,7 @@ People tell an AI private things, so read the table before you share it. No othe
 
 An empty cell was not measured or never happened; it is never a zero. Excluded, pilot, simulated and unfinished sessions stay out, and the message says which. The pupil follows the brightness of the screen more than effort, so compare it only between screens of the same brightness ([Mathôt and Vilotijević, 2022](https://doi.org/10.3758/s13428-022-01957-7)).
 
-**Export for StudyLoop…** puts every finished session in one file. In StudyLoop, open the study's **Run** tab and choose **Import recordings**. A newer file replaces the older one. Chat text and video stay in the session folder, `<study folder>/<participant>/<session>/`; StudyTrace's `docs/session-files.md` says what each file holds.
+**Send to StudyLoop**, in the menu under the study's name, puts every finished session into the study there, if StudyLoop is open. For a study that came as a file, the menu has **Export for StudyLoop…** instead, and StudyLoop takes that file with **Import recordings…** on the study's **Run** page. What is there already isn't added twice. Chat text and video stay in the session folder, `<study folder>/<participant>/<session>/`; StudyTrace's `docs/session-files.md` says what each file holds.
 
 ## Long sessions
 

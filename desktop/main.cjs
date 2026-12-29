@@ -38,7 +38,10 @@ function open(...what) {
   })
 
   const own = (url) => base && new URL(url).origin === base
-  const outside = (url) => { if (/^(https?|mailto|studygaze):/.test(url)) void shell.openExternal(url) }
+  const outside = (url) => {
+    if (url === `${SITE}demo/`) open('example')
+    else if (/^(https?|mailto|studygaze):/.test(url)) void shell.openExternal(url)
+  }
   window.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' } })
   window.webContents.on('will-navigate', (event) => { if (!own(event.url)) { event.preventDefault(); outside(event.url) } })
   window.on('closed', () => { closed = true; if (main === window) main = undefined; server.kill('SIGINT') })

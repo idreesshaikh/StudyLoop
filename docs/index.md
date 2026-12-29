@@ -1,10 +1,10 @@
 # StudyLoop
 
 StudyLoop is a framework of tools for studies of people working at a computer, with or
-without AI. **StudyLoop Web** turns a research question into a protocol, and the
+without AI. The **StudyLoop** app turns a research question into a protocol, and the
 protocol decides which tool records the sessions:
 
-- **StudyGaze**, a Mac app, records the screen, eye movements and questionnaires, with you
+- **StudyGaze**, also an app, records the screen, eye movements and questionnaires, with you
   beside the participant. **StudyTrace** does the same from a terminal.
 - **StudyCode**, an extension for VS Code, records programming tasks on each
   participant's own computer.

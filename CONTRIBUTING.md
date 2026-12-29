@@ -73,8 +73,8 @@ versions and logs. See [verification](docs/develop/verification.md),
 
 ## StudyGaze, StudyTrace and StudyAgent
 
-StudyGaze and StudyTrace need a Mac with Apple silicon, and Python 3.10 because Tobii's
-software does. No tracker is needed: the tests use made-up sessions.
+StudyGaze and StudyTrace need a Mac with Apple silicon or Linux with X11, and Python 3.10
+because Tobii's software does. No tracker is needed: the tests use made-up sessions.
 
 ```bash
 studytrace/setup.sh                                            # once

@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { app, dialog, shell, type BrowserWindow } from 'electron'
 import { READY, setupFrom, setupOf } from '@shared/setup'
+import { MAC } from '@shared/system'
 import { STANDARD_PRECISION, type StudyActivity, type StudyInput } from '@shared/study'
 import { artifactPath, listStudySessions, studyDirectory, studySession } from '../src/main/study-files'
 import { connectedRecorderNames, simulatedTracker, studytraceArguments, StudyController } from '../src/main/study'
@@ -346,7 +347,7 @@ if (command === 'calibrate') {
 `, { mode: 0o700 })
     const seen: StudyActivity[] = []
     const win = {
-      show: vi.fn(), getBounds: () => ({}), isMinimized: () => false, isDestroyed: () => false,
+      show: vi.fn(), getBounds: () => ({}), isMinimized: () => false, minimize: vi.fn(), isDestroyed: () => false,
       webContents: { send: (_: string, value: StudyActivity) => { seen.push({ ...value }) } }
     } as unknown as BrowserWindow
     windows.push(win)
@@ -385,7 +386,7 @@ if (command === 'calibrate') {
     expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^vscode:\/\/idreesrazak\.studycode\/follow\?session=.*P031%2FS02$/))
     expect(browser.startWatch).toHaveBeenCalledWith(withCode, recordings, { domReplay: false, consent: true })
     // The participant is back in the app they work in.
-    expect(app.hide).toHaveBeenCalledOnce()
+    expect(MAC ? app.hide : win.minimize).toHaveBeenCalledOnce()
     expect(app.show).not.toHaveBeenCalled()
     expect(controller.hasOpenRecording).toBe(true)
     for (const command of ['fixations', 'replay'] as const) {
@@ -485,7 +486,7 @@ start_session(sys.argv[2], sys.argv[3], cfg, None, root=root, services=services)
     stopWatch: async () => { watching = false },
     recorders: { list: () => [], start: async () => [], stop: async () => [] }
   } as unknown as BrowserBridge
-  const win = { show: vi.fn(), getBounds: () => ({}), isMinimized: () => false, isDestroyed: () => true } as unknown as BrowserWindow
+  const win = { show: vi.fn(), getBounds: () => ({}), isMinimized: () => false, minimize: vi.fn(), isDestroyed: () => true } as unknown as BrowserWindow
   const controller = new StudyController(win, config, bridge, browser, recorderIn(trace, engine))
   await enter(controller, join(trace, 'recordings'))
   const request = { ...input, codegrits: false, gaze: 'none' as const, distanceCm: null }

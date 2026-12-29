@@ -34,6 +34,7 @@ mac:
         - arm64
 linux:
   category: Science
+  syncDesktopName: true # the entry's name is desktopName in package.json, so that the dock knows whose window it is
   maintainer: idreesshaikh6300@gmail.com
   synopsis: Research how people work with AI
   target:

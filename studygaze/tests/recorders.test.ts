@@ -204,12 +204,11 @@ describe('connected recorders', () => {
     await fs.mkdir(join(root, 'P001', 'S01'), { recursive: true })
     await bridge!.recorders.start({ root, participant: 'P001', session: 'S01', condition: '', taskId: '' }, ['studyhelp'])
     await next()
-    let deep: unknown = {}
-    for (let i = 0; i < 5_000; i++) deep = { a: deep }
+    const deep = '{"a":'.repeat(5_000) + '{}' + '}'.repeat(5_000) // as text: writing it as JSON would need more stack than Linux gives
     socket.send(JSON.stringify({ type: 'events', events: Array(1_001).fill({ type: 'tick', payload: {} }) }))
     expect(await next()).toMatchObject({ type: 'rejected', count: 1, reason: expect.stringContaining('at most 1,000') })
-    for (const event of [{ type: 'tick', ts: '1999-02-31T23:00:00Z' }, { type: 'tick', ts: '2001-01-01T00:00:00Z' }, { type: 'tick', payload: deep }]) {
-      socket.send(JSON.stringify({ type: 'events', events: [event] }))
+    for (const event of ['"ts":"1999-02-31T23:00:00Z"', '"ts":"2001-01-01T00:00:00Z"', `"payload":${deep}`]) {
+      socket.send(`{"type":"events","events":[{"type":"tick",${event}}]}`)
       expect(await next()).toMatchObject({ type: 'rejected', count: 1 })
     }
     socket.close()

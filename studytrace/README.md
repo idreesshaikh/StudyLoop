@@ -7,15 +7,16 @@
 StudyTrace records one study session into one folder: the screen video, gaze from a Tobii eye tracker with its calibration and validation, the app in front, and optional IDE, browser and coding-agent
 evidence, all on one checked clock. After the session it finds fixations, checks what was captured, and exports the
 sessions to StudyLoop and to BIDS, with a methods draft. It is the terminal version of the StudyGaze app, which carries
-the same recorder: use whichever you prefer. It needs an Apple Silicon Mac.
+the same recorder: use whichever you prefer. It needs a Mac with Apple silicon, or Linux with X11, where it is not yet
+tested with an eye tracker.
 
 ## What a session records
 
 | Stream | From | Kept as |
 | --- | --- | --- |
 | Gaze | Tobii trackers driven by Titta (Pro Spark, Nano, Fusion, Spectrum) | `gaze/gaze.h5`, with calibration and validation records |
-| Screen | macOS screen capture, in checkpoints that survive a crash | `screen.mov` |
-| App in front, windows | macOS | `foreground.jsonl`, `windows.jsonl` |
+| Screen | screen capture, in checkpoints that survive a crash | `screen.mov` |
+| App in front, windows | macOS, or X11 on Linux | `foreground.jsonl`, `windows.jsonl` |
 | JetBrains IDE | CodeGRITS, started and stopped through the included JetBrains bridge | `codegrits_raw/`, `ide_layout.jsonl`, `suggestions.jsonl` |
 | VS Code | StudyCode, following the recording | `vscode/` |
 | Chrome | StudyBrowser, through StudyGaze | `browser/` |
@@ -31,7 +32,7 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/) (`brew instal
 
 ```sh
 uv tool install --python 3.10 "studytrace[eye-tracking] @ git+https://github.com/idreesshaikh/StudyLoop#subdirectory=studytrace"
-studytrace doctor    # what this Mac still needs
+studytrace doctor    # what this computer still needs
 ```
 
 Without `[eye-tracking]` it is much smaller and records sessions without gaze. Recordings and `config.toml` are in
@@ -40,7 +41,7 @@ the folder you run it in, so give each study a folder of its own.
 To change StudyTrace, or to run exactly the versions it is tested with, run `./setup.sh` in this folder instead. The command is
 then `./studytrace`.
 
-[Setup on a Mac](https://github.com/idreesshaikh/StudyLoop/blob/main/studytrace/docs/setup.md) covers the tracker, the display, permissions and CodeGRITS.
+[Setup](https://github.com/idreesshaikh/StudyLoop/blob/main/studytrace/docs/setup.md) covers the tracker, the display, permissions and CodeGRITS.
 
 ## Record a session
 
@@ -58,7 +59,7 @@ Without a tracker, `STUDYTRACE_SIMULATE=synthetic` replays generated gaze throug
 
 ## Documentation
 
-- [Setup on a Mac](https://github.com/idreesshaikh/StudyLoop/blob/main/studytrace/docs/setup.md): one-time setup and each session.
+- [Setup](https://github.com/idreesshaikh/StudyLoop/blob/main/studytrace/docs/setup.md): one-time setup and each session.
 - [Recording a session](https://github.com/idreesshaikh/StudyLoop/blob/main/studytrace/docs/recording.md): the commands, long sessions, the tracker losing power, and the simulator.
 - [Session files and timing](https://github.com/idreesshaikh/StudyLoop/blob/main/studytrace/docs/session-files.md): what the folder holds, and how its streams share one clock.
 - [Analysis and exports](https://github.com/idreesshaikh/StudyLoop/blob/main/studytrace/docs/analysis.md): fixations, the trials of an experiment, areas of interest drawn on the video and
