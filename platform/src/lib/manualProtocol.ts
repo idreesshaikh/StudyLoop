@@ -35,7 +35,7 @@ export const AI_DEVIATIONS = [
 
 /** The checks that read what StudyCode and its runners record. */
 export const STUDYCODE_CHECKS = ["ide-telemetry", "agent-hooks"];
-const STUDYCODE_INSTRUMENTS = ["tern", "kite", "metrics", "agentCapture", "taskHarness"];
+const STUDYCODE_INSTRUMENTS = ["studycode", "metrics", "agentCapture", "taskHarness"];
 /** As protocol/capture.py `uses_studycode`: questionnaires alone need StudyCode only where StudyGaze records nothing. */
 const usesStudyCode = (instruments: Record<string, unknown>) =>
   STUDYCODE_INSTRUMENTS.some((name) => name in instruments) || (list(instruments.surveys).length > 0 && !list(instruments.recorders).length);

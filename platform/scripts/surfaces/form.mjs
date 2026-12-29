@@ -1037,7 +1037,7 @@ export default async function form({ base, post, study, fromTemplate, open, plac
         minutes: "30", task: "Find the opening hours of the museum.",
       })) await page.locator(`#manual-${field}`).fill(value);
       const { protocol, valid } = await save(page, id);
-      check(valid && protocol.instruments.recorders.join() === "screen" && !protocol.instruments.tern && !protocol.instruments.taskHarness, "a study of two websites needs neither VS Code nor an eye tracker");
+      check(valid && protocol.instruments.recorders.join() === "screen" && !protocol.instruments.studycode && !protocol.instruments.taskHarness, "a study of two websites needs neither VS Code nor an eye tracker");
 
       /* With a second question, each measure says which one it answers. */
       await reopen(page);

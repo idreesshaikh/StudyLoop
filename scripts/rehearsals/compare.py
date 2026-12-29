@@ -27,7 +27,7 @@ def read_jsonl(path: Path) -> list[dict]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def tern_rows(rows_dir: Path) -> dict[str, list[dict]]:
+def studycode_rows(rows_dir: Path) -> dict[str, list[dict]]:
     sessions: dict[str, list[dict]] = collections.defaultdict(list)
     for path in rows_dir.glob("operator_*.jsonl"):
         for row in read_jsonl(path):
@@ -68,7 +68,7 @@ def main() -> None:
         if len(sys.argv) > 2
         else (Path.home() / "ai-use-calibration" / "dry" / "rows")
     )
-    sessions = tern_rows(rows_dir)
+    sessions = studycode_rows(rows_dir)
     for log in sorted(logs.glob("*-actions.jsonl")):
         actions = read_jsonl(log)
         start = stamp(actions[0]["ts"])

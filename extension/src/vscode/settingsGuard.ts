@@ -45,11 +45,11 @@ export function registerSettingsGuard(
   let reasserting = false;
 
   return vscode.workspace.onDidChangeConfiguration(async (event) => {
-    if (reasserting || !event.affectsConfiguration('tern')) return;
+    if (reasserting || !event.affectsConfiguration('studycode')) return;
     const lock = deps.lock();
     if (!lock?.locked) return;
 
-    const conf = vscode.workspace.getConfiguration('tern');
+    const conf = vscode.workspace.getConfiguration('studycode');
     const current: Record<string, unknown> = {};
     for (const key of lock.keys()) {
       const value = conf.get(key);

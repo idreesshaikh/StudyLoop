@@ -26,7 +26,7 @@ function req(data: Buffer, fetchFn: typeof fetch, over = {}) {
     credential: 'cred',
     sha256: sha256Hex(data),
     size: data.length,
-    destRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'tern-ws-')),
+    destRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'studycode-ws-')),
     fetchFn,
     ...over,
   };

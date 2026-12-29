@@ -217,7 +217,7 @@ def test_redeem_returns_identity_config_and_consent(client_designed: TestClient)
     assert body["condition"] == "ai-assisted"
     assert body["sessionCredential"]
     assert body["ingestEndpoint"].endswith("/ingest/events")
-    assert body["captureConfig"]["settings"]["tern.participantId"] == "P01"
+    assert body["captureConfig"]["settings"]["studycode.participantId"] == "P01"
     assert body["contentPolicy"] == "metadata-only"
     assert model_double.HEARD["title"] in body["consentStatement"]
 
@@ -276,7 +276,7 @@ def test_capture_config_matches_redeem_and_requires_credential(
         headers={"authorization": f"Bearer {cred}"},
     )
     assert r.status_code == 200
-    assert r.json()["settings"]["tern.participantId"] == "P01"
+    assert r.json()["settings"]["studycode.participantId"] == "P01"
 
 
 def test_list_carries_capture_config_pre_flight_visibility(
@@ -331,12 +331,16 @@ def test_a_link_made_with_settings_of_its_own_keeps_them(client_designed: TestCl
     overrides = {
         "toggles": [
             {
-                "instrument": "tern",
+                "instrument": "studycode",
                 "path": ["stuck", "enabled"],
                 "value": False,
             },
-            {"instrument": "tern", "path": ["session", "durationMinutes"], "value": 30},
-            {"instrument": "tern", "path": ["participantId"], "value": "forged"},
+            {
+                "instrument": "studycode",
+                "path": ["session", "durationMinutes"],
+                "value": 30,
+            },
+            {"instrument": "studycode", "path": ["participantId"], "value": "forged"},
         ]
     }
     tok = client_designed.post(
@@ -355,10 +359,10 @@ def test_a_link_made_with_settings_of_its_own_keeps_them(client_designed: TestCl
 
     raw = tok["connectionString"].rsplit("#", 1)[1]
     body = client_designed.post("/pair/redeem", json={"token": raw}).json()
-    assert body["captureConfig"]["settings"]["tern.stuck.enabled"] is False
+    assert body["captureConfig"]["settings"]["studycode.stuck.enabled"] is False
     config = body["captureConfig"]
-    assert config["settings"]["tern.participantId"] == tok["participantId"]
-    assert config["settings"]["tern.session.durationMinutes"] == 30
+    assert config["settings"]["studycode.participantId"] == tok["participantId"]
+    assert config["settings"]["studycode.session.durationMinutes"] == 30
     assert config["sessionManifest"]["timing"]["durationMinutes"] == 30
     assert (
         config["sessionManifest"]["captureConfigVersion"]
@@ -614,7 +618,7 @@ def test_toggle_catalog_current_value_matches_protocol(client_designed):
 
 def test_toggle_needs_a_protocol(client_no_protocol):
     body = {
-        "instrument": "tern",
+        "instrument": "studycode",
         "path": ["stuck", "enabled"],
         "value": False,
         "rationale": "test",
@@ -630,7 +634,7 @@ def test_toggle_works_on_a_designed_study(client_designed):
     assert catalog.json(), "a designed study has instruments to toggle"
 
     body = {
-        "instrument": "tern",
+        "instrument": "studycode",
         "path": ["stuck", "enabled"],
         "value": False,
         "rationale": "quieter pilot",
@@ -643,7 +647,7 @@ def test_toggle_works_on_a_designed_study(client_designed):
 def test_toggle_nested_enabled_applies(client_designed):
     """Toggling a nested 'enabled' field applies to the protocol."""
     body = {
-        "instrument": "tern",
+        "instrument": "studycode",
         "path": ["stuck", "enabled"],
         "value": False,
         "rationale": "quieter pilot",
@@ -656,7 +660,7 @@ def test_toggle_nested_enabled_applies(client_designed):
 def test_toggle_threshold_change_applies(client_designed):
     """A threshold change applies the same way."""
     body = {
-        "instrument": "tern",
+        "instrument": "studycode",
         "path": ["stuck", "thresholdSeconds"],
         "value": 120,
         "rationale": "fine-tune",
@@ -669,7 +673,7 @@ def test_toggle_threshold_change_applies(client_designed):
 def test_toggle_catalog_reflects_changed_protocol(client_designed):
     """After a toggle, the catalog returns the new currentValue."""
     body = {
-        "instrument": "tern",
+        "instrument": "studycode",
         "path": ["stuck", "enabled"],
         "value": False,
         "rationale": "turn off stuck",
@@ -686,7 +690,7 @@ def test_session_length_toggle_syncs_the_whole_protocol(client_designed: TestCli
     r = client_designed.post(
         "/studies/pilot/enrollment/toggles",
         json={
-            "instrument": "tern",
+            "instrument": "studycode",
             "path": ["session", "durationMinutes"],
             "value": 480,
             "rationale": "full working day",
@@ -695,18 +699,18 @@ def test_session_length_toggle_syncs_the_whole_protocol(client_designed: TestCli
     assert r.status_code == 200, r.text
     doc = client_designed.get("/studies/pilot/protocol").json()["document"]
     assert doc["session"]["durationMinutes"] == 480
-    assert doc["instruments"]["tern"]["session"]["durationMinutes"] == 480
+    assert doc["instruments"]["studycode"]["session"]["durationMinutes"] == 480
     # Recompiling from the ledger keeps both in step instead of reverting one.
     compiled = client_designed.post("/studies/pilot/conversation/compile", json={})
     assert compiled.status_code == 200, compiled.text
     protocol = compiled.json()["protocol"]
     assert protocol["session"]["durationMinutes"] == 480
-    assert protocol["instruments"]["tern"]["session"]["durationMinutes"] == 480
+    assert protocol["instruments"]["studycode"]["session"]["durationMinutes"] == 480
 
 
 def test_toggle_invalid_path_returns_400(client_designed):
     body = {
-        "instrument": "tern",
+        "instrument": "studycode",
         "path": ["nonexistent", "value"],
         "value": True,
         "rationale": "bad",
@@ -874,7 +878,7 @@ def test_a_run_tab_toggle_is_recorded_and_survives_the_next_compile(client_desig
     """A capture change is an audited amendment: the ledger records it with its
     reason, and recompiling the draft keeps it instead of reverting it."""
     body = {
-        "instrument": "tern",
+        "instrument": "studycode",
         "path": ["stuck", "enabled"],
         "value": False,
         "rationale": "quieter pilot",
@@ -886,7 +890,7 @@ def test_a_run_tab_toggle_is_recorded_and_survives_the_next_compile(client_desig
     response = client_designed.post("/studies/pilot/conversation/compile", json={})
     assert response.status_code == 200, response.text
     compiled = response.json()
-    assert compiled["protocol"]["instruments"]["tern"]["stuck"]["enabled"] is False
+    assert compiled["protocol"]["instruments"]["studycode"]["stuck"]["enabled"] is False
 
 
 def _paired_config(client: TestClient) -> tuple[str, dict]:
@@ -907,7 +911,7 @@ def test_a_capture_change_never_alters_an_issued_link(client_designed):
     r = client_designed.post(
         "/studies/pilot/enrollment/toggles",
         json={
-            "instrument": "tern",
+            "instrument": "studycode",
             "path": ["stuck", "thresholdSeconds"],
             "value": 120,
             "rationale": "fine-tune",
@@ -927,8 +931,8 @@ def test_a_capture_change_never_alters_an_issued_link(client_designed):
     ).json()["settings"]
     assert again == before
     _, fresh = _paired_config(client_designed)
-    assert {k: v for k, v in fresh.items() if k != "tern.participantId"} != {
-        k: v for k, v in before.items() if k != "tern.participantId"
+    assert {k: v for k, v in fresh.items() if k != "studycode.participantId"} != {
+        k: v for k, v in before.items() if k != "studycode.participantId"
     }
 
 
@@ -937,7 +941,7 @@ def _stated_conditions(body: dict) -> dict:
     config = body["captureConfig"]
     return {
         "response": body["condition"],
-        "settings": config["settings"]["tern.condition"],
+        "settings": config["settings"]["studycode.condition"],
         "block": config["block"]["condition"],
         "manifest": config["sessionManifest"]["condition"],
     }

@@ -1,7 +1,7 @@
 # Neutral fixture: a minimal, valid v3 agent-participant protocol.
 #
 # This is TEST INFRASTRUCTURE, not a study. It exercises the agent-participant
-# schema path only: kite is optional, the agent leg + task harness
+# schema path only: StudyCode is optional, the agent leg + task harness
 # are the instruments, and the bump to protocolVersion 3 is the sole schema-level
 # difference from a v1/v2 protocol. Agent participants are supported exactly when
 # `protocol validate` passes on this file. Loaded by test_agent_participants.py;
@@ -43,7 +43,7 @@ session:
     timeboxed at 30 minutes.
 
 instruments:
-  # No kite: there is no human in an IDE. The agent leg
+  # No StudyCode: there is no human in an IDE. The agent leg
   # + task harness are the instruments; the declared content policy is baked
   # into the derived agent-capture hooks.
   agentCapture:

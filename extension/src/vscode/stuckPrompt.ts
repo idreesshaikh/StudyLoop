@@ -106,7 +106,7 @@ export class StuckPromptController
     const lens = (title: string, answer?: StuckAnswer): vscode.CodeLens =>
       new vscode.CodeLens(anchor, {
         title,
-        command: answer ? 'tern.respondStuck' : '',
+        command: answer ? 'studycode.respondStuck' : '',
         arguments: answer ? [answer] : undefined,
       });
     return [

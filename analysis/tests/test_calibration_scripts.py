@@ -233,7 +233,7 @@ def event(session, kind, seq, payload=None, condition="calibration"):
 
 
 def session_rows(session, *extra, complete=True, first_seq=0):
-    """A TERN session; `extra` are (type, payload) events between start and end."""
+    """A StudyCode session; `extra` are (type, payload) events between start and end."""
     rows = [
         event(session, "session_start", first_seq),
         event(
@@ -328,7 +328,7 @@ def test_run_calibration_writes_matrix(tmp_path):
 
 
 def test_incomplete_capture_abstains_and_is_never_a_negative(tmp_path):
-    # No session_end: TERN did not finish capturing, so silence proves nothing.
+    # No session_end: StudyCode did not finish capturing, so silence proves nothing.
     rows = session_rows("s-torn", complete=False)
     result, out = run_calibration(tmp_path, rows, [("s-torn", "retype", "true")])
     assert result.returncode == 0, result.stderr
@@ -373,13 +373,13 @@ def test_labelled_session_with_no_rows_is_an_abstention_and_a_warning(tmp_path):
 
 
 def test_rows_accept_a_dataset_export_and_several_files_without_duplicates(tmp_path):
-    tern = session_rows("s-cli", ("tool_call", {}))
+    studycode = session_rows("s-cli", ("tool_call", {}))
     agent = [
         {**event("s-cli", "agent_turn", 0), "source": "agent-capture"},
     ]
     dataset = tmp_path / "dataset.json"
-    dataset.write_text(json.dumps({"studyId": "x", "rows": tern + agent}))
-    jsonl = write_jsonl(tmp_path / "tern.jsonl", tern)  # same rows again
+    dataset.write_text(json.dumps({"studyId": "x", "rows": studycode + agent}))
+    jsonl = write_jsonl(tmp_path / "studycode.jsonl", studycode)  # same rows again
     labels = write_labels(tmp_path / "labels.csv", [("s-cli", "cli-agent-hooks", "1")])
     out = tmp_path / "out"
     result = run_script(
@@ -503,7 +503,7 @@ def test_conflicting_duplicate_names_the_key_without_a_traceback(tmp_path):
     )
     assert result.returncode == 2
     assert "conflicting duplicate" in result.stderr
-    assert "('s1', 'tern', 0)" in result.stderr
+    assert "('s1', 'studycode', 0)" in result.stderr
     assert "Traceback" not in result.stderr
 
 
@@ -827,8 +827,8 @@ def test_workspace_settings_turn_ai_on_only_where_the_scenario_needs_it(
     settings = load_script("calibration_session").workspace_settings(
         "cal-01-x-r1", scenario, tmp_path
     )
-    assert settings["tern.session.id"] == "cal-01-x-r1"
-    assert settings["tern.output.directory"] == str(tmp_path)
+    assert settings["studycode.session.id"] == "cal-01-x-r1"
+    assert settings["studycode.output.directory"] == str(tmp_path)
     assert settings["chat.disableAIFeatures"] is ai_off
     assert settings["github.copilot.enable"] == {"*": inline}
     assert settings["github.copilot.nextEditSuggestions.enabled"] is False
@@ -889,7 +889,7 @@ def test_workspace_is_never_replaced_outside_the_calibration_home(tmp_path):
 def session(tmp_path, monkeypatch):
     module = load_script("calibration_session")
     monkeypatch.setattr(module, "LABELS", tmp_path / "real-labels.csv")
-    monkeypatch.setattr(module, "VSIX", tmp_path / "tern.vsix")
+    monkeypatch.setattr(module, "VSIX", tmp_path / "studycode.vsix")
     module.VSIX.write_bytes(b"packaged instrument")
     monkeypatch.setattr(module, "EXTENSIONS_ROOT", tmp_path / "extensions")
     installed = module.EXTENSIONS_ROOT / "idreesrazak.studycode-1.0.0"
@@ -962,7 +962,7 @@ def test_setup_saves_installed_and_vsix_hashes(tmp_path, session, monkeypatch):
     )
     session.cmd_setup(places, install=True, extensions_root=session.EXTENSIONS_ROOT)
     assert (
-        json.loads((places.home / "tern-installed.sha256").read_text())
+        json.loads((places.home / "studycode-installed.sha256").read_text())
         == session.installed_instrument()
     )
 
@@ -975,7 +975,7 @@ def test_prepare_records_hashes_and_real_sessions_refuse_changed_install(
     places.home.mkdir()
     (places.home / "env.sh").write_text("")
     saved = session.installed_instrument()
-    (places.home / "tern-installed.sha256").write_text(json.dumps(saved))
+    (places.home / "studycode-installed.sha256").write_text(json.dumps(saved))
     installed = session.EXTENSIONS_ROOT / "idreesrazak.studycode-1.0.0"
     (installed / "package.json").write_text("changed")
     monkeypatch.setattr(session, "check_freeze", lambda: None)
@@ -996,7 +996,9 @@ def test_prepare_records_hashes_and_real_sessions_refuse_changed_install(
         session.cmd_prepare(places, "s1", "no-ai", 0, False, None)
         assert places.current.is_file()
     else:
-        with pytest.raises(session.Refused, match="installed TERN instrument differs"):
+        with pytest.raises(
+            session.Refused, match="installed StudyCode instrument differs"
+        ):
             session.cmd_prepare(places, "s1", "no-ai", 1, False, 1)
         assert not places.current.exists()
         assert not places.work.exists()
@@ -1282,7 +1284,7 @@ def test_prepare_exports_hook_endpoint_and_finish_keeps_last_event(
 ):
     places = session.Places(tmp_path / "home", dry=dry)
     session.cmd_setup(places, install=False)
-    (places.home / "tern-installed.sha256").write_text(
+    (places.home / "studycode-installed.sha256").write_text(
         json.dumps(session.installed_instrument())
     )
     task = tmp_path / "task"
@@ -1465,7 +1467,7 @@ def finished_session(tmp_path, session, monkeypatch):
         (places.rows / f"{sid}.env.txt").write_text(
             session.instrument_record(hashes) + "vscode@1.0\n"
         )
-        (places.home / "tern-installed.sha256").write_text(json.dumps(hashes))
+        (places.home / "studycode-installed.sha256").write_text(json.dumps(hashes))
         (places.rows / f"{sid}.inventory.diff").write_text("-pass\n+return 1\n")
         (places.rows / f"{sid}.pytest.txt").write_text("2 failed, 3 passed in 0.01s\n")
         plan = tmp_path / "plan.md"
@@ -1616,8 +1618,8 @@ def test_verify_healthy_session_passes_all_checks(session, finished_session, dry
 @pytest.mark.parametrize(
     ("failure", "detail"),
     [
-        ("no-file", "no TERN rows"),
-        ("empty-file", "no TERN rows"),
+        ("no-file", "no StudyCode rows"),
+        ("empty-file", "no StudyCode rows"),
         ("missing-end", "no session_end"),
         ("sequence-gap", "1 sequence gap(s)"),
         ("aiLifecycle", "capture switch aiLifecycle off"),
@@ -1696,7 +1698,7 @@ def test_settings_check_fails_and_names_differing_keys(session, finished_session
     path = places.rows / f"{sid}.settings.json"
     settings = json.loads(path.read_text())
     settings["chat.disableAIFeatures"] = False
-    del settings["tern.session.id"]
+    del settings["studycode.session.id"]
     settings["unexpected.setting"] = "PRIVATE_SETTING_VALUE_497"
     path.write_text(json.dumps(settings))
 
@@ -1705,7 +1707,8 @@ def test_settings_check_fails_and_names_differing_keys(session, finished_session
     assert verification(places, sid)["settings"] == {
         "check": "settings",
         "status": "fail",
-        "detail": "differ: chat.disableAIFeatures, tern.session.id, unexpected.setting",
+        "detail": "differ: chat.disableAIFeatures, studycode.session.id, "
+        "unexpected.setting",
     }
 
 
@@ -1742,7 +1745,7 @@ def test_environment_drift_fails_real_installed_hash_mismatch(
     session, finished_session
 ):
     places, sid, _ = finished_session(dry=False)
-    saved = json.loads((places.home / "tern-installed.sha256").read_text())
+    saved = json.loads((places.home / "studycode-installed.sha256").read_text())
     path = places.rows / f"{sid}.env.txt"
     path.write_text(path.read_text().replace(saved["installedSha256"], "0" * 64))
 
@@ -1751,7 +1754,7 @@ def test_environment_drift_fails_real_installed_hash_mismatch(
     assert verification(places, sid)["instrument"] == {
         "check": "instrument",
         "status": "fail",
-        "detail": "installed TERN differs from setup",
+        "detail": "installed StudyCode differs from setup",
     }
 
 

@@ -50,7 +50,7 @@ def _dataset(table: np.ndarray, passed: np.ndarray | None = None) -> Dataset:
             "ts": f"2026-12-28T09:{CONDITIONS.index(condition):02d}:00Z",
             "type": "task_outcome",
             "seq": 0,
-            "source": "tern",
+            "source": "studycode",
             "flags": [],
             "payload": {
                 "passed": passed is None

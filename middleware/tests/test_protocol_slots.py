@@ -46,12 +46,12 @@ def _complete_moves() -> list[dict]:
         {
             "moveId": "i1",
             "kind": "add-instrument",
-            "target": "instruments.tern",
+            "target": "instruments.studycode",
             "proposal": "standard capture",
             "patch": {
                 "section": "instruments",
                 "op": "add-instrument",
-                "name": "tern",
+                "name": "studycode",
                 "config": compiler.default_capture_instrument(45),
             },
             "grounding": [],

@@ -58,7 +58,7 @@ curated:
 instruments:
   # Declared to satisfy the schema; the mined path does not use the live
   # cognitive overlay. No live sessions run for this study.
-  tern:
+  studycode:
     session:
       durationMinutes: 1
     fatigue:

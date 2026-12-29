@@ -29,8 +29,9 @@ class StreamTests(unittest.TestCase):
                     for stamp in times:
                         callback({"system_time_stamp": stamp})
 
-                tracker = SimpleNamespace(subscribe_to=subscribe,
-                                          unsubscribe_from=lambda *args: subscriptions.remove(args))
+                tracker = SimpleNamespace(
+                    subscribe_to=subscribe, unsubscribe_from=lambda *args: subscriptions.remove(args)
+                )
                 if len(set(times)) == 5:
                     bridge.stream_check(tracker, sdk, timeout=0)
                 else:
@@ -98,19 +99,47 @@ class ParticipantDisplayTests(unittest.TestCase):
         folder.mkdir(parents=True)
         (folder / "session.json").write_text("{}")
         out = io.StringIO()
-        with patch("studytrace.session.gaze_status", return_value={
-            "ok": True, "problems": [], "n_samples_saved": 9, "exited": False, "disk_minutes_left": 210,
-        }), contextlib.redirect_stdout(out):
+        with (
+            patch(
+                "studytrace.session.gaze_status",
+                return_value={
+                    "ok": True,
+                    "problems": [],
+                    "n_samples_saved": 9,
+                    "exited": False,
+                    "disk_minutes_left": 210,
+                },
+            ),
+            contextlib.redirect_stdout(out),
+        ):
             bridge.main(["health", "P01", "S01", "--root", str(self.directory), "--config", str(config_path)])
-        self.assertEqual(json.loads(out.getvalue()), {
-            "running": True, "ok": True, "problems": [], "samplesSaved": 9, "exited": False, "diskMinutesLeft": 210,
-            "away": None,
-        })
+        self.assertEqual(
+            json.loads(out.getvalue()),
+            {
+                "running": True,
+                "ok": True,
+                "problems": [],
+                "samplesSaved": 9,
+                "exited": False,
+                "diskMinutesLeft": 210,
+                "away": None,
+            },
+        )
         out = io.StringIO()
-        with patch("studytrace.session.gaze_status", return_value={
-            "ok": True, "problems": [], "n_samples_saved": 9, "exited": False, "disk_minutes_left": 210,
-            "away": {"n": 2, "s": 400.0, "last": [1_000, 241_000]},
-        }), contextlib.redirect_stdout(out):
+        with (
+            patch(
+                "studytrace.session.gaze_status",
+                return_value={
+                    "ok": True,
+                    "problems": [],
+                    "n_samples_saved": 9,
+                    "exited": False,
+                    "disk_minutes_left": 210,
+                    "away": {"n": 2, "s": 400.0, "last": [1_000, 241_000]},
+                },
+            ),
+            contextlib.redirect_stdout(out),
+        ):
             bridge.main(["health", "P01", "S01", "--root", str(self.directory), "--config", str(config_path)])
         self.assertEqual(json.loads(out.getvalue())["away"], {"count": 2, "lastFrom": 1_000, "lastTo": 241_000})
 
@@ -123,7 +152,9 @@ class ParticipantDisplayTests(unittest.TestCase):
         (self.directory / "P01" / "S01").mkdir(parents=True)
         err = io.StringIO()
         with patch("studytrace.desktop.show_targets") as show, contextlib.redirect_stderr(err):
-            code = bridge.main(["check-accuracy", "P01", "S01", "--root", str(self.directory), "--config", str(config_path)])
+            code = bridge.main(
+                ["check-accuracy", "P01", "S01", "--root", str(self.directory), "--config", str(config_path)]
+            )
         self.assertEqual(code, 1)
         self.assertIn("Check failed: this session is not recording", err.getvalue())
         show.assert_not_called()
@@ -139,12 +170,17 @@ class ParticipantDisplayTests(unittest.TestCase):
         (folder / "metadata.json").write_text('{"capture": {"gaze": "tobii"}}')
         record = {"check": 1, "shown_unix_ms": [0, 9500], "left": {"accuracy_deg": 0.5}, "right": {"accuracy_deg": 1.4}}
         out = io.StringIO()
-        with patch("studytrace.accuracy_check.refusal", return_value=None), patch.object(
-            bridge, "recording_display", return_value=(1, 2560, 1440)
-        ), patch("studytrace.device.list_displays", return_value=[]), patch(
-            "studytrace.replay.load_clock_map"
-        ), patch("studytrace.accuracy_check.run_check", return_value=record) as run, contextlib.redirect_stdout(out):
-            code = bridge.main(["check-accuracy", "P01", "S01", "--root", str(self.directory), "--config", str(config_path)])
+        with (
+            patch("studytrace.accuracy_check.refusal", return_value=None),
+            patch.object(bridge, "recording_display", return_value=(1, 2560, 1440)),
+            patch("studytrace.device.list_displays", return_value=[]),
+            patch("studytrace.replay.load_clock_map"),
+            patch("studytrace.accuracy_check.run_check", return_value=record) as run,
+            contextlib.redirect_stdout(out),
+        ):
+            code = bridge.main(
+                ["check-accuracy", "P01", "S01", "--root", str(self.directory), "--config", str(config_path)]
+            )
         self.assertEqual(run.call_args.args, (folder, 1))
         self.assertEqual(code, 2)  # the right eye is over the 1 deg limit
         self.assertIn("right eye accuracy 1.40 deg is over the", out.getvalue())
@@ -161,13 +197,26 @@ class ParticipantDisplayTests(unittest.TestCase):
         config_path = self.directory / "config.toml"
         runtime_path = self.directory / "runtime.toml"
         bridge.studytrace_config_file(self.cfg, config_path)
-        with patch("studytrace.device.list_displays", return_value=[self.built_in]), patch.object(
-            bridge, "tracker_setup"
-        ) as guard, patch.object(bridge.os, "execv") as execute:
-            bridge.main([
-                "calibrate", "P123", "S01", "--distance", "60", "--config", str(config_path),
-                "--root", str(self.directory), "--runtime-config", str(runtime_path),
-            ])
+        with (
+            patch("studytrace.device.list_displays", return_value=[self.built_in]),
+            patch.object(bridge, "tracker_setup") as guard,
+            patch.object(bridge.os, "execv") as execute,
+        ):
+            bridge.main(
+                [
+                    "calibrate",
+                    "P123",
+                    "S01",
+                    "--distance",
+                    "60",
+                    "--config",
+                    str(config_path),
+                    "--root",
+                    str(self.directory),
+                    "--runtime-config",
+                    str(runtime_path),
+                ]
+            )
         argv = execute.call_args.args[1]
         self.assertEqual(argv[argv.index("--config") + 1], str(runtime_path))
         self.assertNotIn("--runtime-config", argv)
@@ -203,9 +252,14 @@ class ReadinessTests(unittest.TestCase):
                 "bytes": self.blob.stat().st_size,
             },
         }
-        self.config = SimpleNamespace(quality=SimpleNamespace(
-            display_tolerance_mm=3, reported_size_tolerance_mm=10, max_accuracy_deg=1.0, max_data_loss_pct=20,
-        ))
+        self.config = SimpleNamespace(
+            quality=SimpleNamespace(
+                display_tolerance_mm=3,
+                reported_size_tolerance_mm=10,
+                max_accuracy_deg=1.0,
+                max_data_loss_pct=20,
+            )
+        )
         self.tracker = SimpleNamespace(serial="spark-1", display_area_mm=(597, 336))
         self.display = SimpleNamespace(name="Participant display")
 
@@ -226,7 +280,9 @@ class ReadinessTests(unittest.TestCase):
         (session / "metadata.json").write_text(json.dumps({"created_unix_ms": 0, "ended_unix_ms": 600_000}))
         (session / "screen.mov").write_bytes(b"x" * 10_000)
         with patch.object(bridge.shutil, "disk_usage", return_value=SimpleNamespace(free=20_000_000_000)):
-            self.assertRegex(bridge.recordings_drive(root, 10), r"^20\.0 GB free, room for about \d+ h \d\d min of recording\.$")
+            self.assertRegex(
+                bridge.recordings_drive(root, 10), r"^20\.0 GB free, room for about \d+ h \d\d min of recording\.$"
+            )
             self.assertEqual(bridge.recordings_drive(self.directory / "empty", 10), "20.0 GB free.")  # no session yet
 
     def test_accepts_matching_tracker_display_and_quality(self):
@@ -257,9 +313,10 @@ class ReadinessTests(unittest.TestCase):
     def test_stop_never_blocks_on_a_missing_original_display(self):
         from types import SimpleNamespace
 
-        with patch.object(bridge, "recording_display", side_effect=RuntimeError("display unplugged")), patch(
-            "studytrace.session.stop_session", return_value=SimpleNamespace(gaze={}, warnings=[])
-        ) as stop:
+        with (
+            patch.object(bridge, "recording_display", side_effect=RuntimeError("display unplugged")),
+            patch("studytrace.session.stop_session", return_value=SimpleNamespace(gaze={}, warnings=[])) as stop,
+        ):
             bridge.stop_recording(self.directory, self.config)
         services = stop.call_args.kwargs["services"]
         with self.assertRaisesRegex(RuntimeError, "end flash"):

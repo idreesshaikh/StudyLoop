@@ -10,7 +10,7 @@ data can and cannot show.
 | Session | Folder |
 | --- | --- |
 | Paired | `study-data/` in VS Code's storage for the extension. This cannot be changed. |
-| Unpaired | `tern.output.directory` if set, otherwise `.study-data/` in the workspace, otherwise VS Code's storage for the extension |
+| Unpaired | `studycode.output.directory` if set, otherwise `.study-data/` in the workspace, otherwise VS Code's storage for the extension |
 
 VS Code's storage for the extension is in your VS Code user folder:
 
@@ -69,7 +69,7 @@ changes do not affect.
 | `session_resumed` | Break ends, or a session is recovered | cause (`manual` or `crash-recovery`), totalPausedMs, thisPauseMs or downtimeMs |
 | `window_blur` / `window_focus` | VS Code loses or regains focus | awayMs, minutesIntoSession |
 | `post_prompt_resumption` | First edit after a prompt closes | promptType, lagMs |
-| `settings_override_attempt` | A `tern.*` setting is changed in a paired session | key, lockedValue, attemptedValue |
+| `settings_override_attempt` | A `studycode.*` setting is changed in a paired session | key, lockedValue, attemptedValue |
 | `session_timer_ended` | Clock runs out, or the session is ended | reason, actualDurationMs, pausedMs |
 | `survey_response` / `survey_skipped` | Closing questionnaire, protocol version 6 and later | Depends on the questionnaire |
 | `end_survey_response` / `end_survey_skipped` | Closing questions, earlier protocols | responses (1 to 7 per item), comments, msToComplete |
@@ -83,7 +83,7 @@ events use paths relative to the workspace.
 
 These events come from the editor activity part of StudyCode, which the protocol
 can switch on and off per kind. Unless noted, they cover only files in the
-workspace in the languages listed in `tern.behavior.languages`.
+workspace in the languages listed in `studycode.behavior.languages`.
 
 | Event | When | Main payload fields |
 | --- | --- | --- |
@@ -122,12 +122,12 @@ Notes on reading these fields:
 ## Sending events to the study server
 
 The file is always written first, so a server that is down does not stop a
-session. When a session is paired, or when `tern.output.httpEndpoint` is set,
+session. When a session is paired, or when `studycode.output.httpEndpoint` is set,
 StudyCode also sends events to the server every 5 seconds:
 
 ```http
 POST /ingest/events
-{"source": "tern", "events": [...]}
+{"source": "studycode", "events": [...]}
 ```
 
 - Events that have not been sent yet are held in memory, up to 2,000. When

@@ -26,7 +26,7 @@ interface Following {
   silence: () => void;
 }
 
-const CONTEXT = 'tern.sessionActive';
+const CONTEXT = 'studycode.sessionActive';
 
 export class FollowController implements vscode.Disposable {
   private active?: Following;
@@ -163,7 +163,7 @@ export class FollowController implements vscode.Disposable {
     );
     status.text = `$(record) StudyCode · ${label}`;
     status.tooltip = 'Recording VS Code with this session. Click to stop.';
-    status.command = 'tern.stopFollowing';
+    status.command = 'studycode.stopFollowing';
     status.show();
     const disposables: vscode.Disposable[] = [
       status,

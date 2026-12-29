@@ -165,7 +165,7 @@ def test_broken_template_before_a_working_one_stays_silent():
 # ------------------------------------------------ user values beat compiler defaults
 
 
-def _tern_move(config: dict, move_id: str = "m-tern") -> dict:
+def _studycode_move(config: dict, move_id: str = "m-studycode") -> dict:
     return {
         "moveId": move_id,
         "kind": "add-instrument",
@@ -174,7 +174,7 @@ def _tern_move(config: dict, move_id: str = "m-tern") -> dict:
         "patch": {
             "section": "instruments",
             "op": "add-instrument",
-            "name": "tern",
+            "name": "studycode",
             "config": config,
         },
         "grounding": [],
@@ -194,41 +194,41 @@ def _field_move(path: list[str], value, move_id: str = "m-field") -> dict:
     }
 
 
-def test_partial_tern_config_keeps_supplied_values_and_fills_only_missing():
+def test_partial_studycode_config_keeps_supplied_values_and_fills_only_missing():
     config = {
         "session": {"durationMinutes": 30},
         "fatigue": {"intervalMinutes": 10},
     }
-    result = compiler.compile_moves([_rq_move(), _tern_move(config)])
-    tern = result.draft["instruments"]["tern"]
-    assert tern["session"]["durationMinutes"] == 30
-    assert tern["fatigue"]["intervalMinutes"] == 10
-    assert tern["fatigue"]["jitterPercent"] == 20  # missing key filled
-    assert tern["stuck"]["enabled"] is True  # missing section filled
+    result = compiler.compile_moves([_rq_move(), _studycode_move(config)])
+    studycode = result.draft["instruments"]["studycode"]
+    assert studycode["session"]["durationMinutes"] == 30
+    assert studycode["fatigue"]["intervalMinutes"] == 10
+    assert studycode["fatigue"]["jitterPercent"] == 20  # missing key filled
+    assert studycode["stuck"]["enabled"] is True  # missing section filled
     assert "Standard StudyCode capture settings were added." in result.warnings
     assert not any("filled incomplete" in w for w in result.warnings)
 
 
-def test_accepted_session_duration_slot_is_merged_into_the_tern_config():
+def test_accepted_session_duration_slot_is_merged_into_the_studycode_config():
     moves = [
         _rq_move(),
-        _tern_move({}),
+        _studycode_move({}),
         _field_move(["session", "durationMinutes"], 30),
     ]
     result = compiler.compile_moves(moves)
     assert result.draft["session"]["durationMinutes"] == 30
-    assert result.draft["instruments"]["tern"]["session"]["durationMinutes"] == 30
+    assert result.draft["instruments"]["studycode"]["session"]["durationMinutes"] == 30
 
 
 def test_session_duration_slot_wins_over_a_default_whatever_the_move_order():
     moves = [
         _field_move(["session", "durationMinutes"], 30),
         _rq_move(),
-        _tern_move({"fatigue": {"intervalMinutes": 10}}),
+        _studycode_move({"fatigue": {"intervalMinutes": 10}}),
     ]
-    tern = compiler.compile_moves(moves).draft["instruments"]["tern"]
-    assert tern["session"]["durationMinutes"] == 30
-    assert tern["fatigue"]["intervalMinutes"] == 10
+    studycode = compiler.compile_moves(moves).draft["instruments"]["studycode"]
+    assert studycode["session"]["durationMinutes"] == 30
+    assert studycode["fatigue"]["intervalMinutes"] == 10
 
 
 def test_legacy_task_timer_remap_keeps_nested_minutes_including_45():
@@ -242,14 +242,14 @@ def test_legacy_task_timer_remap_keeps_nested_minutes_including_45():
     assert compiler._session_minutes_from_config({"minutes": 20}, default=30) == 20
 
 
-def test_accepted_duration_slot_also_sizes_a_template_brought_tern_config():
+def test_accepted_duration_slot_also_sizes_a_template_brought_studycode_config():
     moves = [
         _template_move("m-t", "two-group-rct-v1", {}),
         _field_move(["session", "durationMinutes"], 30),
     ]
     draft = compiler.compile_moves(moves).draft
     assert draft["session"]["durationMinutes"] == 30
-    assert draft["instruments"]["tern"]["session"]["durationMinutes"] == 30
+    assert draft["instruments"]["studycode"]["session"]["durationMinutes"] == 30
 
 
 def test_a_later_accepted_slot_move_overrides_an_earlier_one():
@@ -317,7 +317,7 @@ def test_session_length_stated_in_a_declared_task_replaces_the_template_default(
     moves = [_crossover(), _task_move("30 minutes per condition on one refactor")]
     draft = compiler.compile_moves(moves).draft
     assert draft["session"]["durationMinutes"] == 30
-    assert draft["instruments"]["tern"]["session"]["durationMinutes"] == 30
+    assert draft["instruments"]["studycode"]["session"]["durationMinutes"] == 30
 
 
 def test_session_length_is_read_from_the_task_proposal_text_and_hyphenated_forms():
@@ -337,7 +337,10 @@ def test_long_session_lengths_in_task_text_compile(minutes):
     result = compiler.compile_moves([_crossover(), move])
     assert result.valid, result.errors
     assert result.draft["session"]["durationMinutes"] == minutes
-    assert result.draft["instruments"]["tern"]["session"]["durationMinutes"] == minutes
+    assert (
+        result.draft["instruments"]["studycode"]["session"]["durationMinutes"]
+        == minutes
+    )
 
 
 @pytest.mark.parametrize(
@@ -355,7 +358,7 @@ def test_explicit_duration_slot_beats_minutes_found_in_task_text():
     ]
     draft = compiler.compile_moves(moves).draft
     assert draft["session"]["durationMinutes"] == 60
-    assert draft["instruments"]["tern"]["session"]["durationMinutes"] == 60
+    assert draft["instruments"]["studycode"]["session"]["durationMinutes"] == 60
 
 
 def test_an_assumed_default_session_length_is_warned_about():
@@ -510,11 +513,11 @@ def test_a_measure_combining_two_other_measures_is_dropped():
     )
 
 
-def test_standard_tern_placeholders_raise_no_unsupported_or_key_list_warning():
+def test_standard_studycode_placeholders_raise_no_unsupported_or_key_list_warning():
     config = dict.fromkeys(("session", "fatigue", "stuck", "output"), "standard")
-    result = compiler.compile_moves([_rq_move(), _tern_move(config)])
-    tern = result.draft["instruments"]["tern"]
-    assert tern == {**compiler.default_capture_instrument(45)}
+    result = compiler.compile_moves([_rq_move(), _studycode_move(config)])
+    studycode = result.draft["instruments"]["studycode"]
+    assert studycode == {**compiler.default_capture_instrument(45)}
     assert not any("unsupported" in w for w in result.warnings)
     assert not any(
         "durationMinutes" in w or "intervalMinutes" in w for w in result.warnings
@@ -522,9 +525,9 @@ def test_standard_tern_placeholders_raise_no_unsupported_or_key_list_warning():
     assert "Standard StudyCode capture settings were added." in result.warnings
 
 
-def test_genuinely_unsupported_tern_fields_are_still_reported_in_plain_words():
+def test_genuinely_unsupported_studycode_fields_are_still_reported_in_plain_words():
     config = {"session": {"durationMinutes": 30, "colour": "red"}, "bogus": {}}
-    warnings = compiler.compile_moves([_rq_move(), _tern_move(config)]).warnings
+    warnings = compiler.compile_moves([_rq_move(), _studycode_move(config)]).warnings
     note = next(w for w in warnings if "not supported" in w)
     assert "colour" in note and "bogus" in note
 

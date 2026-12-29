@@ -8,7 +8,7 @@ def event(kind, seq, payload=None, session="real", condition="control"):
         "condition": condition,
         "type": kind,
         "seq": seq,
-        "source": "tern",
+        "source": "studycode",
         "payload": payload or {},
     }
 

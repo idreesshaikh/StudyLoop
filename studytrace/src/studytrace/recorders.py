@@ -21,7 +21,7 @@ BUILT_IN = frozenset({"browser", "agent", "vscode"})
 # Timeline and StudyLoop stream names, StudyTrace's own folders and the built-in recorders' names: none is a recorder's.
 # Kept in step with StudyGaze's reservedName() (src/shared/contract.ts).
 RESERVED = BUILT_IN | {
-    "tern",  # the source of StudyCode's events
+    "studycode",  # the source of StudyCode's events
     "event",
     "foreground",
     "ide",

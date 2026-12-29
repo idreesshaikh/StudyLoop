@@ -585,7 +585,7 @@
     "id": "E3",
     "construct": "self-reported fatigue",
     "description": "Periodic self-reported fatigue probe; not a workload aggregate.",
-    "instrument": "tern",
+    "instrument": "studycode",
     "fields": [
       "fatigue_response.value"
     ],
@@ -602,7 +602,7 @@
     "id": "E4",
     "construct": "stuck episodes",
     "description": "Detector-supported struggle episodes; inactivity alone does not establish being stuck.",
-    "instrument": "tern",
+    "instrument": "studycode",
     "fields": [
       "stuck_response.region.evidenceMs"
     ],
@@ -619,7 +619,7 @@
     "id": "E5",
     "construct": "paste behaviour",
     "description": "Captured clipboard paste amounts and declared provenance; paste alone does not prove AI use.",
-    "instrument": "tern",
+    "instrument": "studycode",
     "fields": [
       "clipboard_paste.charCount"
     ],
@@ -636,7 +636,7 @@
     "id": "E6",
     "construct": "file switching",
     "description": "Observed editor file switching as a fragmentation proxy, not all interruptions.",
-    "instrument": "tern",
+    "instrument": "studycode",
     "fields": [
       "editor_focus.file"
     ],
@@ -653,7 +653,7 @@
     "id": "E7",
     "construct": "inline suggestion actions",
     "description": "Captured accept and dismiss keybindings; suggestion visibility and review timing are not available through the public API.",
-    "instrument": "tern",
+    "instrument": "studycode",
     "fields": [
       "ai_suggestion.action"
     ],
@@ -670,7 +670,7 @@
     "id": "E8",
     "construct": "captured inline suggestion accepts",
     "description": "Count of captured accept keybindings; StudyCode cannot observe a reliable denominator of all displayed suggestions.",
-    "instrument": "tern",
+    "instrument": "studycode",
     "fields": [
       "ai_suggestion.action"
     ],

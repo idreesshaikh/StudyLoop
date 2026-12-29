@@ -2,7 +2,7 @@
   "name": "studycode",
   "displayName": "StudyCode",
   "description": "Developer studies in VS Code: protocol-run sessions with consent, questions and content-free editor events for StudyLoop, or VS Code recorded beside a StudyGaze or StudyTrace session.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "idreesrazak",
   "repository": {
     "type": "git",
@@ -35,124 +35,124 @@
   "main": "./out/vscode/extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onView:tern.session",
+    "onView:studycode.session",
     "onUri"
   ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "tern",
+          "id": "studycode",
           "title": "StudyCode",
           "icon": "media/studycode.svg"
         }
       ]
     },
     "views": {
-      "tern": [
+      "studycode": [
         {
-          "id": "tern.session",
+          "id": "studycode.session",
           "name": "Session"
         },
         {
-          "id": "tern.capture",
+          "id": "studycode.capture",
           "name": "What is captured"
         },
         {
-          "id": "tern.data",
+          "id": "studycode.data",
           "name": "Your data"
         }
       ]
     },
     "commands": [
       {
-        "command": "tern.startSession",
+        "command": "studycode.startSession",
         "title": "StudyCode: Start Study Session"
       },
       {
-        "command": "tern.endSession",
+        "command": "studycode.endSession",
         "title": "StudyCode: End Study Session"
       },
       {
-        "command": "tern.pauseSession",
+        "command": "studycode.pauseSession",
         "title": "StudyCode: Pause Study Session"
       },
       {
-        "command": "tern.resumeSession",
+        "command": "studycode.resumeSession",
         "title": "StudyCode: Resume Study Session"
       },
       {
-        "command": "tern.logFatigueNow",
+        "command": "studycode.logFatigueNow",
         "title": "StudyCode: Log Fatigue Now"
       },
       {
-        "command": "tern.openDataFolder",
+        "command": "studycode.openDataFolder",
         "title": "StudyCode: Open Study Data Folder"
       },
       {
-        "command": "tern.statusMenu",
+        "command": "studycode.statusMenu",
         "title": "StudyCode: Session Menu"
       },
       {
-        "command": "tern.respondStuck",
+        "command": "studycode.respondStuck",
         "title": "StudyCode: Respond to Stuck Prompt"
       },
       {
-        "command": "tern.connectToStudy",
+        "command": "studycode.connectToStudy",
         "title": "StudyCode: Connect to Study"
       },
       {
-        "command": "tern.disconnectStudy",
+        "command": "studycode.disconnectStudy",
         "title": "StudyCode: Disconnect from Study"
       },
       {
-        "command": "tern.followSession",
+        "command": "studycode.followSession",
         "title": "StudyCode: Follow a StudyGaze or StudyTrace Recording"
       },
       {
-        "command": "tern.stopFollowing",
+        "command": "studycode.stopFollowing",
         "title": "StudyCode: Stop Following the Recording"
       }
     ],
     "keybindings": [
       {
-        "command": "tern.behavior.copy",
+        "command": "studycode.behavior.copy",
         "key": "ctrl+c",
         "mac": "cmd+c",
-        "when": "tern.sessionActive && editorTextFocus && !findWidgetVisible"
+        "when": "studycode.sessionActive && editorTextFocus && !findWidgetVisible"
       },
       {
-        "command": "tern.behavior.cut",
+        "command": "studycode.behavior.cut",
         "key": "ctrl+x",
         "mac": "cmd+x",
-        "when": "tern.sessionActive && editorTextFocus && !editorReadonly && !findWidgetVisible"
+        "when": "studycode.sessionActive && editorTextFocus && !editorReadonly && !findWidgetVisible"
       },
       {
-        "command": "tern.behavior.paste",
+        "command": "studycode.behavior.paste",
         "key": "ctrl+v",
         "mac": "cmd+v",
-        "when": "tern.sessionActive && editorTextFocus && !editorReadonly && !findWidgetVisible"
+        "when": "studycode.sessionActive && editorTextFocus && !editorReadonly && !findWidgetVisible"
       },
       {
-        "command": "tern.behavior.acceptInline",
+        "command": "studycode.behavior.acceptInline",
         "key": "tab",
-        "when": "tern.sessionActive && inlineSuggestionVisible && editorTextFocus && !editorTabMovesFocus"
+        "when": "studycode.sessionActive && inlineSuggestionVisible && editorTextFocus && !editorTabMovesFocus"
       },
       {
-        "command": "tern.behavior.dismissInline",
+        "command": "studycode.behavior.dismissInline",
         "key": "escape",
-        "when": "tern.sessionActive && inlineSuggestionVisible && editorTextFocus"
+        "when": "studycode.sessionActive && inlineSuggestionVisible && editorTextFocus"
       }
     ],
     "configuration": {
       "title": "StudyCode",
       "properties": {
-        "tern.participantId": {
+        "studycode.participantId": {
           "type": "string",
           "default": "",
           "description": "Managed by study pairing. Participant changes are ignored while connected to a study."
         },
-        "tern.condition": {
+        "studycode.condition": {
           "type": "string",
           "enum": [
             "ai-assisted",
@@ -162,55 +162,55 @@
           "default": "unspecified",
           "description": "Not read by the extension. Unpaired sessions ask for the condition when they start; paired sessions take it from the study server and never write it to settings."
         },
-        "tern.session.durationMinutes": {
+        "studycode.session.durationMinutes": {
           "type": "number",
           "default": 60,
           "description": "Study session length in minutes. When paired, this is fixed for the session from the study protocol; participant edits are ignored and recorded."
         },
-        "tern.session.id": {
+        "studycode.session.id": {
           "type": "string",
           "default": "",
           "description": "Optional session ID for local testing. While connected to a study, the session ID always comes from the server and this setting has no effect."
         },
-        "tern.fatigue.intervalMinutes": {
+        "studycode.fatigue.intervalMinutes": {
           "type": "number",
           "default": 15,
           "description": "How often the fatigue Likert prompt appears during a session. When paired, this comes from the study protocol; participant edits are ignored and recorded."
         },
-        "tern.fatigue.waitForPauseSeconds": {
+        "studycode.fatigue.waitForPauseSeconds": {
           "type": "number",
           "default": 4,
           "description": "The fatigue prompt waits for a typing pause of at least this many seconds before appearing (zero-distraction). It gives up waiting after 60s and shows anyway; when paired, this value comes from the study protocol and edits are ignored and recorded."
         },
-        "tern.fatigue.jitterPercent": {
+        "studycode.fatigue.jitterPercent": {
           "type": "number",
           "default": 20,
           "minimum": 0,
           "maximum": 90,
           "description": "Randomize each fatigue probe interval by ±this percent so participants can't anticipate probes (reduces experience-sampling reactivity). 0 = strictly periodic; when paired, this value comes from the study protocol and edits are ignored and recorded."
         },
-        "tern.fatigue.quietTailMinutes": {
+        "studycode.fatigue.quietTailMinutes": {
           "type": "number",
           "default": 5,
           "minimum": 0,
           "description": "Suppress fatigue probes during the final minutes of the session - a probe answered just before the debrief is redundant and annoying. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.stuck.enabled": {
+        "studycode.stuck.enabled": {
           "type": "boolean",
           "default": true,
           "description": "Detect when the participant appears stuck and show an inline prompt on the code. When paired, this comes from the study protocol; participant edits are ignored and recorded."
         },
-        "tern.stuck.thresholdSeconds": {
+        "studycode.stuck.thresholdSeconds": {
           "type": "number",
           "default": 90,
           "description": "Seconds of dwelling on the same code region without edits (while still active) before the stuck prompt appears. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.stuck.cooldownMinutes": {
+        "studycode.stuck.cooldownMinutes": {
           "type": "number",
           "default": 5,
           "description": "Minimum minutes between stuck prompts. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.stuck.languages": {
+        "studycode.stuck.languages": {
           "type": "array",
           "items": {
             "type": "string"
@@ -218,22 +218,22 @@
           "default": [],
           "description": "Language IDs to watch for stuck detection (e.g. [\"python\"]). Empty = all languages; when paired, this list comes from the study protocol and edits are ignored and recorded."
         },
-        "tern.ideHealth.enabled": {
+        "studycode.ideHealth.enabled": {
           "type": "boolean",
           "default": false,
           "description": "Capture aggregate IDE diagnostic and build/test counts (content-free). When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.ideHealth.debounceSeconds": {
+        "studycode.ideHealth.debounceSeconds": {
           "type": "number",
           "default": 10,
           "description": "Debounce window in seconds before flushing a diagnostics-count event. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.comprehensionProbe.enabled": {
+        "studycode.comprehensionProbe.enabled": {
           "type": "boolean",
           "default": false,
           "description": "Show comprehension probes when the participant accepts an AI-produced chunk (predict-output / locate-change). When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.comprehensionProbe.cadence": {
+        "studycode.comprehensionProbe.cadence": {
           "type": "string",
           "default": "every-chunk",
           "enum": [
@@ -242,14 +242,14 @@
           ],
           "description": "How often to probe: every accepted AI chunk, or a sampled subset. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.comprehensionProbe.sampleRate": {
+        "studycode.comprehensionProbe.sampleRate": {
           "type": "number",
           "default": 1,
           "minimum": 0,
           "maximum": 1,
           "description": "Fraction of accepted chunks to probe (0–1). Only meaningful when cadence is 'sampled'; when paired, this value comes from the study protocol and edits are ignored and recorded."
         },
-        "tern.comprehensionProbe.probeTypes": {
+        "studycode.comprehensionProbe.probeTypes": {
           "type": "array",
           "items": {
             "type": "string",
@@ -264,67 +264,67 @@
           ],
           "description": "Which probe types may appear. If empty, no probes are shown; when paired, this list comes from the study protocol and edits are ignored and recorded."
         },
-        "tern.session.taskId": {
+        "studycode.session.taskId": {
           "type": "string",
           "default": "",
           "description": "Protocol task ID recorded in the environment snapshot (replication provenance). When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.session.agentTool": {
+        "studycode.session.agentTool": {
           "type": "string",
           "default": "",
           "description": "AI agent tool used in the ai-assisted condition (e.g. claude-code), recorded in the environment snapshot. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.session.agentModelId": {
+        "studycode.session.agentModelId": {
           "type": "string",
           "default": "",
           "description": "Model identifier of the AI agent (e.g. claude-fable-5), recorded in the environment snapshot. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.enabled": {
+        "studycode.behavior.enabled": {
           "type": "boolean",
           "default": true,
           "description": "Master switch for the behavioral telemetry leg (focus, scroll, edit bursts, clipboard, AI lifecycle, saves, heartbeats). When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.captureFocus": {
+        "studycode.behavior.captureFocus": {
           "type": "boolean",
           "default": true,
           "description": "Record editor/tab focus switches and window focus state (editor_focus events). When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.captureVisibleRanges": {
+        "studycode.behavior.captureVisibleRanges": {
           "type": "boolean",
           "default": true,
           "description": "Record debounced visible line ranges for scroll-coverage analysis (visible_range events). When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.captureEditBursts": {
+        "studycode.behavior.captureEditBursts": {
           "type": "boolean",
           "default": true,
           "description": "Record aggregated edit bursts with origin classification (edit_burst events). Sizes and shapes only - never text content; when paired, this toggle comes from the study protocol and edits are ignored and recorded."
         },
-        "tern.behavior.captureClipboard": {
+        "studycode.behavior.captureClipboard": {
           "type": "boolean",
           "default": true,
           "description": "Record clipboard paste sizes and internal-copy latency (clipboard_paste events). Clipboard text is never read or stored; when paired, this toggle comes from the study protocol and edits are ignored and recorded."
         },
-        "tern.behavior.captureAiLifecycle": {
+        "studycode.behavior.captureAiLifecycle": {
           "type": "boolean",
           "default": true,
           "description": "Record accepted or dismissed inline suggestions from the session keybindings. Suggestion visibility and review latency are not available through the public API. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.captureSaves": {
+        "studycode.behavior.captureSaves": {
           "type": "boolean",
           "default": true,
           "description": "Record file save sizes (file_save events). When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.captureHeartbeat": {
+        "studycode.behavior.captureHeartbeat": {
           "type": "boolean",
           "default": true,
           "description": "Record active/idle state transitions (heartbeat events). When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.captureAttention": {
+        "studycode.behavior.captureAttention": {
           "type": "boolean",
           "default": true,
           "description": "Record region-level time-on-code from caret + mouse-hover dwell (attention events). Line numbers and durations only - never code content; when paired, this toggle comes from the study protocol and edits are ignored and recorded."
         },
-        "tern.behavior.languages": {
+        "studycode.behavior.languages": {
           "type": "array",
           "items": {
             "type": "string"
@@ -334,74 +334,74 @@
           ],
           "description": "Language IDs captured by the behavioral leg (pilot: python only). Empty = all languages; when paired, this list comes from the study protocol and edits are ignored and recorded."
         },
-        "tern.behavior.workspaceInternalOnly": {
+        "studycode.behavior.workspaceInternalOnly": {
           "type": "boolean",
           "default": true,
           "description": "Capture only files inside the workspace. Files outside are recorded as 'external' in focus events and are otherwise not captured; when paired, this comes from the study protocol and participant edits are ignored and recorded."
         },
-        "tern.behavior.burstGapMs": {
+        "studycode.behavior.burstGapMs": {
           "type": "number",
           "default": 2000,
           "description": "An edit burst closes after this many milliseconds without further edits. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.aiCorrelationMs": {
+        "studycode.behavior.aiCorrelationMs": {
           "type": "number",
           "default": 500,
           "description": "An edit burst within this window of an accepted AI suggestion is classified origin=ai. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.aiBlockCharThreshold": {
+        "studycode.behavior.aiBlockCharThreshold": {
           "type": "number",
           "default": 80,
           "description": "A block of at least this many characters landing within aiBlockMaxDurationMs is flagged origin=ai by a bulk-edit heuristic. Formatters, snippets, renames and other non-AI edits can trigger it. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.aiBlockMaxDurationMs": {
+        "studycode.behavior.aiBlockMaxDurationMs": {
           "type": "number",
           "default": 50,
           "description": "Time window for the rapid bulk-edit heuristic. It can flag non-AI changes and does not establish AI origin. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.pasteCorrelationMs": {
+        "studycode.behavior.pasteCorrelationMs": {
           "type": "number",
           "default": 100,
           "description": "An edit burst within this window of a clipboard paste is classified origin=paste. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.idleWindowSeconds": {
+        "studycode.behavior.idleWindowSeconds": {
           "type": "number",
           "default": 120,
           "description": "No interaction for this long marks the participant idle (heartbeat state transition). When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.focusDebounceMs": {
+        "studycode.behavior.focusDebounceMs": {
           "type": "number",
           "default": 250,
           "description": "Debounce for editor focus switches - rapid tab-cycling records first + last. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.visibleRangeDebounceMs": {
+        "studycode.behavior.visibleRangeDebounceMs": {
           "type": "number",
           "default": 500,
           "description": "Per-editor debounce for visible-range (scroll) events. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.attentionRegionRadiusLines": {
+        "studycode.behavior.attentionRegionRadiusLines": {
           "type": "integer",
           "minimum": 0,
           "default": 3,
           "description": "Caret/hover may wander +/- this many lines and still count as the same attention region. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.behavior.attentionMinDwellMs": {
+        "studycode.behavior.attentionMinDwellMs": {
           "type": "number",
           "minimum": 0,
           "default": 1500,
           "description": "Attention regions with less present-and-active time than this are dropped as pass-through glances. When paired, this comes from the study protocol; edits are ignored and recorded."
         },
-        "tern.output.directory": {
+        "studycode.output.directory": {
           "type": "string",
           "default": "",
           "description": "Directory for JSONL study data. While connected to a study, this is set to the extension-managed local mirror and participant changes are ignored."
         },
-        "tern.output.httpEndpoint": {
+        "studycode.output.httpEndpoint": {
           "type": "string",
           "default": "",
           "description": "Middleware endpoint for event batches. Managed by study pairing; participant changes are ignored while connected to a study."
         },
-        "tern.studyId": {
+        "studycode.studyId": {
           "type": "string",
           "default": "",
           "description": "The study this IDE is paired to. Managed by pairing; participant changes are ignored while connected to a study."
@@ -410,14 +410,14 @@
     },
     "walkthroughs": [
       {
-        "id": "tern.gettingStarted",
+        "id": "studycode.gettingStarted",
         "title": "Join a study",
         "description": "Connect your editor to a research study in one paste.",
         "steps": [
           {
             "id": "connect",
             "title": "Connect to your study",
-            "description": "Paste the connection string your researcher gave you.\n[Connect to study](command:tern.connectToStudy)",
+            "description": "Paste the connection string your researcher gave you.\n[Connect to study](command:studycode.connectToStudy)",
             "media": {
               "markdown": "media/walkthrough-connect.md"
             }
@@ -425,7 +425,7 @@
           {
             "id": "start",
             "title": "Start your session",
-            "description": "Review what will be captured, then begin.\n[Start session](command:tern.startSession)",
+            "description": "Review what will be captured, then begin.\n[Start session](command:studycode.startSession)",
             "media": {
               "markdown": "media/walkthrough-start.md"
             }

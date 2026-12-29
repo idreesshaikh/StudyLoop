@@ -2,6 +2,8 @@ import pytest
 from protocol.errors import ProtocolError
 from protocol.loader import load_protocol, uncovered_rqs
 
+from protocol import names
+
 
 def test_pilot_example_validates(pilot):
     assert pilot["protocolVersion"] == 4
@@ -63,14 +65,14 @@ def test_uncovered_rq_is_reported(pilot_doc, write_protocol):
     assert uncovered_rqs(protocol) == [dropped["rq"]]
 
 
-def test_a_protocol_declaring_tern_behavior_validates(pilot_doc, write_protocol):
+def test_a_protocol_declaring_studycode_behavior_validates(pilot_doc, write_protocol):
     """
-    The StudyCode extension documents a ``tern.behavior.*`` block, but the schema's
-    ``instruments.tern`` used to declare ``additionalProperties: false`` without
+    The StudyCode extension documents a ``studycode.behavior.*`` block, but the schema's
+    ``instruments.studycode`` used to declare ``additionalProperties: false`` without
     listing ``behavior``, so a protocol that set it failed validation. It must now
     validate.
     """
-    pilot_doc["instruments"]["tern"]["behavior"] = {
+    pilot_doc["instruments"]["studycode"]["behavior"] = {
         "enabled": True,
         "captureAiLifecycle": True,
         "captureFocus": True,
@@ -78,13 +80,15 @@ def test_a_protocol_declaring_tern_behavior_validates(pilot_doc, write_protocol)
         "languages": ["python"],
     }
     protocol = load_protocol(write_protocol(pilot_doc))
-    assert protocol["instruments"]["tern"]["behavior"]["captureAiLifecycle"] is True
+    assert (
+        protocol["instruments"]["studycode"]["behavior"]["captureAiLifecycle"] is True
+    )
 
 
 @pytest.mark.parametrize("minutes", [1, 240, 1440])
 def test_protocol_accepts_long_sessions_up_to_a_day(pilot_doc, write_protocol, minutes):
     pilot_doc["session"]["durationMinutes"] = minutes
-    pilot_doc["instruments"]["tern"]["session"]["durationMinutes"] = minutes
+    pilot_doc["instruments"]["studycode"]["session"]["durationMinutes"] = minutes
     protocol = load_protocol(write_protocol(pilot_doc))
     assert protocol["session"]["durationMinutes"] == minutes
 
@@ -94,7 +98,7 @@ def test_protocol_rejects_out_of_range_session_lengths(
     pilot_doc, write_protocol, minutes
 ):
     pilot_doc["session"]["durationMinutes"] = minutes
-    pilot_doc["instruments"]["tern"]["session"]["durationMinutes"] = minutes
+    pilot_doc["instruments"]["studycode"]["session"]["durationMinutes"] = minutes
     with pytest.raises(ProtocolError, match="durationMinutes"):
         load_protocol(write_protocol(pilot_doc))
 
@@ -110,3 +114,14 @@ def test_protocol_task_minutes_have_the_same_day_ceiling(
     else:
         with pytest.raises(ProtocolError, match="minutes"):
             load_protocol(write_protocol(pilot_doc))
+
+
+@pytest.mark.parametrize("earlier", names.EARLIER)
+def test_a_study_file_with_an_earlier_name_of_studycode_opens(
+    pilot_doc, write_protocol, earlier
+):
+    expected = load_protocol(write_protocol(pilot_doc))
+    pilot_doc["instruments"][earlier] = pilot_doc["instruments"].pop("studycode")
+    opened = load_protocol(write_protocol(pilot_doc))
+    assert opened == expected
+    assert opened["instruments"]["studycode"]

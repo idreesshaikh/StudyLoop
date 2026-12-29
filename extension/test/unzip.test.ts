@@ -7,7 +7,7 @@ import { UnzipError, sha256Hex, unzipTo } from '../src/core/unzip';
 import { buildZip } from './zipBuilder';
 
 function tmp(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'tern-unzip-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'studycode-unzip-'));
 }
 
 for (const method of [0, 8] as const) {

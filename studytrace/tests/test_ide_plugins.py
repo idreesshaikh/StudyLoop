@@ -54,35 +54,35 @@ def test_paired_ide_rows_gap_and_crash(tmp_path):
 
 
 def test_studycode_rows_beside_a_session_keep_their_counts_and_words(tmp_path):
-    # What StudyCode's follow mode writes: TERN's event types, files as anonymous IDs, source "tern".
+    # What StudyCode's follow mode writes: StudyCode's event types, files as anonymous IDs, source "studycode".
     folder = session(tmp_path)
     (folder / "vscode").mkdir()
     rows = [
         event(
             seq=0,
             type="edit_burst",
-            source="tern",
+            source="studycode",
             payload={"file": "doc-1", "charsAdded": 40, "durationMs": 900, "origin": "ai", "path": "/Users/x"},
         ),
         event(
             seq=1,
             type="ai_suggestion",
-            source="tern",
+            source="studycode",
             payload={"suggestionId": "s-1", "action": "accepted", "charCount": 40, "lineCount": 2},
         ),
         event(
             seq=2,
             type="clipboard_paste",
-            source="tern",
+            source="studycode",
             payload={"charCount": 12, "lineCount": 1, "msSinceInternalCopy": 3000, "targetFile": "doc-2"},
         ),
         event(
             seq=3,
             type="attention",
-            source="tern",
+            source="studycode",
             payload={"file": "doc-1", "startLine": 3, "endLine": 9, "focusMs": 2000, "mode": "reading"},
         ),
-        event(seq=4, type="behavior_sensor_error", source="tern", payload={"source": "focus", "count": 1}),
+        event(seq=4, type="behavior_sensor_error", source="studycode", payload={"source": "focus", "count": 1}),
     ]
     (folder / "vscode/events.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     assert not ide_warnings(folder)
@@ -94,7 +94,7 @@ def test_studycode_rows_beside_a_session_keep_their_counts_and_words(tmp_path):
         ("attention", {"startLine": 3, "endLine": 9, "focusMs": 2000, "file": "doc-1", "mode": "reading"}),
         ("behavior_sensor_error", {}),
     ]
-    heartbeat = event(seq=5, type="heartbeat", source="tern", payload={"state": "idle"})
+    heartbeat = event(seq=5, type="heartbeat", source="studycode", payload={"state": "idle"})
     with (folder / "vscode/events.jsonl").open("a") as out:
         out.write(json.dumps(heartbeat) + "\n")
     assert json.loads(list(ide_rows(folder, 1000, 9000))[-1][3]) == {"state": "idle"}

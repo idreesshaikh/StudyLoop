@@ -5,7 +5,7 @@
  */
 
 export interface PreflightItem {
-  /** The `tern.`-stripped flag key. */
+  /** The `studycode.`-stripped flag key. */
   key: string;
   /** Plain-language name for the participant/researcher. */
   label: string;

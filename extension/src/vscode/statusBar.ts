@@ -13,7 +13,7 @@ export class SessionStatusBar implements vscode.Disposable {
       vscode.StatusBarAlignment.Right,
       1000,
     );
-    this.item.command = 'tern.statusMenu';
+    this.item.command = 'studycode.statusMenu';
     this.idle();
     this.item.show();
   }

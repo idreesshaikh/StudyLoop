@@ -1,4 +1,4 @@
-"""StudyCode's VS Code events (source `tern`). No editor text, paths or arbitrary payloads on the timeline."""
+"""StudyCode's VS Code events (source `studycode`). No editor text, paths or arbitrary payloads on the timeline."""
 
 import json
 import re

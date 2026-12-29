@@ -39,7 +39,7 @@ def test_delete_cleans_owned_capture_and_evidence_only(client_no_protocol):
             session.add(
                 db.Event(
                     session_id=sid,
-                    source="tern",
+                    source="studycode",
                     seq=1,
                     participant_id="fixture",
                     condition="fixture",

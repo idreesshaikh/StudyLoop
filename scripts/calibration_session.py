@@ -25,7 +25,7 @@ mechanical ones, so 31 sessions do not depend on retyping them correctly:
 `prepare` refuses a real session when the freeze manifest is missing or
 `freeze_calibration.py check` fails, and when the session already has a label.
 `finish` consolidates live hook batches and saves task evidence, then runs
-`verify`. Verification never opens TERN event rows or archived transcript bodies.
+`verify`. Verification never opens StudyCode event rows or archived transcript bodies.
 """
 
 from __future__ import annotations
@@ -194,8 +194,8 @@ def workspace_settings(session_id: str, scenario: str, rows: Path) -> dict:
     inline = scenario in {"copilot-inline", "probe-word-accept", "probe-mouse-accept"}
     chat = scenario == "copilot-chat"
     return {
-        "tern.session.id": session_id,
-        "tern.output.directory": str(rows),
+        "studycode.session.id": session_id,
+        "studycode.output.directory": str(rows),
         # Only Copilot scenarios and acceptance probes enable built-in AI.
         "chat.disableAIFeatures": not (inline or chat),
         # Chat has no inline completions; next-edit suggestions stay off.
@@ -287,7 +287,7 @@ def installed_instrument(extensions_root: Path | None = None) -> dict[str, str]:
 
 
 def instrument_record(hashes: dict[str, str]) -> str:
-    return "".join(f"TERN {name}={value}\n" for name, value in hashes.items())
+    return "".join(f"StudyCode {name}={value}\n" for name, value in hashes.items())
 
 
 # --- live hook capture --------------------------------------------------------
@@ -557,7 +557,7 @@ def cmd_setup(
         )
         if result.returncode:
             raise Refused(f"installing {extension} into {PROFILE!r} failed")
-    (places.home / "tern-installed.sha256").write_text(
+    (places.home / "studycode-installed.sha256").write_text(
         json.dumps(installed_instrument(extensions_root), indent=2) + "\n"
     )
     print(f"extensions installed into the VS Code profile {PROFILE!r}")
@@ -611,7 +611,7 @@ def cmd_prepare(
     places.rows.mkdir(parents=True, exist_ok=True)
     (places.rows / f"{session_id}.env.txt").write_text(instrument_record(hashes))
     if not places.dry:
-        saved = places.home / "tern-installed.sha256"
+        saved = places.home / "studycode-installed.sha256"
         if not saved.is_file():
             raise Refused("no saved installed-instrument hash; run setup first")
         if (
@@ -619,7 +619,8 @@ def cmd_prepare(
             != hashes["installedSha256"]
         ):
             raise Refused(
-                "the installed TERN instrument differs from setup; restore it first"
+                "the installed StudyCode instrument differs from setup; "
+                "restore it first"
             )
     fresh_workspace(places, session_id, scenario)
     record_environment(places, session_id, scenario, hashes)
@@ -664,7 +665,7 @@ Before
      Unspecified. The pre-flight must list edit bursts, AI lifecycle and
      clipboard as captured.
 
-If TERN offers to resume an EARLIER session when the window opens: Discard.
+If StudyCode offers to resume an EARLIER session when the window opens: Discard.
 If VS Code reloads or crashes mid-session: click "Resume session" (never x).
 
 During (about 10 minutes)
@@ -812,7 +813,7 @@ def _import_agent(places: Places, session_id: str) -> None:
 
 
 def save_task_evidence(places: Places, session_id: str) -> None:
-    """Capture task evidence once at finish, never from TERN or agent rows."""
+    """Capture task evidence once at finish, never from StudyCode or agent rows."""
     try:
         before = (TASK / "inventory.py").read_text().splitlines(keepends=True)
         after = (places.work / "inventory.py").read_text().splitlines(keepends=True)
@@ -1008,7 +1009,7 @@ def capture_health(rows_dir: Path, session_id: str) -> list[dict]:
             files += 1
             foreign += other
     if not files:
-        return [{"check": "capture", "status": "fail", "detail": "no TERN rows"}]
+        return [{"check": "capture", "status": "fail", "detail": "no StudyCode rows"}]
     problems = [
         f"no {kind}"
         for kind in ("session_start", "session_end", "environment_snapshot")
@@ -1090,17 +1091,17 @@ def environment_drift(places: Places, session_id: str) -> list[dict]:
         )
     else:
         checks.append({"check": "drift", "status": "ok", "detail": "first session"})
-    saved = places.home / "tern-installed.sha256"
+    saved = places.home / "studycode-installed.sha256"
     if not places.dry and saved.is_file():
         expected = json.loads(saved.read_text()).get("installedSha256")
-        ok = f"TERN installedSha256={expected}" in current.read_text()
+        ok = f"StudyCode installedSha256={expected}" in current.read_text()
         checks.append(
             {
                 "check": "instrument",
                 "status": "ok" if ok else "fail",
-                "detail": "installed TERN matches setup"
+                "detail": "installed StudyCode matches setup"
                 if ok
-                else "installed TERN differs from setup",
+                else "installed StudyCode differs from setup",
             }
         )
     return checks

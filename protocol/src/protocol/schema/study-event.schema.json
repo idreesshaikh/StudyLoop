@@ -56,9 +56,9 @@
       "type": "object"
     },
     "source": {
-      "description": "Producer stream, usually the recorder's name. StudyLoop falls back to 'tern' when it is missing.",
+      "description": "Producer stream, usually the recorder's name. StudyLoop falls back to 'studycode' when it is missing.",
       "type": "string",
-      "default": "tern"
+      "default": "studycode"
     }
   }
 }

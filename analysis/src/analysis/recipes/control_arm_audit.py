@@ -44,7 +44,7 @@ def audit_sessions(
                 if action == "accepted":
                     counts["accepted_inline_suggestion"] += 1
                 elif action in {"shown", "queried"}:
-                    # Older TERN versions called a provider query "shown".
+                    # Before version 1.0 StudyCode called a provider query "shown".
                     # The passive provider cannot establish that a suggestion
                     # was actually returned or displayed.
                     counts["inline_completion_query"] += 1
@@ -72,7 +72,7 @@ def audit_sessions(
                 reasons.append(f"Captured {counts[k]} {k} event(s).")
         if counts["inline_completion_query"]:
             reasons.append(
-                f"TERN recorded {counts['inline_completion_query']} legacy "
+                f"StudyCode recorded {counts['inline_completion_query']} legacy "
                 "inline-provider query proxy event(s). VS Code can make these "
                 "queries during ordinary typing; they do not show that a "
                 "suggestion was returned, displayed or accepted."
@@ -87,7 +87,9 @@ def audit_sessions(
             reasons.append(
                 "Paste signals are present; they do not establish AI origin."
             )
-        capture_events = [r for r in events if r.get("source", "tern") == "tern"]
+        capture_events = [
+            r for r in events if r.get("source", "studycode") == "studycode"
+        ]
         kinds = {r.get("type") for r in capture_events}
         snapshots = [
             r["payload"]
@@ -105,7 +107,8 @@ def audit_sessions(
             {
                 r["seq"]
                 for r in events
-                if r.get("source", "tern") == "tern" and isinstance(r.get("seq"), int)
+                if r.get("source", "studycode") == "studycode"
+                and isinstance(r.get("seq"), int)
             }
         )
         complete = (

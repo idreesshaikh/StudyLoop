@@ -18,8 +18,10 @@ def recordings_drive(root, minimum_gb):
     parent = next(path for path in (root, *root.parents) if path.exists())
     free_gb = shutil.disk_usage(parent).free / 1e9
     if free_gb < minimum_gb:
-        raise RuntimeError(f"Only {free_gb:.1f} GB is free, and a recording needs {minimum_gb:g} GB. "
-                           "Free some space, or move the study to another disk and open it there.")
+        raise RuntimeError(
+            f"Only {free_gb:.1f} GB is free, and a recording needs {minimum_gb:g} GB. "
+            "Free some space, or move the study to another disk and open it there."
+        )
     if not parent.is_dir() or not os.access(parent, os.W_OK | os.X_OK):
         raise RuntimeError(f"StudyGaze cannot write to {root}. Check who may change this folder.")
     from studytrace.doctor import recording_rate, room
@@ -36,6 +38,7 @@ def screen_permission():
 
 def participant_display_config(cfg, displays, display_index=None):
     """Use the chosen connected screen and keep measurements attached to their original display."""
+
     def matches(name):
         return [display for display in displays if name.lower() in display.name.lower()]
 
@@ -71,6 +74,7 @@ def tracker_setup(cfg, displays):
 
 def studytrace_config_file(cfg, path):
     """Write StudyTrace's settings with its paths already resolved."""
+
     def toml_value(value):
         if isinstance(value, (str, Path)):
             return json.dumps(str(value), ensure_ascii=False).replace("\x7f", r"\u007f")
@@ -109,8 +113,7 @@ def recording_display(directory, displays):
         candidates = [display for display in displays if name and name.lower() in display.name.lower()]
     if len(candidates) > 1:
         candidates = [
-            display for display in candidates
-            if [display.width_px, display.height_px] == metadata.get("display_px")
+            display for display in candidates if [display.width_px, display.height_px] == metadata.get("display_px")
         ]
     if len(candidates) != 1:
         raise RuntimeError("could not identify the original participant display")
@@ -152,7 +155,10 @@ def check_accuracy(directory, cfg):
     clock = load_clock_map(directory / "gaze", cfg.quality.max_drift_ms)
     print("Showing the targets. The participant looks at each one until it moves.", flush=True)
     record = run_check(
-        directory, index, show=desktop.show_targets, to_unix_ms=clock.device_us_to_unix_ms,
+        directory,
+        index,
+        show=desktop.show_targets,
+        to_unix_ms=clock.device_us_to_unix_ms,
         wait_s=3 * cfg.quality.flush_interval_s + 2,
     )
     lines = describe(record, directory, cfg.quality.max_accuracy_deg, cfg.quality.max_data_loss_pct)
@@ -169,7 +175,9 @@ def check_session_calibration(directory, cfg, tracker, display):
     if not saved.accepted or report.get("device", {}).get("serial") != tracker.serial:
         raise RuntimeError("Use a new session ID and calibrate with the connected tracker.")
     if report.get("display", {}).get("name") != display.name:
-        raise RuntimeError("The participant display changed. Use a new session ID and calibrate on the current display.")
+        raise RuntimeError(
+            "The participant display changed. Use a new session ID and calibrate on the current display."
+        )
     recorded_display = report.get("display", {})
     recorded_size = (recorded_display.get("width_mm"), recorded_display.get("height_mm"))
     if all(isinstance(value, (int, float)) and math.isfinite(value) for value in recorded_size):
@@ -178,9 +186,10 @@ def check_session_calibration(directory, cfg, tracker, display):
         if not compare_display_area(expected_area_mm(display, cfg), recorded_size, area_tolerance_mm(cfg)).ok:
             raise RuntimeError("The participant display dimensions changed. Use a new session ID and calibrate again.")
     saved_area = report.get("device", {}).get("display_area_mm", [])
-    if len(saved_area) != 2 or not compare_display_area(
-        tracker.display_area_mm, saved_area, cfg.quality.display_tolerance_mm
-    ).ok:
+    if (
+        len(saved_area) != 2
+        or not compare_display_area(tracker.display_area_mm, saved_area, cfg.quality.display_tolerance_mm).ok
+    ):
         raise RuntimeError("The tracker display setup changed. Use a new session ID and calibrate again.")
     for side in ("left", "right"):
         eye = report.get(side, {})
@@ -192,7 +201,9 @@ def check_session_calibration(directory, cfg, tracker, display):
                 raise ValueError(f"Invalid calibration quality limit for {key} in config.toml.")
             value = eye.get(key)
             if not isinstance(value, (int, float)) or not math.isfinite(value) or value > limit:
-                raise RuntimeError("The saved calibration exceeds the current quality limits. Use a new session ID and calibrate again.")
+                raise RuntimeError(
+                    "The saved calibration exceeds the current quality limits. Use a new session ID and calibrate again."
+                )
 
 
 def stream_check(tracker, sdk, *, timeout=2.0):
@@ -210,7 +221,9 @@ def stream_check(tracker, sdk, *, timeout=2.0):
     tracker.subscribe_to(sdk.EYETRACKER_GAZE_DATA, sample, as_dictionary=True)
     try:
         if not ready.wait(timeout):
-            raise RuntimeError("The eye tracker responded but did not stream five fresh samples. Check its USB connection.")
+            raise RuntimeError(
+                "The eye tracker responded but did not stream five fresh samples. Check its USB connection."
+            )
     finally:
         tracker.unsubscribe_from(sdk.EYETRACKER_GAZE_DATA, sample)
 
@@ -220,13 +233,26 @@ def tracker_report(simulated=None, find=None, titta_rate=None):
     the rates it offers, and the rate Titta calibrates that model at. Never raises: the app shows ``message``."""
     from studytrace import simulator
 
-    report = {"status": "missing", "model": None, "serial": None, "frequencyHz": None, "frequencies": [],
-              "defaultHz": None, "message": None}
+    report = {
+        "status": "missing",
+        "model": None,
+        "serial": None,
+        "frequencyHz": None,
+        "frequencies": [],
+        "defaultHz": None,
+        "message": None,
+    }
     label = simulator.label() if simulated is None and simulator.active() else simulated
     if label:
         rate = float(simulator.RATE_HZ)
-        return {**report, "status": "simulated", "model": f"Simulated tracker ({label})", "frequencyHz": rate,
-                "frequencies": [rate], "defaultHz": rate}
+        return {
+            **report,
+            "status": "simulated",
+            "model": f"Simulated tracker ({label})",
+            "frequencyHz": rate,
+            "frequencies": [rate],
+            "defaultHz": rate,
+        }
     try:
         if find is None:
             import tobii_research as tr
@@ -252,7 +278,9 @@ def tracker_report(simulated=None, find=None, titta_rate=None):
             titta_rate = lambda model: Titta.get_defaults(model).SAMPLING_RATE  # noqa: E731
         report["defaultHz"] = float(titta_rate(report["model"]))
     except Exception:
-        report["message"] = f"Titta has no calibration settings for the {report['model']}, so StudyTrace cannot calibrate it."
+        report["message"] = (
+            f"Titta has no calibration settings for the {report['model']}, so StudyTrace cannot calibrate it."
+        )
     return report
 
 
@@ -303,7 +331,12 @@ def preflight(cfg, args):
         check_ready(cfg)
         return "CodeGRITS in the JetBrains IDE."
 
-    checks = [lambda: recordings_drive(args.root, cfg.quality.min_free_gb), screen_permission, check_encoder, check_tracker]
+    checks = [
+        lambda: recordings_drive(args.root, cfg.quality.min_free_gb),
+        screen_permission,
+        check_encoder,
+        check_tracker,
+    ]
     if args.codegrits:
         checks.append(check_codegrits)
     failures = 0
@@ -325,9 +358,16 @@ def main(argv=None):
     parser.add_argument(
         "command",
         choices=(
-            "preflight", "displays", "tracker", "start", "stop", "calibrate", "health", "smoke",
+            "preflight",
+            "displays",
+            "tracker",
+            "start",
+            "stop",
+            "calibrate",
+            "health",
+            "smoke",
             "check-accuracy",
-        )
+        ),
     )
     parser.add_argument("participant", nargs="?")
     parser.add_argument("session", nargs="?")
@@ -349,17 +389,21 @@ def main(argv=None):
         if args.command == "displays":
             from studytrace.device import list_displays
 
-            print(json.dumps([
-                {
-                    "index": index,
-                    "name": display.name,
-                    "width": display.width_px,
-                    "height": display.height_px,
-                    "isMain": display.is_main,
-                    "physicalMm": display.physical_mm,
-                }
-                for index, display in enumerate(list_displays())
-            ]))
+            print(
+                json.dumps(
+                    [
+                        {
+                            "index": index,
+                            "name": display.name,
+                            "width": display.width_px,
+                            "height": display.height_px,
+                            "isMain": display.is_main,
+                            "physicalMm": display.physical_mm,
+                        }
+                        for index, display in enumerate(list_displays())
+                    ]
+                )
+            )
             return 0
         if args.command in ("preflight", "calibrate", "start"):
             cfg = capture_config(cfg, args)
@@ -373,22 +417,28 @@ def main(argv=None):
             from studytrace.session import gaze_status
 
             if not (directory / "session.json").is_file():
-                print(json.dumps({"running": False, "ok": False, "problems": [], "samplesSaved": None, "exited": False}))
+                print(
+                    json.dumps({"running": False, "ok": False, "problems": [], "samplesSaved": None, "exited": False})
+                )
                 return 0
             health = gaze_status(directory, cfg)
             away = health.get("away") if isinstance(health.get("away"), dict) else {}
             last = away.get("last") if isinstance(away.get("last"), list) and len(away["last"]) == 2 else [None, None]
-            print(json.dumps({
-                "running": (directory / "session.json").is_file(),
-                "ok": health["ok"],
-                "problems": health["problems"],
-                "samplesSaved": health.get("n_samples_saved"),
-                "exited": bool(health.get("exited")),
-                "diskMinutesLeft": health.get("disk_minutes_left"),
-                "away": {"count": away["n"], "lastFrom": last[0], "lastTo": last[1]}
-                if isinstance(away.get("n"), int) and away["n"] > 0
-                else None,
-            }))
+            print(
+                json.dumps(
+                    {
+                        "running": (directory / "session.json").is_file(),
+                        "ok": health["ok"],
+                        "problems": health["problems"],
+                        "samplesSaved": health.get("n_samples_saved"),
+                        "exited": bool(health.get("exited")),
+                        "diskMinutesLeft": health.get("disk_minutes_left"),
+                        "away": {"count": away["n"], "lastFrom": last[0], "lastTo": last[1]}
+                        if isinstance(away.get("n"), int) and away["n"] > 0
+                        else None,
+                    }
+                )
+            )
             return 0
 
         if args.command == "stop":
@@ -428,10 +478,10 @@ def main(argv=None):
         config_index = argv.index("--config")
         argv[config_index + 1] = str(args.runtime_config)
         runtime_index = argv.index("--runtime-config")
-        del argv[runtime_index:runtime_index + 2]
+        del argv[runtime_index : runtime_index + 2]
         if "--display-index" in argv:
             display_index = argv.index("--display-index")
-            del argv[display_index:display_index + 2]
+            del argv[display_index : display_index + 2]
         # StudyTrace isolates the vendor SDKs. Replace this process so Tobii Research is unloaded
         # before the CLI starts its own recorder and calibration children.
         os.execv(sys.executable, [sys.executable, "-u", "-m", "studytrace.cli", *argv])

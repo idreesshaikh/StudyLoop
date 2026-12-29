@@ -2,7 +2,7 @@
 
 from protocol.errors import ProtocolError
 
-_PREFIX = "tern"
+_PREFIX = "studycode"
 
 _AGENT_HOOK_EVENTS = ("SessionStart", "PostToolUse", "Stop", "SessionEnd")
 
@@ -29,14 +29,12 @@ def _flatten(prefix: str, value: object, out: dict) -> None:
 def derive_overlay_settings(
     protocol: dict, participant_id: str, condition: str, task: dict | None = None
 ) -> dict:
-    """Return the flat ``tern.*`` settings for one session."""
+    """Return the flat ``studycode.*`` settings for one session."""
     instruments = protocol.get("instruments", {})
     instrument = instruments.get(_PREFIX)
-    if instrument is None and protocol.get("protocolVersion", 1) <= 3:
-        instrument = instruments.get("kite")
     if instrument is None:
         raise ProtocolError(
-            "this protocol declares no tern instrument  -  it is an "
+            "this protocol declares no studycode instrument  -  it is an "
             "agent-participant study. Use `derive agent-hooks` for "
             "its harness-oriented config; there is no overlay to derive."
         )
@@ -51,7 +49,7 @@ def derive_overlay_settings(
         f"{_PREFIX}.participantId": participant_id,
         f"{_PREFIX}.condition": condition,
     }
-    # A flat "tern.taskId" here used to look identical at a glance but landed on a
+    # A flat "studycode.taskId" here used to look identical at a glance but landed on a
     # different, undeclared VS Code key that nothing ever read - the server picked a
     # task and the setting was sent, but the extension's own environment metadata never
     # saw it.

@@ -75,7 +75,7 @@ def test_views_gated_but_ingest_open_in_token_mode(tmp_path):
     )
     # ingest is never authenticated (sensors are fire-and-forget).
     batch = {
-        "source": "tern",
+        "source": "studycode",
         "events": [
             {
                 "sessionId": "S-auth-1",

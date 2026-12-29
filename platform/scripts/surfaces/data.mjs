@@ -8,15 +8,15 @@ export default async function data({ base, study, open, check, expect }) {
   const participants = Array.from({ length: 12 }, (_, i) => `P${i + 1}`);
   const sessions = participants.map((p, i) => ({
     sessionId: `S-${p}-1`, participantId: p, condition: conditions[i % 2], taskId: "task-a",
-    events: 10, metricRows: 0, sourceCounts: { tern: 6, "task-harness": 4 },
+    events: 10, metricRows: 0, sourceCounts: { studycode: 6, "task-harness": 4 },
     flaggedEvents: 0, flagKinds: [], missingEvents: p === "P7" ? 2 : 0,
     ended: true, startedAt: "2026-10-05T10:00:00Z", lastReceivedAt: now,
   }));
   sessions.push({ ...sessions[2], sessionId: "S-P3-2", condition: "With Copilot", startedAt: "2026-10-04T10:00:00Z", flaggedEvents: 3, flagKinds: ["task-mismatch"] });
   const status = (over = {}) => ({
     studyId: id, generatedAt: now, conditions, plannedParticipants: 12, plannedSessionsPerParticipant: 1,
-    sessions, researchQuestions: [], requiredProducers: ["tern"],
-    producers: { tern: { source: "tern", state: "enabled", configured: true, reason: "", executor: "", capabilities: {} } },
+    sessions, researchQuestions: [], requiredProducers: ["studycode"],
+    producers: { studycode: { source: "studycode", state: "enabled", configured: true, reason: "", executor: "", capabilities: {} } },
     ...over,
   });
   const minutes = [12.5, 20.72, 15.1, 18.4, 9.9, 22.3, 14.2, 17.8, 11.1, 19.6, 13.3, 16.7];
@@ -28,7 +28,7 @@ export default async function data({ base, study, open, check, expect }) {
     ...sessions.slice(0, 12).map(outcome),
     // Recorded before the conditions were renamed.
     { ...outcome(sessions[0], 0), sessionId: "S-old-1", participantId: "P1", condition: "no assistant", payload: { passed: true, total: 4, firstGreenMs: 600_000 } },
-    { source: "tern", ts: now, sessionId: "S-P2-1", participantId: "P2", condition: "With Copilot", type: "edit_burst", seq: 2, flags: [], payload: { charsAdded: 300, linesTouched: 5, origin: "ai" } },
+    { source: "studycode", ts: now, sessionId: "S-P2-1", participantId: "P2", condition: "With Copilot", type: "edit_burst", seq: 2, flags: [], payload: { charsAdded: 300, linesTouched: 5, origin: "ai" } },
   ];
   const protocol = (over = {}) => ({
     protocolVersion: 1, participants: { design: "between", planned: 12, counterbalanced: false }, conditions,
@@ -55,7 +55,7 @@ export default async function data({ base, study, open, check, expect }) {
   await Promise.all([
     // Ratings and shares are drawn in the data's one colour, each condition by its name.
     (async () => {
-      const answer = (s, i) => ({ ...outcome(s, i), type: "fatigue_response", source: "tern", payload: { value: 2 + (i % 3) } });
+      const answer = (s, i) => ({ ...outcome(s, i), type: "fatigue_response", source: "studycode", payload: { value: 2 + (i % 3) } });
       const results = sessions.slice(0, 12).map((s, i) => ({ ...outcome(s, i), payload: { passed: i % 4 !== 0, total: 4 } }));
       const page = await dataPage({ datasetRows: [...results, ...sessions.slice(0, 12).map(answer)] });
       const show = async (name) => {
@@ -385,7 +385,7 @@ export default async function data({ base, study, open, check, expect }) {
     })(),
 
     (async () => {
-      const big = Array.from({ length: 200_000 }, (_, i) => ({ source: "tern", ts: now, sessionId: `S-P${(i % 12) + 1}-1`, participantId: `P${(i % 12) + 1}`, condition: conditions[i % 2], type: "edit_burst", seq: i, flags: [], payload: { linesTouched: (i * 7) % 40, charsAdded: 10, origin: "human" } }));
+      const big = Array.from({ length: 200_000 }, (_, i) => ({ source: "studycode", ts: now, sessionId: `S-P${(i % 12) + 1}-1`, participantId: `P${(i % 12) + 1}`, condition: conditions[i % 2], type: "edit_burst", seq: i, flags: [], payload: { linesTouched: (i * 7) % 40, charsAdded: 10, origin: "human" } }));
       const page = await dataPage({ datasetRows: big });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));

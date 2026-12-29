@@ -181,6 +181,7 @@ import csv, time
 
 trials = csv.writer(open("trials.csv", "a", buffering=1, newline=""))
 
+
 def shown(name=""):
     trials.writerow([time.time(), name])
 ```

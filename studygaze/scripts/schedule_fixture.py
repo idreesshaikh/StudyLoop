@@ -56,9 +56,7 @@ def main():
         TASKS.values(),
     ):
         tasks = [
-            {**t, "conditions": [c for c in t["conditions"] if c in conditions]}
-            if "conditions" in t
-            else t
+            {**t, "conditions": [c for c in t["conditions"] if c in conditions]} if "conditions" in t else t
             for t in tasks
         ]
         participants = {
@@ -82,9 +80,7 @@ def main():
                 "tasks": [
                     {
                         **t,
-                        "conditions": [
-                            f"{c} + {g}" for c in t["conditions"] for g in "XY"
-                        ],
+                        "conditions": [f"{c} + {g}" for c in t["conditions"] for g in "XY"],
                     }
                     if "conditions" in t
                     else t
@@ -101,11 +97,7 @@ def main():
                     "schedules": schedules,
                 }
             )
-    OUT.write_text(
-        "[\n"
-        + ",\n".join(json.dumps(c, separators=(",", ":")) for c in cases)
-        + "\n]\n"
-    )
+    OUT.write_text("[\n" + ",\n".join(json.dumps(c, separators=(",", ":")) for c in cases) + "\n]\n")
     count = sum(len(case["schedules"]) for case in cases)
     print(f"Wrote {count} schedules to {OUT.name}")
 

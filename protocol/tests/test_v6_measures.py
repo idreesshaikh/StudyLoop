@@ -190,7 +190,7 @@ def test_pictures_are_only_rated_and_only_without_studycode():
     assert problems({**gaze, "surveys": [{**survey, "id": "mine"}]}) == []
     written = {**survey, "items": [{"id": "why", "text": "Why?", "write": "line"}]}
     assert problems({**gaze, "surveys": [written]})
-    assert problems({**gaze, "tern": protocol["instruments"]["tern"]})
+    assert problems({**gaze, "studycode": protocol["instruments"]["studycode"]})
 
 
 def test_v6_round_trip_and_legacy_versions_remain_untyped(pilot_doc, write_protocol):
@@ -199,8 +199,6 @@ def test_v6_round_trip_and_legacy_versions_remain_untyped(pilot_doc, write_proto
     for version in range(1, 6):
         doc = copy.deepcopy(pilot_doc)
         doc["protocolVersion"] = version
-        if version <= 3:
-            doc["instruments"]["kite"] = doc["instruments"].pop("tern")
         doc["measures"] = ["Task completion time"]
         assert not validate_protocol(doc)
         loaded = load_protocol(write_protocol(doc))
@@ -208,11 +206,11 @@ def test_v6_round_trip_and_legacy_versions_remain_untyped(pilot_doc, write_proto
         assert loaded["measures"] == ["Task completion time"]
         assert (
             derive_overlay_settings(loaded, "P01", loaded["conditions"][0])[
-                "tern.session.durationMinutes"
+                "studycode.session.durationMinutes"
             ]
             == loaded["session"]["durationMinutes"]
         )
-        assert producer_capabilities(loaded)["tern"]["configured"]
+        assert producer_capabilities(loaded)["studycode"]["configured"]
 
 
 @pytest.mark.parametrize(

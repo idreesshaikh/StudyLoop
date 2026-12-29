@@ -26,11 +26,18 @@ FPS, RATE, SECONDS, SIZE, FLASH = 20, 60, 90, (1920, 1080), 2.0
 PARTS = [("page", 0, 48), ("notes", 48, 60), ("page", 60, 74), ("notes", 74, SECONDS)]
 APPS = {"page": ("Safari", "com.apple.Safari"), "notes": ("Notes", "com.apple.Notes")}
 DEVICE = {
-    "model": "Simulated tracker", "serial": "SIMULATED", "firmware": "", "frequency_hz": 60.0,
-    "display_area_mm": [597.0, 336.0], "address": "simulated://synthetic",
+    "model": "Simulated tracker",
+    "serial": "SIMULATED",
+    "firmware": "",
+    "frequency_hz": 60.0,
+    "display_area_mm": [597.0, 336.0],
+    "address": "simulated://synthetic",
 }
 #: Next to nothing moves in the videos, so they can be small.
-FFMPEG, SMALL = (get_ffmpeg_exe(), "-v", "error"), ("-c:v", "libx264", "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart")
+FFMPEG, SMALL = (
+    (get_ffmpeg_exe(), "-v", "error"),
+    ("-c:v", "libx264", "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart"),
+)
 #: Who, when, in which condition, about what, and what they answered: easy to understand, enjoyable, right answers.
 SESSIONS = [
     ("P01", "S01", "With a figure", "headphones", (6, 5, 3)),
@@ -51,7 +58,10 @@ def video(path: Path, shown: dict[str, str]) -> None:
     frames = {part: cv2.imread(str(MADE / f"{name}.png")) for part, name in shown.items()}
     flat = {"black": np.zeros((SIZE[1], SIZE[0], 3), np.uint8), "white": np.full((SIZE[1], SIZE[0], 3), 255, np.uint8)}
     size = f"{SIZE[0]}x{SIZE[1]}"
-    with subprocess.Popen([*FFMPEG, "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", size, "-r", str(FPS), "-i", "-", *SMALL, path], stdin=subprocess.PIPE) as made:
+    with subprocess.Popen(
+        [*FFMPEG, "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", size, "-r", str(FPS), "-i", "-", *SMALL, path],
+        stdin=subprocess.PIPE,
+    ) as made:
         for t in np.arange(SECONDS * FPS) / FPS:
             frame = frames[next(part for part, since, until in PARTS if since <= t < until)]
             for mark in (FLASH, SECONDS - 3.0):
@@ -115,59 +125,127 @@ def session(n: int, who: str, which: str, condition: str, topic: str, answers: t
         (folder / name).write_text(json.dumps(value, indent=2))
 
     def clock(at: float) -> dict:
-        return {"wall_ns": began * 1_000_000 + int(at * 1e9), "device_us": device0 + int(at * 1e6), "uncertainty_ns": 20_000}
+        return {
+            "wall_ns": began * 1_000_000 + int(at * 1e9),
+            "device_us": device0 + int(at * 1e6),
+            "uncertainty_ns": 20_000,
+        }
 
     video(folder / "screen.mov", shown)
     samples, missing, lasted = gaze(folder / "gaze" / "gaze.h5", rng, shown, device0)
     summary = {
-        "n_samples": samples, "n_missing": missing, "missing_pct": 100 * missing / samples,
-        "effective_rate_hz": 60.0, "duration_s": lasted, "status": "complete", "n_unsaved": 0,
+        "n_samples": samples,
+        "n_missing": missing,
+        "missing_pct": 100 * missing / samples,
+        "effective_rate_hz": 60.0,
+        "duration_s": lasted,
+        "status": "complete",
+        "n_unsaved": 0,
     }
     save("gaze/recording_meta.json", {"device": DEVICE, "clock_start": clock(0)})
     save("gaze/clock_end.json", clock(SECONDS))
     save("gaze/summary.json", summary)
     ids = {"participant": who, "session": which}
-    save("metadata.json", {
-        "schema": 1, **ids, "created_unix_ms": began, "ended_unix_ms": began + SECONDS * 1000, "simulated": "synthetic",
-        "capture": {"gaze": "tobii", "video": "1080p"}, "viewing_distance_cm": 65.0, "display_px": list(SIZE), "device": DEVICE,
-        "config": {"quality": {"max_accuracy_deg": 1.0, "max_data_loss_pct": 20.0, "max_drift_ms": 5.0, "foreground_stale_s": 30.0}},
-        "flash_start_ns": [clock(FLASH + i / 10)["wall_ns"] for i in range(6)],
-        "flash_end_ns": [clock(SECONDS - 3 + i / 10)["wall_ns"] for i in range(6)], "gaze_summary": summary,
-    })
+    save(
+        "metadata.json",
+        {
+            "schema": 1,
+            **ids,
+            "created_unix_ms": began,
+            "ended_unix_ms": began + SECONDS * 1000,
+            "simulated": "synthetic",
+            "capture": {"gaze": "tobii", "video": "1080p"},
+            "viewing_distance_cm": 65.0,
+            "display_px": list(SIZE),
+            "device": DEVICE,
+            "config": {
+                "quality": {
+                    "max_accuracy_deg": 1.0,
+                    "max_data_loss_pct": 20.0,
+                    "max_drift_ms": 5.0,
+                    "foreground_stale_s": 30.0,
+                }
+            },
+            "flash_start_ns": [clock(FLASH + i / 10)["wall_ns"] for i in range(6)],
+            "flash_end_ns": [clock(SECONDS - 3 + i / 10)["wall_ns"] for i in range(6)],
+            "gaze_summary": summary,
+        },
+    )
     for name, at in (("calibration.json", -60), ("validation_post.json", SECONDS + 30)):
         eyes = {
-            side: {"accuracy_deg": round(rng.uniform(0.35, 0.7), 2), "precision_rms_s2s_deg": 0.1, "precision_std_deg": 0.1, "data_loss_pct": 0.0}
+            side: {
+                "accuracy_deg": round(rng.uniform(0.35, 0.7), 2),
+                "precision_rms_s2s_deg": 0.1,
+                "precision_std_deg": 0.1,
+                "data_loss_pct": 0.0,
+            }
             for side in ("left", "right")
         }
-        save(name, {
-            **ids, **eyes, "timestamp_unix_ms": began + at * 1000, "device": DEVICE, "viewing_distance_cm": 65.0,
-            "display": {"name": "Display", "width_mm": 597.0, "height_mm": 336.0, "scale": 1.0},
-            "settings": {"simulated": True, "source": "synthetic", "max_accuracy_deg": 1.0}, "targets": [], "attempts": 1, "accepted": True,
-        })
-    (folder / "foreground.jsonl").write_text("".join(
-        json.dumps({"unix_ms": began + int(at * 1000), "app_name": APPS[part][0], "bundle_id": APPS[part][1]}) + "\n"
-        for part, since, until in PARTS for at in np.arange(since, until, 10.0)
-    ))
+        save(
+            name,
+            {
+                **ids,
+                **eyes,
+                "timestamp_unix_ms": began + at * 1000,
+                "device": DEVICE,
+                "viewing_distance_cm": 65.0,
+                "display": {"name": "Display", "width_mm": 597.0, "height_mm": 336.0, "scale": 1.0},
+                "settings": {"simulated": True, "source": "synthetic", "max_accuracy_deg": 1.0},
+                "targets": [],
+                "attempts": 1,
+                "accepted": True,
+            },
+        )
+    (folder / "foreground.jsonl").write_text(
+        "".join(
+            json.dumps({"unix_ms": began + int(at * 1000), "app_name": APPS[part][0], "bundle_id": APPS[part][1]})
+            + "\n"
+            for part, since, until in PARTS
+            for at in np.arange(since, until, 10.0)
+        )
+    )
     plan = STUDY["plan"]
-    save("studygaze-study.json", {
-        **ids, "studyName": STUDY["name"], "plan": plan, "condition": condition, "taskId": topic, "role": "participant",
-        "requested": {"browser": False, "replay": False, "codegrits": False, "gaze": "tobii"},
-    })
+    save(
+        "studygaze-study.json",
+        {
+            **ids,
+            "studyName": STUDY["name"],
+            "plan": plan,
+            "condition": condition,
+            "taskId": topic,
+            "role": "participant",
+            "requested": {"browser": False, "replay": False, "codegrits": False, "gaze": "tobii"},
+        },
+    )
     lines = []
     for survey in plan["surveys"]:
         given = answers[2:] if survey["id"] == "results" else answers[:2]
-        lines.append({
-            "v": 6, "source": "studytrace-questionnaires", "seq": len(lines), "ts": f"2026-12-21T{8 + n // 2:02}:{15 * (n % 2) + 5:02}:00.000Z",
-            "type": "survey_response", "participantId": who, "sessionId": f"{who}-{which}",
-            "payload": {
-                "instrumentId": survey["id"], "instrumentVersion": survey["version"], "instrumentHash": survey["sha256"], "timing": survey["timing"],
-                "responses": {item["id"]: value for item, value in zip(survey["items"], given, strict=True)},
-                **({} if survey["id"] == "results" else {"msToComplete": 21_000, "score": None}),
-            },
-        })
+        lines.append(
+            {
+                "v": 6,
+                "source": "studytrace-questionnaires",
+                "seq": len(lines),
+                "ts": f"2026-12-21T{8 + n // 2:02}:{15 * (n % 2) + 5:02}:00.000Z",
+                "type": "survey_response",
+                "participantId": who,
+                "sessionId": f"{who}-{which}",
+                "payload": {
+                    "instrumentId": survey["id"],
+                    "instrumentVersion": survey["version"],
+                    "instrumentHash": survey["sha256"],
+                    "timing": survey["timing"],
+                    "responses": {item["id"]: value for item, value in zip(survey["items"], given, strict=True)},
+                    **({} if survey["id"] == "results" else {"msToComplete": 21_000, "score": None}),
+                },
+            }
+        )
     (folder / "questionnaires.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
     for step in ("timeline", "fixations", "replay"):  # the recorder's own steps after a recording
-        subprocess.run([sys.executable, "-m", "studytrace.cli", step, who, which, "--root", OUT], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(
+            [sys.executable, "-m", "studytrace.cli", step, who, which, "--root", OUT],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
     replay = folder / "derived" / "gaze-replay.mp4"
     subprocess.run([*FFMPEG, "-i", replay, *SMALL, folder / "small.mp4"], check=True)
     (folder / "small.mp4").replace(replay)

@@ -8,7 +8,7 @@ manifest is the freeze: its commit fixes the date, and anyone later given the
 files can rerun `check` to confirm they are the ones that were frozen.
 
     write   hash the materials and write the manifest. Refuses if a
-            `TODO-BEFORE-FREEZE:` line remains, if the TERN build has
+            `TODO-BEFORE-FREEZE:` line remains, if the StudyCode build has
             uncommitted changes, or if a manifest already exists.
     check   rehash and compare. Exits 1 and names every file that changed,
             disappeared or appeared, and fails if the instrument paths
@@ -116,7 +116,9 @@ def instrument_problems(instrument: dict) -> list[str]:
     problems = []
     empty = hashlib.sha256(b"").hexdigest()
     if instrument["uncommittedDiffSha256"] != empty:
-        problems.append("the TERN build has uncommitted changes; commit them first")
+        problems.append(
+            "the StudyCode build has uncommitted changes; commit them first"
+        )
     if instrument["untrackedFiles"]:
         problems.append(
             "untracked files under the instrument paths: "

@@ -173,7 +173,7 @@ def apply_catalog_measures(protocol: dict) -> list[str]:
                     "contentPolicy": "metadata-only",
                 },
             )
-        elif instrument == "tern" and "tern" not in instruments:
+        elif instrument == "studycode" and "studycode" not in instruments:
             problems.append(
                 "Editor outcomes require a declared StudyCode capture configuration."
             )

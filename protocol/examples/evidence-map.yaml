@@ -22,14 +22,14 @@ studies:
       - id: elapsed
         construct: completion-time
         definition: Session elapsed time, including pauses
-        instrument: tern
+        instrument: studycode
         datasetFields: [session_timer_ended.actualDurationMs]
         analysisRecipe: null
     analysisAssumptions: null
     limitations: null
     captureRequirements:
       - measureId: elapsed
-        producer: tern
+        producer: studycode
         eventTypes: [session_timer_ended]
         availability: available
 relations:

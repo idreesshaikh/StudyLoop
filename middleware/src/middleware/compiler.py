@@ -31,7 +31,7 @@ SECTIONS: tuple[str, ...] = (
 )
 
 VALID_INSTRUMENTS: frozenset[str] = frozenset(
-    {"tern", "metrics", "agentCapture", "taskHarness"}
+    {"studycode", "metrics", "agentCapture", "taskHarness"}
 )
 
 
@@ -465,16 +465,16 @@ def _manual_questions(manual_patch: dict, moves: list[dict]) -> list[dict]:
     ]
 
 
-def _stated_tern_minutes(moves: list[dict]) -> bool:
+def _stated_studycode_minutes(moves: list[dict]) -> bool:
     return any(
         move.get("status") == "accepted"
-        and (move.get("patch") or {}).get("name") in ("tern", "taskTimer")
+        and (move.get("patch") or {}).get("name") in ("studycode", "taskTimer")
         and _explicit_minutes((move.get("patch") or {}).get("config")) is not None
         for move in moves
     )
 
 
-def _sync_tern_session_minutes(
+def _sync_studycode_session_minutes(
     draft: dict, moves: list[dict], slot_minutes: int | None
 ) -> None:
     """An accepted duration slot also sizes a StudyCode config the researcher left open
@@ -482,18 +482,20 @@ def _sync_tern_session_minutes(
     instrument itself is left alone."""
     if slot_minutes is None:
         return
-    tern = (draft.get("instruments") or {}).get("tern")
-    if not isinstance(tern, dict) or not isinstance(tern.get("session"), dict):
+    studycode = (draft.get("instruments") or {}).get("studycode")
+    if not isinstance(studycode, dict) or not isinstance(
+        studycode.get("session"), dict
+    ):
         return
     for move in moves:
         patch = move.get("patch") or {}
         if (
             move.get("status") == "accepted"
-            and patch.get("name") == "tern"
+            and patch.get("name") == "studycode"
             and _explicit_minutes(patch.get("config")) is not None
         ):
             return
-    tern["session"]["durationMinutes"] = slot_minutes
+    studycode["session"]["durationMinutes"] = slot_minutes
 
 
 def _apply_instrument_moves(
@@ -528,7 +530,7 @@ def _apply_instrument_moves(
             # is captured by the real StudyCode instrument; repair the legacy shape
             # at compile time and keep the warning visible to the caller.
             if name == "taskTimer":
-                name = "tern"
+                name = "studycode"
                 config = default_capture_instrument(
                     _session_minutes_from_config(config, default=session_minutes or 45)
                 )
@@ -536,21 +538,21 @@ def _apply_instrument_moves(
                     "A task timer is not a capture tool, so the standard StudyCode "
                     "capture was used instead."
                 )
-            elif name == "tern":
-                config, config_warnings = _normalise_tern_config(
+            elif name == "studycode":
+                config, config_warnings = _normalise_studycode_config(
                     config, default_minutes=session_minutes or 45
                 )
                 warnings.extend(config_warnings)
             elif name not in VALID_INSTRUMENTS:
                 warnings.append(
                     f"Left out {name!r}: it is not a capture tool this platform "
-                    "supports (use tern, metrics, agentCapture, or taskHarness)."
+                    "supports (use studycode, metrics, agentCapture, or taskHarness)."
                 )
                 continue
             instruments[name] = config
         elif op == "reconfigure":
             if name == "taskTimer":
-                name = "tern"
+                name = "studycode"
                 warnings.append(
                     "A task timer is not a capture tool, so its setting was "
                     "applied to the standard StudyCode capture."
@@ -576,7 +578,7 @@ def _apply_instrument_moves(
                 # move both, or the protocol advertises two different lengths and
                 # the next compile resets the top-level copy.
                 if (
-                    name == "tern"
+                    name == "studycode"
                     and path == ["session", "durationMinutes"]
                     and isinstance(draft.get("session"), dict)
                 ):
@@ -604,7 +606,7 @@ def _session_minutes_from_config(config: object, default: int = 45) -> int:
     return found if found is not None else default
 
 
-def _normalise_tern_config(
+def _normalise_studycode_config(
     config: object, default_minutes: int = 45
 ) -> tuple[dict, list[str]]:
     """
@@ -1450,10 +1452,12 @@ def compile_moves(
                     **instantiated["protocol"]["instruments"],
                     **(draft.get("instruments") or {}),
                 }
-            tern = (draft.get("instruments") or {}).get("tern")
-            if isinstance(tern, dict) and isinstance(tern.get("session"), dict):
+            studycode = (draft.get("instruments") or {}).get("studycode")
+            if isinstance(studycode, dict) and isinstance(
+                studycode.get("session"), dict
+            ):
                 # Participants' countdown reads StudyCode's copy of the session length.
-                tern["session"]["durationMinutes"] = params["sessionMinutes"]
+                studycode["session"]["durationMinutes"] = params["sessionMinutes"]
         elif patch.get("manual") and patch.get("design") == "within-subjects":
             draft["participants"]["counterbalanced"] = patch.get(
                 "counterbalanced", True
@@ -1625,18 +1629,18 @@ def compile_moves(
         warnings.extend(_template_supplied_notes(template_id, skeleton, draft, stated))
     if text_minutes is not None:
         draft.setdefault("session", {})["durationMinutes"] = text_minutes
-    _sync_tern_session_minutes(draft, moves, slot_minutes)
+    _sync_studycode_session_minutes(draft, moves, slot_minutes)
     if (
         slot_minutes is None
-        and not _stated_tern_minutes(moves)
+        and not _stated_studycode_minutes(moves)
         and _manual_session_minutes(manual_patch) is None
     ):
-        tern_session = ((draft.get("instruments") or {}).get("tern") or {}).get(
-            "session"
-        )
+        studycode_session = (
+            (draft.get("instruments") or {}).get("studycode") or {}
+        ).get("session")
         assumed = (draft.get("session") or {}).get("durationMinutes")
-        if assumed is None and isinstance(tern_session, dict):
-            assumed = tern_session.get("durationMinutes")
+        if assumed is None and isinstance(studycode_session, dict):
+            assumed = studycode_session.get("durationMinutes")
         if assumed == 45:
             warnings.append("Visit length was not stated, so 45 minutes was assumed")
 

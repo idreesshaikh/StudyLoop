@@ -159,7 +159,7 @@ def test_the_recorded_analysis_runs_on_data_of_that_design(ident):
                 "condition": condition,
                 "ts": "2026-10-08T12:00:00Z",
                 "flags": [],
-                "source": "tern",
+                "source": "studycode",
             }
             payloads = [
                 ("task_outcome", {"firstGreenMs": 1000 + 10 * shift, "passed": True}),

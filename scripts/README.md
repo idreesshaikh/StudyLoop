@@ -49,8 +49,8 @@ git-ignored folders.
 The AI-use calibration measures how often StudyCode's AI-use signals are right.
 Its materials stay private; only their hashes are committed
 (`docs/calibration-freeze.json`), so these scripts stay where the frozen
-procedure names them. They were frozen before the rename and still call the
-extension by its former name, TERN:
+procedure names them. StudyCode and these scripts changed after that, so freeze
+again before the first session:
 
 | Script | What it does |
 |---|---|

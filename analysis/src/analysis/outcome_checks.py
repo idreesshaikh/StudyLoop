@@ -273,7 +273,7 @@ def _unit_problem(rows, protocol, source):
         # Only StudyCode keeps a full recording on the participant's computer.
         kept = (
             " The participant’s computer keeps the full recording, to import in Run."
-            if source == "tern"
+            if source == "studycode"
             else ""
         )
         return "sequence", f"Some events were recorded but never arrived.{kept}"
@@ -304,7 +304,7 @@ def check_outcome_capture(protocol: dict, rows: list[dict]) -> dict:
         # Sessions StudyGaze records: for its own measures, and for questionnaires it
         # asks itself.
         in_studygaze = measure.get("analysisRecipe") == "gaze-by-condition" or (
-            survey_source(protocol) != "tern"
+            survey_source(protocol) != "studycode"
             and any(
                 survey["id"] == measure.get("instrument")
                 for survey in protocol.get("instruments", {}).get("surveys", [])

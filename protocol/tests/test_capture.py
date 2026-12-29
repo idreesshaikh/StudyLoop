@@ -13,7 +13,7 @@ def protocol_doc(**overrides):
         "participants": {"planned": 2, "design": "within-subjects"},
         "session": {"durationMinutes": 45},
         "instruments": {
-            "tern": {"session": {"durationMinutes": 45}},
+            "studycode": {"session": {"durationMinutes": 45}},
             "metrics": {"metricSet": "cognitive-load-9"},
         },
     }
@@ -33,7 +33,7 @@ def test_manifest_has_shared_join_keys_and_no_content():
 
     assert manifest["sessionId"] == "s-test"
     assert manifest["taskId"]
-    assert manifest["producers"]["tern"]["state"] == "enabled"
+    assert manifest["producers"]["studycode"]["state"] == "enabled"
     assert manifest["producers"]["metrics"]["state"] == "external-required"
     assert "sourceCode" not in str(manifest)
 
@@ -41,7 +41,7 @@ def test_manifest_has_shared_join_keys_and_no_content():
 def test_unsupported_agent_is_explicit():
     protocol = protocol_doc(
         instruments={
-            "tern": {},
+            "studycode": {},
             "agentCapture": {"adapter": "copilot", "required": True},
         }
     )

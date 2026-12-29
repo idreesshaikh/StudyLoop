@@ -40,7 +40,6 @@ from middleware.route_helpers import (
     DEFAULT_SOURCE,
     _event_json,
     _gap_summary,
-    canonical_source,
 )
 from middleware.routes.deps import ApiDeps
 from middleware.schemas import (
@@ -48,6 +47,7 @@ from middleware.schemas import (
     StudyEventIn,
 )
 from middleware.studygaze_import import ROWS_PER_INSERT, add_export, read_export
+from protocol import names
 
 log = logging.getLogger("middleware.app")
 
@@ -68,7 +68,7 @@ def _event_row(
         flags.append("task-mismatch")
     return {
         "session_id": e.sessionId,
-        "source": canonical_source(e.source or batch_source or DEFAULT_SOURCE),
+        "source": names.source(e.source or batch_source or DEFAULT_SOURCE),
         "seq": e.seq,
         "participant_id": participant,
         "condition": condition,

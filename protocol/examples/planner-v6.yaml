@@ -20,7 +20,7 @@ session:
   durationMinutes: 45
   taskDescription: Matched maintenance tasks under two recorded tool versions.
 instruments:
-  tern:
+  studycode:
     session:
       durationMinutes: 45
     fatigue:

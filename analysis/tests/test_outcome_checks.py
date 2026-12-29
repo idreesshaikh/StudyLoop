@@ -16,7 +16,7 @@ def protocol():
         "participants": {"design": "within-subjects"},
         "tasks": [{"id": "bug"}],
         "instruments": {
-            "tern": {},
+            "studycode": {},
             "taskHarness": {"enabled": True},
             "surveys": [survey],
         },
@@ -104,7 +104,7 @@ def test_disabled_producer_and_custom_contract_abstention(protocol):
 def test_no_data_is_distinct_from_missing_inputs(protocol):
     assert outcome(protocol, [])["status"] == "not-observed"
     assert (
-        outcome(protocol, [event(source="tern", kind="session_start")])["status"]
+        outcome(protocol, [event(source="studycode", kind="session_start")])["status"]
         == "missing"
     )
     protocol["measures"] = []
@@ -171,7 +171,7 @@ def test_conflicting_identity_duplicates_and_incomplete_pairs(protocol):
 def survey_event(protocol, **payload):
     survey = protocol["instruments"]["surveys"][0]
     return event(
-        source="tern",
+        source="studycode",
         kind="survey_response",
         instrumentId=survey["id"],
         instrumentVersion=survey["version"],
@@ -243,7 +243,7 @@ def test_answers_are_missing_only_where_they_were_asked_for(protocol):
             "analysisRecipe": "typed-measures",
         }
     ]
-    other = event(source="tern", kind="session_end")
+    other = event(source="studycode", kind="session_end")
     other = {**other, "sessionId": "other", "taskId": "feature"}
     result = outcome(protocol, [survey_event(protocol), other])
     assert (result["observedUnits"], result["checkedUnits"]) == (1, 1)
@@ -307,7 +307,7 @@ def test_missing_and_repeated_events_promise_nothing_that_does_not_exist(protoco
         fields=["survey_response.score"],
         analysisRecipe="typed-measures",
     )
-    gap = event(source="tern", kind="survey_response", seq=3)
+    gap = event(source="studycode", kind="survey_response", seq=3)
     editor = problem(outcome(protocol, [gap]), "sequence")
     assert "computer" in editor and "import in Run" in editor
     assert "import" not in late + twice

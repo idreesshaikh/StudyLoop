@@ -50,7 +50,7 @@ PRODUCER_STATES = (
 )
 
 _PRODUCER_SOURCES = {
-    "tern": "tern",
+    "studycode": "studycode",
     "metrics": "metrics",
     "agent-capture": "agent-capture",
     "workspace-snapshot": "workspace-snapshot",
@@ -118,7 +118,7 @@ def _configured_state(config: Any, executor: str) -> str:
         return "unavailable"
     if config.get("enabled") is False:
         return "disabled"
-    return "enabled" if executor == "tern" else "external-required"
+    return "enabled" if executor == "studycode" else "external-required"
 
 
 def privacy_policy(protocol: dict) -> dict:
@@ -189,8 +189,7 @@ def study_recorders(protocol: dict) -> list[str]:
 #: What StudyCode records, and the runners that work on its sessions. Questionnaires
 #: are not among them: StudyGaze asks them in a study without StudyCode.
 STUDYCODE_INSTRUMENTS = (
-    "tern",
-    "kite",
+    "studycode",
     "metrics",
     "agentCapture",
     "taskHarness",
@@ -216,7 +215,7 @@ STUDYGAZE_SURVEYS = "studytrace-questionnaires"
 
 def survey_source(protocol: dict) -> str:
     """Who asks the questionnaires: StudyCode if the study uses it, else StudyGaze."""
-    return "tern" if uses_studycode(protocol) else STUDYGAZE_SURVEYS
+    return "studycode" if uses_studycode(protocol) else STUDYGAZE_SURVEYS
 
 
 def recorder_name(name: str) -> str:
@@ -230,26 +229,24 @@ def producer_capabilities(protocol: dict) -> dict[str, dict]:
     metrics = instruments.get("metrics", capture.get("metrics"))
     agent = instruments.get("agentCapture")
     harness = instruments.get("taskHarness", capture.get("taskHarness"))
-    tern = instruments.get("tern")
-    if tern is None and protocol.get("protocolVersion", 1) <= 3:
-        tern = instruments.get("kite")
+    studycode = instruments.get("studycode")
 
     producers: dict[str, dict] = {}
-    tern_state = _configured_state(tern, "tern")
-    producers["tern"] = {
-        "source": "tern",
+    studycode_state = _configured_state(studycode, "studycode")
+    producers["studycode"] = {
+        "source": "studycode",
         **_status(
-            tern_state,
+            studycode_state,
             "StudyCode applies this configuration in the editor",
-            configured=tern is not None,
+            configured=studycode is not None,
         ),
         "executor": "StudyCode extension",
         "capabilities": {
             "cognitive": _capability(
-                tern_state, "experience sampling and stuck probes"
+                studycode_state, "experience sampling and stuck probes"
             ),
             "editor_lifecycle": _capability(
-                tern_state, "editor telemetry and inline AI lifecycle"
+                studycode_state, "editor telemetry and inline AI lifecycle"
             ),
         },
     }
@@ -441,7 +438,7 @@ def required_producers(
     producers = producers or producer_capabilities(protocol)
     # StudyCode is the live participant boundary when it is configured. All other
     # producers remain optional until the researcher marks them required.
-    required = ["tern"] if producers["tern"]["configured"] else []
+    required = ["studycode"] if producers["studycode"]["configured"] else []
     instruments = protocol.get("instruments") or {}
     for producer, config_key in (
         ("metrics", "metrics"),

@@ -41,7 +41,7 @@ from protocol.versioning import provenance
 
 INSTRUMENTS = {
     "taskHarness": "Task tests",
-    "tern": "StudyCode, the editor extension",
+    "studycode": "StudyCode, the editor extension",
     "metrics": "Code metrics",
     "agentCapture": "Agent hooks and transcripts",
 }

@@ -104,8 +104,8 @@ def test_a_session_is_assigned_a_task_and_the_editor_receives_it(client):
     assert block["of"] >= 1
 
     settings = config["settings"]
-    assert settings["tern.session.taskId"] == block["taskId"]
-    assert settings["tern.condition"] == block["condition"]
+    assert settings["studycode.session.taskId"] == block["taskId"]
+    assert settings["studycode.condition"] == block["condition"]
 
 
 def test_events_come_back_attributable_to_the_task(client):
@@ -119,7 +119,7 @@ def test_events_come_back_attributable_to_the_task(client):
     r = client.post(
         "/ingest/events",
         json={
-            "source": "tern",
+            "source": "studycode",
             "events": [
                 {
                     "sessionId": "s-1",
@@ -227,7 +227,7 @@ def test_redeeming_again_after_assignment_uses_one_condition_everywhere(client):
     config = again["captureConfig"]
     condition = config["block"]["condition"]
     assert again["condition"] == condition
-    assert config["settings"]["tern.condition"] == condition
+    assert config["settings"]["studycode.condition"] == condition
     assert config["sessionManifest"]["condition"] == condition
     assert condition != first["condition"]
     assert _capture_config(client, cred, "s-2")["block"] == config["block"]

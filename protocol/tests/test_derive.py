@@ -5,20 +5,23 @@ from protocol.derive import derive_agent_hooks, derive_overlay_settings
 from protocol.errors import ProtocolError
 
 
-def test_tern_configuration_carries_identity_and_declared_probes(pilot):
+def test_studycode_configuration_carries_identity_and_declared_probes(pilot):
     settings = derive_overlay_settings(pilot, "P01", "ai-assisted")
-    assert settings["tern.participantId"] == "P01"
-    assert settings["tern.condition"] == "ai-assisted"
-    assert settings["tern.fatigue.intervalMinutes"] == 15
-    assert settings["tern.stuck.languages"] == ["python"]
-    assert settings["tern.session.durationMinutes"] == 45
-    assert settings["tern.output.httpEndpoint"] == "http://127.0.0.1:8000/ingest/events"
-    assert settings["tern.ideHealth.enabled"] is False
-    assert settings["tern.ideHealth.debounceSeconds"] == 10
-    assert settings["tern.comprehensionProbe.enabled"] is True
-    assert settings["tern.comprehensionProbe.cadence"] == "every-chunk"
-    assert settings["tern.comprehensionProbe.sampleRate"] == 1
-    assert settings["tern.comprehensionProbe.probeTypes"] == [
+    assert settings["studycode.participantId"] == "P01"
+    assert settings["studycode.condition"] == "ai-assisted"
+    assert settings["studycode.fatigue.intervalMinutes"] == 15
+    assert settings["studycode.stuck.languages"] == ["python"]
+    assert settings["studycode.session.durationMinutes"] == 45
+    assert (
+        settings["studycode.output.httpEndpoint"]
+        == "http://127.0.0.1:8000/ingest/events"
+    )
+    assert settings["studycode.ideHealth.enabled"] is False
+    assert settings["studycode.ideHealth.debounceSeconds"] == 10
+    assert settings["studycode.comprehensionProbe.enabled"] is True
+    assert settings["studycode.comprehensionProbe.cadence"] == "every-chunk"
+    assert settings["studycode.comprehensionProbe.sampleRate"] == 1
+    assert settings["studycode.comprehensionProbe.probeTypes"] == [
         "predict-output",
         "locate-change",
     ]
@@ -28,12 +31,12 @@ def test_task_expected_minutes_do_not_shorten_the_session_countdown(pilot):
     """task.minutes is expected working time, not a second session cap."""
     protocol = json.loads(json.dumps(pilot))
     protocol["session"]["durationMinutes"] = 180
-    protocol["instruments"]["tern"]["session"]["durationMinutes"] = 180
+    protocol["instruments"]["studycode"]["session"]["durationMinutes"] = 180
     settings = derive_overlay_settings(
         protocol, "P01", "ai-assisted", task={"id": "maintenance", "minutes": 90}
     )
-    assert settings["tern.session.taskId"] == "maintenance"
-    assert settings["tern.session.durationMinutes"] == 180
+    assert settings["studycode.session.taskId"] == "maintenance"
+    assert settings["studycode.session.durationMinutes"] == 180
 
 
 def test_every_derived_key_is_a_real_extension_setting(pilot, repo_root):
@@ -56,13 +59,13 @@ def test_ide_health_omitted_when_not_declared(pilot_doc, write_protocol):
     """
     from protocol.loader import load_protocol
 
-    del pilot_doc["instruments"]["tern"]["ideHealth"]
-    del pilot_doc["instruments"]["tern"]["comprehensionProbe"]
+    del pilot_doc["instruments"]["studycode"]["ideHealth"]
+    del pilot_doc["instruments"]["studycode"]["comprehensionProbe"]
     proto = load_protocol(write_protocol(pilot_doc))
     settings = derive_overlay_settings(proto, "P01", "unassisted")
-    assert "tern.ideHealth.enabled" not in settings
-    assert "tern.ideHealth.debounceSeconds" not in settings
-    assert "tern.comprehensionProbe.enabled" not in settings
+    assert "studycode.ideHealth.enabled" not in settings
+    assert "studycode.ideHealth.debounceSeconds" not in settings
+    assert "studycode.comprehensionProbe.enabled" not in settings
 
 
 def test_unknown_condition_is_rejected(pilot):

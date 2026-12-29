@@ -165,7 +165,7 @@ def test_a_session_beside_studycodes_counts_once(paired):
     sent = client.post(
         "/ingest/events",
         json={
-            "source": "tern",
+            "source": "studycode",
             "events": [
                 {
                     "sessionId": "S1",
@@ -208,7 +208,7 @@ def test_only_an_accepted_suggestion_is_ai_use(paired):
         }
         sent = client.post(
             "/ingest/events",
-            json={"source": "tern", "events": [event]},
+            json={"source": "studycode", "events": [event]},
             headers=who["headers"],
         )
         assert sent.status_code == 200, sent.text

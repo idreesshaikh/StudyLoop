@@ -30,7 +30,9 @@ ROLES: dict[str, str] = {
 }
 
 # Instruments the catalog captures without a questionnaire.
-AUTOMATIC_INSTRUMENTS = frozenset({"tern", "taskHarness", "agentCapture", "metrics"})
+AUTOMATIC_INSTRUMENTS = frozenset(
+    {"studycode", "taskHarness", "agentCapture", "metrics"}
+)
 
 CAPTURE_STATUSES = (
     "automatic",  # StudyCode, the task harness, agent capture or code metrics

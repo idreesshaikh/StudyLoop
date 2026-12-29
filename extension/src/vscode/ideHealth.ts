@@ -9,7 +9,7 @@ import {
  *
  * Subscribes to onDidChangeDiagnostics to capture error/warning counts,
  * and provides a method for the task harness to signal build/test invocations.
- * Gated by the effective tern.ideHealth.enabled flag (checked at
+ * Gated by the effective studycode.ideHealth.enabled flag (checked at
  * session start, never mid-session  -  wall #6).
  */
 export class VscodeIdeHealthAdapter implements vscode.Disposable {

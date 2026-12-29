@@ -96,7 +96,7 @@ const TOKEN_LABELS: Record<string, string> = {
   session: "Session",
   output: "Output",
   metrics: "Code metrics",
-  tern: "StudyCode",
+  studycode: "StudyCode",
   "agent-capture": "Coding agents",
   "workspace-snapshot": "Workspace snapshots",
   "participant-git": "Git history",

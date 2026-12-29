@@ -18,14 +18,6 @@ opens VS Code, and a line to paste into **StudyCode: Connect to Study** if the l
 does nothing. To send only the link, choose **Copy link only** in the row's **⋯**
 menu.
 
-!!! warning "Check which StudyCode build you send"
-    The latest release, `v1.0.1`, is still StudyCode's predecessor TERN. VS Code
-    lists it as **TERN: Telemetry for Engineering & Reasoning Norms**, its commands
-    start with **TERN:**, and it has neither the task-folder download nor
-    **Disconnect from Study**. Until StudyCode 1.0.0 is released, send a VSIX built
-    from the current source instead of the release the invitation links to; see
-    [Build StudyCode from source](#build-studycode-from-source).
-
 ## What happens when they connect
 
 StudyCode redeems the link, shows the consent statement written from your protocol and

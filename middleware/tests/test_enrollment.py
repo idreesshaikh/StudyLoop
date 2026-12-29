@@ -6,7 +6,7 @@ PROTOCOL = {
     "participants": {"planned": 8},
     "session": {"durationMinutes": 60},
     "instruments": {
-        "tern": {
+        "studycode": {
             "stuck": {"enabled": True, "thresholdSeconds": 90},
             "output": {"httpEndpoint": "http://x/ingest/events"},
         }
@@ -18,8 +18,8 @@ def test_build_capture_config_carries_derived_overlay_settings():
     cfg = enrollment.build_capture_config(PROTOCOL, "P03", "ai-assisted")
     assert cfg["producer"] == "overlay"
     assert cfg["captureConfigVersion"] == enrollment.capture_config_version(PROTOCOL)
-    assert cfg["settings"]["tern.participantId"] == "P03"
-    assert cfg["settings"]["tern.stuck.enabled"] is True
+    assert cfg["settings"]["studycode.participantId"] == "P03"
+    assert cfg["settings"]["studycode.stuck.enabled"] is True
 
 
 def test_capture_config_states_its_blocks_condition_everywhere():
@@ -28,7 +28,7 @@ def test_capture_config_states_its_blocks_condition_everywhere():
     crossover = {**PROTOCOL, "participants": {"design": "within-subjects"}}
     second = {"index": 1, "of": 2, "taskId": "task", "condition": "unassisted"}
     cfg = enrollment.build_capture_config(crossover, "P01", "ai-assisted", block=second)
-    assert cfg["settings"]["tern.condition"] == "unassisted"
+    assert cfg["settings"]["studycode.condition"] == "unassisted"
     assert cfg["sessionManifest"]["condition"] == "unassisted"
 
 
@@ -79,7 +79,7 @@ def test_consent_statement_names_only_what_the_study_records():
     off = {
         **PROTOCOL,
         "instruments": {
-            "tern": {"enabled": False},
+            "studycode": {"enabled": False},
             "agentCapture": {"enabled": False},
         },
     }
@@ -113,7 +113,7 @@ def test_consent_statement_states_paths_not_hashes():
 ALL_FOUR = {
     **PROTOCOL,
     "instruments": {
-        "tern": {
+        "studycode": {
             "stuck": {"enabled": True, "thresholdSeconds": 90},
             "behavior": {"enabled": True, "captureAiLifecycle": True},
             "ideHealth": {"enabled": True},
@@ -127,8 +127,16 @@ ALL_FOUR = {
 def test_build_capture_config_leg_summary_reflects_mint_overrides():
     overrides = {
         "toggles": [
-            {"instrument": "tern", "path": ["behavior", "enabled"], "value": False},
-            {"instrument": "tern", "path": ["ideHealth", "enabled"], "value": False},
+            {
+                "instrument": "studycode",
+                "path": ["behavior", "enabled"],
+                "value": False,
+            },
+            {
+                "instrument": "studycode",
+                "path": ["ideHealth", "enabled"],
+                "value": False,
+            },
             {"instrument": "metrics", "path": ["enabled"], "value": False},
             {"instrument": "metrics", "path": ["snapshot", "enabled"], "value": False},
             {
@@ -145,7 +153,7 @@ def test_build_capture_config_leg_summary_reflects_mint_overrides():
     assert by_leg[enrollment.LEG_BEHAVIORAL]["state"] == "disabled"
     assert by_leg[enrollment.LEG_METRICS]["state"] == "disabled"
     assert by_leg[enrollment.LEG_COGNITIVE]["state"] == "enabled"
-    assert cfg["settings"]["tern.participantId"] == "P03"
+    assert cfg["settings"]["studycode.participantId"] == "P03"
     baseline = enrollment.build_capture_config(ALL_FOUR, "P03", "ai-assisted")
     assert cfg["captureConfigVersion"] != baseline["captureConfigVersion"]
     assert cfg["sessionManifest"]["captureConfigVersion"] == cfg["captureConfigVersion"]
@@ -159,7 +167,7 @@ def test_build_capture_config_leg_summary_reflects_mint_overrides():
     effective = enrollment.apply_capture_overrides(ALL_FOUR, overrides)
     assert 'set to "metadata-only"' in enrollment.consent_statement(effective)
     assert cfg["sessionManifest"]["producers"] == cfg["producers"]
-    assert baseline["settings"]["tern.behavior.enabled"] is True
+    assert baseline["settings"]["studycode.behavior.enabled"] is True
     assert (
         next(
             t

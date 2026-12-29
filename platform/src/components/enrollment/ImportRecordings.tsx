@@ -127,7 +127,7 @@ export function ImportRecordings({
 /* Where a paired participant's own copy is. StudyCode keeps it in VS Code's storage for the extension
  * (extension.ts, dataDirectory) and its "Open Study Data Folder" command refuses while paired, so the
  * folder is named here. The file is named after the participant and the UTC time the session started. */
-const TERN_STORAGE = "globalStorage/idreesrazak.studycode/study-data";
+const STUDYCODE_STORAGE = "globalStorage/idreesrazak.studycode/study-data";
 export function RecordingWhere({ session }: { session: SessionStatus }) {
   const day = session.startedAt?.slice(0, 10);
   return (
@@ -147,9 +147,9 @@ export function RecordingWhere({ session }: { session: SessionStatus }) {
         <DialogBody>
           <dl className="flex flex-col gap-3 type-note">
             {[
-              ["macOS", `~/Library/Application Support/Code/User/${TERN_STORAGE}`],
-              ["Windows", `%APPDATA%\\Code\\User\\${TERN_STORAGE.replaceAll("/", "\\")}`],
-              ["Linux", `~/.config/Code/User/${TERN_STORAGE}`],
+              ["macOS", `~/Library/Application Support/Code/User/${STUDYCODE_STORAGE}`],
+              ["Windows", `%APPDATA%\\Code\\User\\${STUDYCODE_STORAGE.replaceAll("/", "\\")}`],
+              ["Linux", `~/.config/Code/User/${STUDYCODE_STORAGE}`],
             ].map(([system, path]) => (
               <div key={system} className="flex flex-col gap-0.5">
                 <dt className="text-text-muted">{system}</dt>

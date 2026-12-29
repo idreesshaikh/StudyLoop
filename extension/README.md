@@ -92,6 +92,4 @@ Checks include types, lint, formatting, and tests. Packaging produces an
 installable `.vsix`. See [development](docs/development.md),
 [validation](docs/validation.md), and [troubleshooting](docs/troubleshooting.md).
 
-Settings, commands and events keep the identifier `tern` (`tern.*`, event
-source `tern`), the name StudyLoop's protocols and stored data use for this
-extension. Code is available under the [MIT License](LICENSE).
+Code is available under the [MIT License](LICENSE).

@@ -4,14 +4,6 @@ Participants install StudyCode into VS Code once, then connect it to the study w
 link the researcher sends. StudyCode needs VS Code 1.134 or later, on your own
 computer: VS Code for the web cannot open the study folder.
 
-!!! note "Check which extension you have"
-    StudyCode 1.0.0 (`idreesrazak.studycode`) is the extension this guide
-    describes. Its predecessor TERN (`idreesrazak.tern`) is listed as **StudyLoop
-    Capture** or, in the `v1.0.1` release, **TERN: Telemetry for Engineering &
-    Reasoning Norms**. Its commands start with **StudyLoop:** or **TERN:**, and the
-    release has no **Disconnect from Study** command. Use the file your researcher sends, which they can
-    [build from source](../platform/give-participants-studycode.md#build-studycode-from-source).
-
 ## Install StudyCode
 
 1. **Get the file.** Use the `StudyCode.vsix` file your researcher sends.

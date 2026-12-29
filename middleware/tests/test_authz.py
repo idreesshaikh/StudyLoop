@@ -132,7 +132,7 @@ def test_dataset_exports_only_the_requested_studys_events_and_metrics(client, fo
         else list(csv.DictReader(io.StringIO(response.text)))
     )
     assert len(rows) == 2
-    assert {row["source"] for row in rows} == {"tern", "metrics"}
+    assert {row["source"] for row in rows} == {"studycode", "metrics"}
     assert {row["sessionId"] for row in rows} == {"bob-s1"}
     assert {row["participantId"] for row in rows} == {"B01"}
     assert all("taskId" in row and "schemaVersion" in row for row in rows)

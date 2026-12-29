@@ -4,11 +4,16 @@ All notable changes to StudyCode are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - Unreleased
+
+### Changed
+
+- Settings and commands start with `studycode.`, and events come from the source
+  `studycode`. It needs StudyLoop 1.2 or later.
+
 ## [1.0.0] - 2026-12-29
 
-The first release of StudyCode, the study framework's VS Code extension. It
-grew out of TERN, StudyLoop's participant extension, whose history is in this
-repository's git log.
+The first release of StudyCode, the study framework's VS Code extension.
 
 ### Added
 
@@ -29,9 +34,7 @@ repository's git log.
 
 ### Changed
 
-- The extension is `idreesrazak.studycode`, shown as StudyCode. Settings,
-  commands and events keep the identifier `tern`, which StudyLoop's protocols
-  and stored data use.
+- The extension is `idreesrazak.studycode`, shown as StudyCode.
 - `stuck_detected`, `stuck_response` and `hint_requested` record the file
   relative to the workspace, or as `external`, as the consent statement
   promises. They stored the full path on disk, which includes the

@@ -142,8 +142,8 @@ test('the sink writes numbered StudyEvent rows without paths into vscode/', () =
   assert.deepEqual(
     rows.map((r) => [r.seq, r.type, r.source, r.sessionId, r.participantId]),
     [
-      [0, 'cursor', 'tern', 'P44-S01', 'P44'],
-      [1, 'edit_burst', 'tern', 'P44-S01', 'P44'],
+      [0, 'cursor', 'studycode', 'P44-S01', 'P44'],
+      [1, 'edit_burst', 'studycode', 'P44-S01', 'P44'],
     ],
   );
   assert.deepEqual(rows[1].payload, { file: 'doc-1', charsAdded: 10 });

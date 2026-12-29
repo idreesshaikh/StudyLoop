@@ -12,18 +12,18 @@ const CFG: CaptureConfig = {
   captureConfigVersion: 'abc123',
   producer: 'overlay',
   settings: {
-    'tern.participantId': 'P01',
-    'tern.stuck.enabled': true,
-    'tern.behavior.captureClipboard': false,
+    'studycode.participantId': 'P01',
+    'studycode.stuck.enabled': true,
+    'studycode.behavior.captureClipboard': false,
   },
 };
 
-test('overlayFlags strips the tern prefix', () => {
+test('overlayFlags strips the studycode prefix', () => {
   const f = overlayFlags(CFG);
   assert.equal(f['participantId'], 'P01');
   assert.equal(f['stuck.enabled'], true);
   assert.equal(f['behavior.captureClipboard'], false);
-  assert.equal(Object.hasOwn(f, 'tern.participantId'), false);
+  assert.equal(Object.hasOwn(f, 'studycode.participantId'), false);
 });
 
 test('configChanged is true only when the version differs', () => {

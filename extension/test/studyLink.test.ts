@@ -16,18 +16,18 @@ test('disconnect is allowed with no session', () => {
 
 test('disconnect clears every pairing state key, including the locked overlay', () => {
   for (const k of [
-    'tern.paired',
-    'tern.pairedStudyId',
-    'tern.pairedParticipantId',
-    'tern.pairedCondition',
-    'tern.pairedIngestEndpoint',
-    'tern.serverUrl',
-    'tern.captureConfigVersion',
-    'tern.legs',
-    'tern.pendingConfigVersion',
-    'tern.sessionBlock',
-    'tern.sessionManifest',
-    'tern.lockedSettings',
+    'studycode.paired',
+    'studycode.pairedStudyId',
+    'studycode.pairedParticipantId',
+    'studycode.pairedCondition',
+    'studycode.pairedIngestEndpoint',
+    'studycode.serverUrl',
+    'studycode.captureConfigVersion',
+    'studycode.legs',
+    'studycode.pendingConfigVersion',
+    'studycode.sessionBlock',
+    'studycode.sessionManifest',
+    'studycode.lockedSettings',
   ]) {
     assert.ok(PAIRING_STATE_KEYS.includes(k), k);
   }

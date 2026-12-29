@@ -86,7 +86,7 @@ def test_health_does_not_reveal_the_server_filesystem(client):
 
 
 def test_ingest_is_idempotent_on_session_and_seq(client):
-    batch = {"source": "tern", "events": [event(i) for i in range(5)]}
+    batch = {"source": "studycode", "events": [event(i) for i in range(5)]}
     first = client.post("/ingest/events", json=batch).json()
     assert first == {"received": 5, "inserted": 5, "duplicates": 0, "flagged": 0}
 
@@ -106,11 +106,11 @@ def test_legacy_source_name_folds_into_one_stream(client):
     )
     client.post(
         "/ingest/events",
-        json={"source": "tern", "events": [event(i) for i in range(3, 6)]},
+        json={"source": "studycode", "events": [event(i) for i in range(3, 6)]},
     )
 
     report = client.get("/sessions/S1/gaps").json()
-    assert [s["source"] for s in report["sources"]] == ["tern"]
+    assert [s["source"] for s in report["sources"]] == ["studycode"]
     assert report["complete"] is True
 
     replay = client.post(
@@ -212,9 +212,9 @@ def test_dataset_joins_legs_on_one_timeline(client):
     client.post("/ingest/metrics", json=[metric_row(ts="2026-07-11T10:00:05+00:00")])
     rows = client.get("/studies/pilot-2026/dataset").json()["rows"]
     assert [r["source"] for r in rows] == [
-        "tern",
+        "studycode",
         "metrics",
-        "tern",
+        "studycode",
     ]
     assert all(
         r["participantId"] == "P01" and r["condition"] == "ai-assisted" for r in rows
@@ -260,7 +260,7 @@ def test_dataset_retains_collected_fields_after_toggle_disable(client):
     applied = client.post(
         "/studies/pilot-2026/enrollment/toggles",
         json={
-            "instrument": "tern",
+            "instrument": "studycode",
             "path": ["stuck", "enabled"],
             "value": False,
             "rationale": "quieter remainder of the pilot",
@@ -317,7 +317,7 @@ def test_event_type_filter(client):
 
 
 def test_session_event_pages_report_total_and_truncation(client):
-    batch = {"source": "tern", "events": [event(i) for i in range(12)]}
+    batch = {"source": "studycode", "events": [event(i) for i in range(12)]}
     assert client.post("/ingest/events", json=batch).status_code == 200
 
     first = client.get("/sessions/S1/events", params={"limit": 5})
@@ -353,7 +353,7 @@ def test_session_events_default_page_is_not_a_silent_truncation(client):
             event(i, ts=f"2026-07-11T10:00:00.{i:06d}Z")
             for i in range(start, min(start + 2500, total))
         ]
-        r = client.post("/ingest/events", json={"source": "tern", "events": batch})
+        r = client.post("/ingest/events", json={"source": "studycode", "events": batch})
         assert r.status_code == 200, r.text
     first = client.get("/sessions/S1/events")
     assert len(first.json()) == 10_000
@@ -406,7 +406,7 @@ def test_dataset_reads_only_the_types_asked_for_and_every_metric(client):
     assert len(types()) == 3
     only = types("?types=task_outcome,survey_response")
     assert len(only) == 2
-    assert "tern:task_outcome" in only and only[0].startswith("metrics:")
+    assert "studycode:task_outcome" in only and only[0].startswith("metrics:")
 
 
 def test_status_document_reports_sessions_gaps_and_rq_coverage(client):
@@ -508,7 +508,7 @@ def test_live_survives_a_session_whose_received_at_is_in_the_future(client, tmp_
         s.add(
             Event(
                 session_id="S-future",
-                source="tern",
+                source="studycode",
                 seq=0,
                 participant_id="P01",
                 condition="ai-assisted",

@@ -143,17 +143,19 @@ export class ComprehensionPromptController
     if (p.descriptor.promptKind === 'predict-output') {
       return [
         lens('$(question) What will this code print or return?'),
-        lens('$(check) Answer: choose...', 'tern.answerProbe', [
+        lens('$(check) Answer: choose...', 'studycode.answerProbe', [
           'predict-output',
         ]),
-        lens('$(close) Skip', 'tern.skipProbe'),
+        lens('$(close) Skip', 'studycode.skipProbe'),
       ];
     }
 
     return [
       lens('$(question) Which line changed the behavior?'),
-      lens('$(check) Answer: choose...', 'tern.answerProbe', ['locate-change']),
-      lens('$(close) Skip', 'tern.skipProbe'),
+      lens('$(check) Answer: choose...', 'studycode.answerProbe', [
+        'locate-change',
+      ]),
+      lens('$(close) Skip', 'studycode.skipProbe'),
     ];
   }
 

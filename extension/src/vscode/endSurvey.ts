@@ -42,7 +42,7 @@ function showSurvey(
   note?: string,
 ): Promise<EndSurveyResult | undefined> {
   const panel = vscode.window.createWebviewPanel(
-    'tern.endSurvey',
+    'studycode.endSurvey',
     title,
     vscode.ViewColumn.Active,
     { enableScripts: true, retainContextWhenHidden: true },

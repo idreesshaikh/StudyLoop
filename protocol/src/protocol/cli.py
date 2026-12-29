@@ -125,7 +125,7 @@ def _build_parser() -> argparse.ArgumentParser:
     derive_sub = derive.add_subparsers(dest="target", required=True)
     overlay = derive_sub.add_parser(
         "overlay-settings",
-        help="emit tern.* VS Code settings JSON for one session",
+        help="emit studycode.* VS Code settings JSON for one session",
     )
     overlay.add_argument("file")
     overlay.add_argument("--participant", required=True)

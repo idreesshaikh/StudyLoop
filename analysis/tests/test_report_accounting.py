@@ -217,7 +217,7 @@ def test_each_measure_has_its_section_and_a_figure_of_the_people_in_it(tmp_path)
             "seq": 0,
             "type": "survey_response",
             "flags": [],
-            "source": "tern",
+            "source": "studycode",
             "payload": {
                 "instrumentId": "liking",
                 "instrumentVersion": "1.0",

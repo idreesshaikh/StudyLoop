@@ -21,33 +21,33 @@ import { setActiveLock } from './configLock';
 import { openStudyFolder } from '../core/workspaceOpen';
 import { fetchAndUnpack } from '../core/workspaceArchive';
 
-const SECRET_CRED = 'tern.sessionCredential';
-const STATE_SERVER = 'tern.serverUrl';
-export const STATE_STUDY_ID = 'tern.pairedStudyId';
-export const STATE_PARTICIPANT_ID = 'tern.pairedParticipantId';
-export const STATE_CONDITION = 'tern.pairedCondition';
-export const STATE_INGEST_ENDPOINT = 'tern.pairedIngestEndpoint';
-export const STATE_PAIRED = 'tern.paired';
-const STATE_VERSION = 'tern.captureConfigVersion';
+const SECRET_CRED = 'studycode.sessionCredential';
+const STATE_SERVER = 'studycode.serverUrl';
+export const STATE_STUDY_ID = 'studycode.pairedStudyId';
+export const STATE_PARTICIPANT_ID = 'studycode.pairedParticipantId';
+export const STATE_CONDITION = 'studycode.pairedCondition';
+export const STATE_INGEST_ENDPOINT = 'studycode.pairedIngestEndpoint';
+export const STATE_PAIRED = 'studycode.paired';
+const STATE_VERSION = 'studycode.captureConfigVersion';
 /** The leg summary from the config currently *in force*  -  what the sidebar
  *  (FR-INST-22) renders. Written only where the config is actually applied,
  *  so the surface can never claim a leg is running before it is. */
-export const STATE_LEGS = 'tern.legs';
+export const STATE_LEGS = 'studycode.legs';
 /** Set when the server has a newer config than the one in force  -  i.e. a
  *  researcher amended the study mid-session. Wall #6 says it lands at the
  *  next session start, so the sidebar shows it as pending rather than
  *  silently implying the change already took effect. */
-export const STATE_PENDING = 'tern.pendingConfigVersion';
+export const STATE_PENDING = 'studycode.pendingConfigVersion';
 /** The task block this session was assigned  -  what the sidebar shows the
  *  participant so they know what they have been asked to do. */
-export const STATE_BLOCK = 'tern.sessionBlock';
+export const STATE_BLOCK = 'studycode.sessionBlock';
 /** The full manifest for facilitator-visible producer state and external runners. */
-export const STATE_MANIFEST = 'tern.sessionManifest';
-/** The `tern.`-stripped settings from the capture config last actually applied.
+export const STATE_MANIFEST = 'studycode.sessionManifest';
+/** The `studycode.`-stripped settings from the capture config last actually applied.
  *  A session's locked config is built from these, so what governs capture is
  *  the researcher's protocol rather than whatever the settings file says once
  *  the participant has been at it (issue #38). */
-export const STATE_LOCKED_SETTINGS = 'tern.lockedSettings';
+export const STATE_LOCKED_SETTINGS = 'studycode.lockedSettings';
 
 export interface PairedIdentity {
   studyId: string;
@@ -121,13 +121,13 @@ async function bestEffort(write: () => Promise<void>): Promise<void> {
   }
 }
 
-/** Write a flat `tern.*` map into workspace settings, skipping values already
+/** Write a flat `studycode.*` map into workspace settings, skipping values already
  *  in place so an activation does not rewrite settings.json every time. */
 async function writeWorkspaceFlags(
   flags: Record<string, unknown>,
 ): Promise<void> {
   if (!hasWorkspace()) return;
-  const conf = vscode.workspace.getConfiguration('tern');
+  const conf = vscode.workspace.getConfiguration('studycode');
   for (const [key, value] of Object.entries(flags)) {
     if (
       IDENTITY_KEYS.has(key) ||
@@ -148,7 +148,7 @@ async function writeWorkspaceFlags(
   }
 }
 
-/** Apply a capture config's overlay flags into `tern.*` settings
+/** Apply a capture config's overlay flags into `studycode.*` settings
  * (workspace scope). Called only at a session boundary (wall #6). The flags are
  * always remembered, so a pairing from an empty window still locks them. */
 async function applyConfig(
@@ -216,7 +216,7 @@ export async function refreshConfigAtSessionStart(
   const paired = getPairedIdentity(context);
   const studyId =
     paired?.studyId ??
-    vscode.workspace.getConfiguration('tern').get<string>('studyId');
+    vscode.workspace.getConfiguration('studycode').get<string>('studyId');
   if (!cred || !server || !studyId) return cred ?? undefined;
   try {
     // The session id lets the server assign (and remember) this session's
@@ -357,7 +357,7 @@ export async function pairFromConnectionString(
   await persistPairingState(context, STATE_PENDING, undefined);
   await bestEffort(async () => {
     if (!hasWorkspace()) return;
-    const conf = vscode.workspace.getConfiguration('tern');
+    const conf = vscode.workspace.getConfiguration('studycode');
     await conf.update(
       'studyId',
       result.studyId,
@@ -411,7 +411,7 @@ export async function enforcePairedSettings(
 ): Promise<void> {
   if (!hasWorkspace()) return; // written on activation once a folder is open
   await bestEffort(async () => {
-    const conf = vscode.workspace.getConfiguration('tern');
+    const conf = vscode.workspace.getConfiguration('studycode');
     const target = vscode.ConfigurationTarget.Workspace;
     await conf.update('studyId', identity.studyId, target);
     await conf.update('participantId', identity.participantId, target);
@@ -512,7 +512,7 @@ async function clearPairing(context: vscode.ExtensionContext): Promise<void> {
   for (const key of PAIRING_STATE_KEYS) {
     await persistPairingState(context, key, undefined);
   }
-  const conf = vscode.workspace.getConfiguration('tern');
+  const conf = vscode.workspace.getConfiguration('studycode');
   const target = vscode.ConfigurationTarget.Workspace;
   const keys = new Set([...PAIRED_SETTING_KEYS, ...Object.keys(overlay ?? {})]);
   for (const key of keys) {
@@ -527,7 +527,7 @@ export function registerPairing(
 ): vscode.Disposable {
   const onPaired = onChanged;
   const connect = vscode.commands.registerCommand(
-    'tern.connectToStudy',
+    'studycode.connectToStudy',
     async () => {
       if (getPairedIdentity(context)) {
         void vscode.window.showInformationMessage(
@@ -550,7 +550,7 @@ export function registerPairing(
     },
   );
   const disconnect = vscode.commands.registerCommand(
-    'tern.disconnectStudy',
+    'studycode.disconnectStudy',
     async () => {
       const blocked = disconnectBlockedReason(sessionActive());
       if (blocked) {

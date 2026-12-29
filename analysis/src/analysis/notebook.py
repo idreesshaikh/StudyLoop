@@ -26,7 +26,7 @@ _COLUMN_MEANINGS: dict[str, str] = {
     "ts": "UTC timestamp (ISO-8601, millisecond precision)",
     "type": "event type: what the row records",
     "seq": "per-session sequence number on the producer's stream",
-    "source": "what sent the row, such as tern (StudyCode) or metrics",
+    "source": "what sent the row, such as studycode (StudyCode) or metrics",
     "metricId": "stable metric-row identity used for idempotent replay",
     "metricRunId": "one end-of-session metrics execution",
     "metricRunStatus": (

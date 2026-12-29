@@ -29,7 +29,7 @@ session:
   durationMinutes: 45
   taskDescription: "synthetic"
 instruments:
-  tern:
+  studycode:
     session: {durationMinutes: 45}
     fatigue: {intervalMinutes: 15, waitForPauseSeconds: 4}
     stuck: {enabled: true, thresholdSeconds: 90}
@@ -63,7 +63,7 @@ def _dataset() -> dict:
                     "condition": condition,
                     "seq": j,
                     "type": "fatigue_response",
-                    "source": "tern",
+                    "source": "studycode",
                     "flags": [],
                     "payload": {"value": score + j, "msToAnswer": 3000},
                 }

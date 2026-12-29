@@ -21,6 +21,7 @@ from protocol.measures import (
     not_compared,
     relates,
 )
+from protocol.names import current
 from protocol.questionnaires import (
     has_keys,
     is_number,
@@ -93,6 +94,7 @@ def load_protocol(path: str | Path) -> dict:
             f"level, got {type(data).__name__}"
         )
 
+    data = current(data)
     errors = validate_protocol(data)
     if errors:
         lines = [f"protocol file {path} is invalid:"]

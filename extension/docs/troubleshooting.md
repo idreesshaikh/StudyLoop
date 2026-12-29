@@ -24,10 +24,10 @@ When something looks wrong, run through these before digging in:
 2. Open the data folder (_StudyCode: Open Study Data Folder_) and check the JSONL
    file is there and growing.
 3. Are you working in a captured language? By default the behavioral capture
-   only watches Python (`tern.behavior.languages`). Editing a Markdown or JSON
+   only watches Python (`studycode.behavior.languages`). Editing a Markdown or JSON
    file records almost nothing - this is the single most common surprise.
 4. Is the file inside the workspace? Files outside the open workspace folder
-   are ignored (`tern.behavior.workspaceInternalOnly`).
+   are ignored (`studycode.behavior.workspaceInternalOnly`).
 
 ## Nothing is being captured at all
 
@@ -37,7 +37,7 @@ Almost always one of the first checks above.
 - **Wrong language.** The pilot config captures Python only. If the
   participant is working in another language, either that's expected (the
   study is Python-only) or you need to add the language to
-  `tern.behavior.languages` _and_ `tern.stuck.languages`.
+  `studycode.behavior.languages` _and_ `studycode.stuck.languages`.
 - **File outside the workspace.** Open the task folder as the workspace so
   its files are counted as internal.
 - **The study folder didn't open after pairing.** StudyCode shows why: the path is
@@ -46,20 +46,20 @@ Almost always one of the first checks above.
   web (no local file system). In a WSL, SSH or container window the path must
   exist on that window's machine. Use **Open Folder…** to open the task folder yourself, or
   **Try again**. StudyCode never clones repositories.
-- **Behavioral capture switched off.** `tern.behavior.enabled` is the master
+- **Behavioral capture switched off.** `studycode.behavior.enabled` is the master
   switch; if it's `false`, none of the behavioral streams run.
 
 If the JSONL file has `session_start` but nothing after it, capture is
 running but filtered out - check the language and workspace scope. If the
 file doesn't exist at all, the session didn't start or the output directory
-isn't writable (`tern.output.directory`).
+isn't writable (`studycode.output.directory`).
 
 ## Data isn't reaching the middleware
 
 First: confirm the data is in the JSONL file. If it is, you haven't lost
 anything - this is a mirroring problem, not a capture problem.
 
-- **No endpoint set.** Streaming is off unless `tern.output.httpEndpoint` is
+- **No endpoint set.** Streaming is off unless `studycode.output.httpEndpoint` is
   set (e.g. `http://127.0.0.1:8000/ingest/events`). An empty value means
   file-only.
 - **Middleware not running / wrong URL.** The extension will not complain
@@ -75,7 +75,7 @@ anything - this is a mirroring problem, not a capture problem.
   JSONL file, so re-ingesting the file after the fact recovers them.
 
 The batches are sent every few seconds as
-`{"source":"tern","events":[...]}`. If you're inspecting the
+`{"source":"studycode","events":[...]}`. If you're inspecting the
 middleware, that's the shape to expect.
 
 ## The stuck prompt never appears
@@ -87,31 +87,31 @@ stuck moment than nag someone who's fine. Reasons it stays quiet:
   reading is indistinguishable from being away, so the detector needs faint
   activity - a cursor move, a scroll, focus on the window. Perfectly still
   means idle, not stuck, and nothing fires.
-- **The threshold hasn't elapsed.** It waits for `tern.stuck.thresholdSeconds`
+- **The threshold hasn't elapsed.** It waits for `studycode.stuck.thresholdSeconds`
   (default 90) of dwelling on the same region with no edits. Any edit resets
   that clock.
 - **Cooldown.** After a prompt (any prompt), stuck detection pauses for
-  `tern.stuck.cooldownMinutes` (default 5).
-- **Wrong language.** `tern.stuck.languages` restricts detection; if it's set
+  `studycode.stuck.cooldownMinutes` (default 5).
+- **Wrong language.** `studycode.stuck.languages` restricts detection; if it's set
   to `["python"]` and the participant is elsewhere, it won't fire.
 - **The window is unfocused, or another prompt is showing.** Detection is
   suppressed in both cases.
 
-To see it quickly while testing, set `tern.stuck.thresholdSeconds` to `15`
-and `tern.stuck.cooldownMinutes` to `1`, then leave the cursor in a captured
+To see it quickly while testing, set `studycode.stuck.thresholdSeconds` to `15`
+and `studycode.stuck.cooldownMinutes` to `1`, then leave the cursor in a captured
 file and nudge it occasionally without typing.
 
 ## The fatigue prompt never appears
 
 - **It's waiting for a pause.** A scheduled probe holds until the participant
-  stops typing for `tern.fatigue.waitForPauseSeconds` (default 4). It gives
+  stops typing for `studycode.fatigue.waitForPauseSeconds` (default 4). It gives
   up and shows anyway after 60 seconds, so a genuinely non-stop typist still
   gets sampled - but a steady typist can push each probe a little later than
   the nominal interval.
 - **You're in the quiet tail.** No probes appear in the final
-  `tern.fatigue.quietTailMinutes` of the session.
+  `studycode.fatigue.quietTailMinutes` of the session.
 - **The interval plus jitter hasn't come round yet.** Probes are spaced by
-  `tern.fatigue.intervalMinutes` randomised by `tern.fatigue.jitterPercent`,
+  `studycode.fatigue.intervalMinutes` randomised by `studycode.fatigue.jitterPercent`,
   so the exact timing moves session to session by design.
 
 To trigger one on demand, run _StudyCode: Log Fatigue Now_.
@@ -169,7 +169,7 @@ _StudyCode: Disconnect from Study_ (also available as a row in the Session view
 while no session is running), confirm the prompt, then connect with the new
 connection string. Disconnecting is blocked while a session is running; end
 it first. It removes the stored credential, the paired identity, the frozen
-study configuration, and the `tern.*` settings pairing wrote, so nothing
+study configuration, and the `studycode.*` settings pairing wrote, so nothing
 locked is left behind. Data already written to `.study-data` is not touched.
 
 ## The Data view says "No send yet"

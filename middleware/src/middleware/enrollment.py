@@ -83,17 +83,19 @@ def build_capture_config(
     condition = (block or {}).get("condition") or condition
     effective = apply_capture_overrides(protocol, overrides)
     settings = derive_overlay_settings(effective, participant_id, condition, task)
-    settings["tern.protocolVersion"] = protocol.get("protocolVersion", 1)
+    settings["studycode.protocolVersion"] = protocol.get("protocolVersion", 1)
     # StudyCode prints a survey's validation note under its title, so researcher-only
     # notes stay in the protocol; the recorded instrument hash still covers them.
-    settings["tern.surveys"] = [
+    settings["studycode.surveys"] = [
         {k: v for k, v in survey.items() if k not in _RESEARCHER_NOTES}
         for survey in protocol.get("instruments", {}).get("surveys", [])
     ]
-    settings["tern.toolVersions"] = protocol.get("toolVersions", {}).get(condition, {})
+    settings["studycode.toolVersions"] = protocol.get("toolVersions", {}).get(
+        condition, {}
+    )
     from protocol.versioning import provenance
 
-    settings["tern.provenance"] = provenance(protocol)
+    settings["studycode.provenance"] = provenance(protocol)
     manifest = session_manifest(
         effective,
         study_id=study_id,
@@ -131,7 +133,7 @@ def apply_capture_overrides(protocol: dict, overrides: dict | None) -> dict:
         for segment in path[:-1]:
             target = target.setdefault(segment, {})
         target[path[-1]] = value
-        if instrument == "tern" and path == ["session", "durationMinutes"]:
+        if instrument == "studycode" and path == ["session", "durationMinutes"]:
             effective.setdefault("session", {})["durationMinutes"] = value
         if instrument == "agentCapture" and path == ["contentPolicy"]:
             effective.setdefault("capture", {}).setdefault("privacy", {})[
@@ -167,7 +169,7 @@ LEG_AGENT = "agent"
 # Only cites sources already in the corpus  -  never invents one.
 _TOGGLE_CATALOG: list[dict] = [
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_COGNITIVE,
         "path": ["stuck", "enabled"],
         "label": "Questions when stuck",
@@ -178,7 +180,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "grounding": {"ref": "FR-INST-2", "source": "srs"},
     },
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_COGNITIVE,
         "path": ["fatigue", "intervalMinutes"],
         "label": "Fatigue questions",
@@ -188,7 +190,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "grounding": {"ref": "FR-INST-1", "source": "srs"},
     },
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_COGNITIVE,
         "path": ["stuck", "thresholdSeconds"],
         "label": "Time before a question",
@@ -196,7 +198,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "grounding": {"ref": "FR-INST-2", "source": "srs"},
     },
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_BEHAVIORAL,
         "path": ["ideHealth", "enabled"],
         "label": "Errors, builds and tests",
@@ -204,7 +206,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "grounding": {"ref": "FR-INST-18", "source": "srs"},
     },
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_BEHAVIORAL,
         "path": ["ideHealth", "debounceSeconds"],
         "label": "Error counts grouped",
@@ -220,7 +222,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "grounding": {"ref": "FR-AGENT-5", "source": "srs"},
     },
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_COGNITIVE,
         "path": ["session", "durationMinutes"],
         "label": "Visit length",
@@ -228,7 +230,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "grounding": {"unsourced": True},
     },
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_BEHAVIORAL,
         "path": ["behavior", "enabled"],
         "label": "Editing activity",
@@ -238,7 +240,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "grounding": {"ref": "FR-INST-5", "source": "srs"},
     },
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_BEHAVIORAL,
         "path": ["behavior", "captureAiLifecycle"],
         "label": "Inline suggestions",
@@ -249,7 +251,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "grounding": {"ref": "FR-INST-8", "source": "srs"},
     },
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_BEHAVIORAL,
         "path": ["behavior", "captureVisibleRanges"],
         "label": "Lines on screen",
@@ -257,7 +259,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "grounding": {"ref": "FR-INST-9", "source": "srs"},
     },
     {
-        "instrument": "tern",
+        "instrument": "studycode",
         "leg": LEG_BEHAVIORAL,
         "path": ["behavior", "captureClipboard"],
         "label": "Pastes",
@@ -435,13 +437,13 @@ def consent_statement(protocol: dict) -> str:
     on = {"enabled", "external-required"}
     raw_code = privacy_policy(protocol)["rawCode"]
     parts = [f'You are joining "{title}".']
-    if producers["tern"]["state"] in on:
+    if producers["studycode"]["state"] in on:
         parts.append(
             "Editor activity telemetry records sizes, shapes and timings of edits, "
             "file paths relative to the workspace, and the workspace folder name; "
             "it does not record keystrokes or clipboard text."
         )
-    workspace = {producers["tern"]["state"], producers["metrics"]["state"]} & on
+    workspace = {producers["studycode"]["state"], producers["metrics"]["state"]} & on
     if raw_code or workspace:
         parts.append(
             "Workspace content capture is enabled: raw code may be stored."

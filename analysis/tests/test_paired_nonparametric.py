@@ -21,7 +21,7 @@ def test_paired_recipe_reads_task_outcome_events():
                     "ts": f"2026-08-24T19:00:{seq:02d}.000Z",
                     "type": "task_outcome",
                     "seq": 0,
-                    "source": "tern",
+                    "source": "studycode",
                     "flags": [],
                     "payload": {"passed": True, "firstGreenMs": first_green_ms},
                 }

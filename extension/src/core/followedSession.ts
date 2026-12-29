@@ -217,7 +217,7 @@ export class FollowSink implements EventSink {
     const row = {
       ...event,
       payload: anonymousPayload(event.payload, this.ids),
-      source: 'tern',
+      source: 'studycode',
     };
     const data = Buffer.from(JSON.stringify(row) + '\n');
     if (fs.writeSync(this.fd, data) !== data.length) {

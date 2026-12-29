@@ -87,7 +87,7 @@ def delivered(client_designed):
     sent = client_designed.post(
         "/ingest/events",
         json={
-            "source": "tern",
+            "source": "studycode",
             "events": [
                 json.loads(_line(i, condition=who["condition"])) for i in (0, 3)
             ],
@@ -115,7 +115,7 @@ def test_an_import_fills_only_the_gap(delivered):
     assert _import(client, lines).json()["added"] == 0
     stored = _stored(client)
     assert [e.seq for e in stored] == [0, 1, 2, 3]
-    assert {e.source for e in stored} == {"tern"}
+    assert {e.source for e in stored} == {"studycode"}
     assert {tuple(e.flags) for e in stored} == {()}
 
 
@@ -134,7 +134,7 @@ def test_what_arrives_after_someone_was_deleted_is_thrown_away(delivered):
     path = f"/studies/pilot/participants/{who['participant']}/data"
     assert client.delete(path).json()["sessions"] == 1
     late = json.loads(_line(1, condition=who["condition"]))
-    sent = {"source": "tern", "events": [late]}
+    sent = {"source": "studycode", "events": [late]}
     answer = client.post("/ingest/events", json=sent, headers=who["headers"])
     assert (answer.json()["received"], answer.json()["inserted"]) == (1, 0)
     refused = _import(client, [_line(1, condition=who["condition"])])

@@ -6,21 +6,21 @@
 
 /** Extension-state keys (global + workspace) written by pairing. */
 export const PAIRING_STATE_KEYS: readonly string[] = [
-  'tern.paired',
-  'tern.pairedStudyId',
-  'tern.pairedParticipantId',
-  'tern.pairedCondition',
-  'tern.pairedIngestEndpoint',
-  'tern.serverUrl',
-  'tern.captureConfigVersion',
-  'tern.legs',
-  'tern.pendingConfigVersion',
-  'tern.sessionBlock',
-  'tern.sessionManifest',
-  'tern.lockedSettings',
+  'studycode.paired',
+  'studycode.pairedStudyId',
+  'studycode.pairedParticipantId',
+  'studycode.pairedCondition',
+  'studycode.pairedIngestEndpoint',
+  'studycode.serverUrl',
+  'studycode.captureConfigVersion',
+  'studycode.legs',
+  'studycode.pendingConfigVersion',
+  'studycode.sessionBlock',
+  'studycode.sessionManifest',
+  'studycode.lockedSettings',
 ];
 
-/** Workspace `tern.*` settings that pairing writes besides the protocol overlay. */
+/** Workspace `studycode.*` settings that pairing writes besides the protocol overlay. */
 export const PAIRED_SETTING_KEYS: readonly string[] = [
   'studyId',
   'participantId',

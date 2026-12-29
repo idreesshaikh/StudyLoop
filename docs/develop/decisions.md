@@ -150,13 +150,13 @@ imported table where the built-in balance doesn't fit. Timed stages inside one t
 
 ## Decision 4: one name per tool
 
-Each tool that can be installed alone gets one name: `Study` plus what it does. Identifiers already stored in data
-(protocol keys, event sources, extension settings, package names) never change, so old data stays readable.
+Each tool that can be installed alone gets one name: `Study` plus what it does. Its files, settings and data use the
+same name. StudyCode's had another one until StudyLoop 1.2; `protocol/names.py` reads it, so older studies still open.
 
 | Tool | What it does | Stored identifiers that keep an older name |
 | --- | --- | --- |
 | StudyLoop | designs and conducts studies; web app, server and analysis | |
-| StudyCode | VS Code recorder | protocol key, event source, settings and commands `tern` |
+| StudyCode | VS Code recorder | |
 | StudyBrowser | Chrome recorder for AI chats and web pages | settings file `browser-capture.json` |
 | StudyAgent | coding-agent telemetry recorder | output folder `studyagent-live/` |
 | StudyTrace | gaze and screen recorder | `study_rig` in the metadata of early recordings |

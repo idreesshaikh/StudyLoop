@@ -16,7 +16,7 @@ def _outcome(participant, condition, minute, value):
         "ts": f"2026-08-24T{9 + minute // 60:02d}:{minute % 60:02d}:00.000Z",
         "type": "task_outcome",
         "seq": 0,
-        "source": "tern",
+        "source": "studycode",
         "flags": [],
         "payload": {"passed": True, "firstGreenMs": value},
     }

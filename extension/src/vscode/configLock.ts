@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { LockedConfig } from '../core/lockedConfig';
 
 /**
- * Where capture reads its `tern.*` configuration from.
+ * Where capture reads its `studycode.*` configuration from.
  *
  * A paired session resolves its configuration once, at the session boundary,
  * and freezes it (see `buildLockedConfig`). From then on the participant's own
@@ -22,8 +22,8 @@ export function activeLock(): LockedConfig | undefined {
   return current;
 }
 
-/** Read one `tern.`-stripped capture setting under the lock when there is one. */
+/** Read one `studycode.`-stripped capture setting under the lock when there is one. */
 export function captureSetting<T>(key: string, fallback: T): T {
   if (current?.locked) return current.get(key, fallback);
-  return vscode.workspace.getConfiguration('tern').get<T>(key, fallback);
+  return vscode.workspace.getConfiguration('studycode').get<T>(key, fallback);
 }

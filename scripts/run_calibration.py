@@ -4,7 +4,7 @@
         --rows <rows files> --labels labels.csv --out <dir>
 
 --rows takes one or more files of event rows, as StudyLoop stores them: JSONL
-(one row per line, as TERN writes it), a dataset export
+(one row per line, as StudyCode writes it), a dataset export
 (`GET /studies/{id}/dataset?format=json`), or a JSON array of rows. Rows from
 several files are merged; a row seen twice (same sessionId, source and seq) is
 kept once.
@@ -115,7 +115,7 @@ def load_rows(paths: list[Path]) -> list[dict]:
             if "sessionId" not in row:
                 raise CalibrationError(f"{path} has a row without a sessionId")
             if isinstance(row.get("seq"), int):
-                key = (row["sessionId"], row.get("source") or "tern", row["seq"])
+                key = (row["sessionId"], row.get("source") or "studycode", row["seq"])
                 if key in seen:
                     if seen[key] != row:
                         raise CalibrationError(f"conflicting duplicate row: {key!r}")
@@ -192,8 +192,8 @@ def load_labels(
 
 
 def typing_speed_flag(row: dict) -> bool:
-    """Whether a TERN burst exceeds the declared RECAP speed threshold."""
-    if row.get("source", "tern") != "tern" or row.get("type") != "edit_burst":
+    """Whether a StudyCode burst exceeds the declared RECAP speed threshold."""
+    if row.get("source", "studycode") != "studycode" or row.get("type") != "edit_burst":
         return False
     payload = row.get("payload") or {}
     chars = payload.get("charsAdded", 0)
@@ -473,7 +473,7 @@ def draw_matrix(
     colorbar.ax.tick_params(labelsize=7, colors=MUTED)
 
     fig.suptitle(
-        "Which TERN signals fire, by scenario: characterisation, not accuracy",
+        "Which StudyCode signals fire, by scenario: characterisation, not accuracy",
         x=0.02,
         ha="left",
         fontsize=11,

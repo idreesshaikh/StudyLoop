@@ -201,7 +201,7 @@ describe('questionnaires', () => {
     const plan = await imported({ recorders: ['gaze'], surveys })
     expect(questionnairesFor(plan, { condition: 'A' }).map((item) => item.id)).toEqual(['raw-nasa-tlx'])
     expect(questionnairesFor(plan, { condition: 'B' }).map((item) => [item.id, momentOf(item.timing)])).toEqual([['raw-nasa-tlx', 'after'], ['sus', 'after']])
-    expect((await imported({ recorders: ['gaze'], surveys, tern: {} })).surveys).toBeUndefined()
+    expect((await imported({ recorders: ['gaze'], surveys, studycode: {} })).surveys).toBeUndefined()
     expect((await imported({ surveys })).surveys).toBeUndefined()
     await expect(imported({ recorders: ['gaze'], surveys: [tlx, tlx] })).rejects.toThrow('Duplicate')
     const [{ id }] = plan.tasks

@@ -8,15 +8,15 @@ export default async function sessionsSurface({ base, study, open, check, expect
   const old = "2026-10-05T10:40:00Z";
   const sessions = Array.from({ length: 12 }, (_, i) => `P${i + 1}`).map((p, i) => ({
     sessionId: `S-${p}-1`, participantId: p, condition: conditions[i % 2], taskId: "task-a",
-    events: 10, metricRows: 0, sourceCounts: { tern: 6, "task-harness": 4 },
+    events: 10, metricRows: 0, sourceCounts: { studycode: 6, "task-harness": 4 },
     flaggedEvents: 0, flagKinds: [], missingEvents: p === "P7" ? 2 : 0,
     ended: true, startedAt: "2026-10-05T10:00:00Z", lastReceivedAt: old,
   }));
   sessions.push({ ...sessions[2], sessionId: "S-P3-0", condition: "With Copilot", startedAt: "2026-10-04T10:00:00Z", flaggedEvents: 3, flagKinds: ["task-mismatch"] });
   const status = (over = {}) => ({
     studyId: id, generatedAt: now, conditions, plannedParticipants: 12, plannedSessionsPerParticipant: 1,
-    sessions, researchQuestions: [], requiredProducers: ["tern"],
-    producers: { tern: { source: "tern", state: "enabled", configured: true, reason: "", executor: "", capabilities: {} } },
+    sessions, researchQuestions: [], requiredProducers: ["studycode"],
+    producers: { studycode: { source: "studycode", state: "enabled", configured: true, reason: "", executor: "", capabilities: {} } },
     ...over,
   });
   const audit = {
@@ -68,7 +68,7 @@ export default async function sessionsSurface({ base, study, open, check, expect
   await Promise.all([
     // One person's page never shows another's recording, not even for a moment.
     (async () => {
-      const page = await runPage({ events: [{ v: 6, ts: old, mono: 0, sessionId: "S", source: "tern", participantId: "P", condition: conditions[0], seq: 0, type: "session_start", payload: {}, flags: [] }] });
+      const page = await runPage({ events: [{ v: 6, ts: old, mono: 0, sessionId: "S", source: "studycode", participantId: "P", condition: conditions[0], seq: 0, type: "session_start", payload: {}, flags: [] }] });
       const chart = page.getByRole("img", { name: /^Timeline: / });
       await expect(chart).toBeVisible();
       await page.evaluate(() => {
@@ -262,7 +262,7 @@ export default async function sessionsSurface({ base, study, open, check, expect
 
     (async () => {
       // A clock set back an hour mid-session; mono keeps rising.
-      const at = (iso, mono, seq, type, source = "tern") => ({ v: 6, ts: iso, mono, sessionId: "S-P7-1", source, participantId: "P7", condition: "Without AI", seq, type, payload: {}, flags: [] });
+      const at = (iso, mono, seq, type, source = "studycode") => ({ v: 6, ts: iso, mono, sessionId: "S-P7-1", source, participantId: "P7", condition: "Without AI", seq, type, payload: {}, flags: [] });
       const events = [
         at("2026-10-05T10:00:00Z", 0, 0, "session_start"),
         at("2026-10-05T10:01:00Z", 60_000, 1, "edit_burst"),
@@ -291,7 +291,7 @@ export default async function sessionsSurface({ base, study, open, check, expect
       ["edit_burst", {}, 90_000, /About 30 minutes of this session passed without being timed/],
       ["session_resumed", { cause: "manual" }, 1_890_000, null],
     ].map(async ([type, payload, mono, words]) => {
-      const at = (iso, elapsed, seq, kind, body = {}) => ({ v: 6, ts: iso, mono: elapsed, sessionId: "S-P7-1", source: "tern", participantId: "P7", condition: "Without AI", seq, type: kind, payload: body, flags: [] });
+      const at = (iso, elapsed, seq, kind, body = {}) => ({ v: 6, ts: iso, mono: elapsed, sessionId: "S-P7-1", source: "studycode", participantId: "P7", condition: "Without AI", seq, type: kind, payload: body, flags: [] });
       const events = [
         at("2026-10-05T10:00:00Z", 0, 0, "session_start"),
         at("2026-10-05T10:01:00Z", 60_000, 1, "edit_burst"),

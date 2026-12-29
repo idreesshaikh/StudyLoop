@@ -11,7 +11,7 @@ from protocol.versioning import version_record
 
 def _event(person, condition, session, type_, payload, minute=0):
     return {
-        "source": "tern",
+        "source": "studycode",
         "ts": f"2026-07-11T10:{minute:02d}:00Z",
         "sessionId": session,
         "participantId": person,
@@ -76,7 +76,7 @@ def test_separate_groups_leave_out_a_person_seen_in_both():
     assert "1 person is not in this test" in between.sentence
 
 
-def test_fatigue_reads_the_answer_tern_records():
+def test_fatigue_reads_the_answer_studycode_records():
     rows = [
         _event(p, c, f"{p}-{c}", "fatigue_response", {"value": v, "points": 7})
         for p, (a, b) in {"P1": (2, 5), "P2": (3, 6), "P3": (1, 7)}.items()

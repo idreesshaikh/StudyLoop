@@ -39,7 +39,7 @@ RELIANCE_TIMELINE = [
         0,
         "clipboard_paste",
         {"charCount": 200, "targetFile": "x"},
-        source="tern",
+        source="studycode",
         seq=10,
     ),
     _turn(5, "user", seq=1),

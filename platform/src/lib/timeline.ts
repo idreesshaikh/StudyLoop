@@ -25,7 +25,7 @@ export interface EventRow {
 export interface Lane {
   /** Human-readable label for this lane (e.g. "VS Code"). */
   label: string;
-  /** The source identifier (e.g. "tern"), or `AI_USE`. */
+  /** The source identifier (e.g. "studycode"), or `AI_USE`. */
   source: string;
   /** Events belonging to this lane, in the order the source recorded them. */
   events: EventRow[];
@@ -48,7 +48,7 @@ function parseTs(ts: string): number {
 
 /** What each source is called, in the order of the lanes. */
 const LANE_LABELS: Record<string, string> = {
-  tern: "VS Code",
+  studycode: "VS Code",
   // Rows written before the stream was renamed. New events are normalised at
   // ingest, but a database that predates the rename still holds the old value.
   "cognitive-overlay": "StudyCode",
@@ -86,7 +86,7 @@ function laneRank(source: string): number {
 const bySeq = (a: EventRow, b: EventRow) => a.seq - b.seq || parseTs(a.ts) - parseTs(b.ts);
 
 /** What records an AI's messages, tool uses or suggestions. Where one of them ran, no AI use is an answer and has its lane. */
-const SEES_AI = ["tern", "agent-capture", "studytrace-agent", "studytrace-agent-transcript"];
+const SEES_AI = ["studycode", "agent-capture", "studytrace-agent", "studytrace-agent-transcript"];
 
 /** One lane per source and one for AI use, known sources first. Deterministic: same input, same output. */
 export function assembleLanes(events: EventRow[]): Lane[] {

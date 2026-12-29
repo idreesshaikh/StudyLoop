@@ -61,9 +61,6 @@ from middleware.route_helpers import (
 from middleware.route_helpers import (
     _slug_from_text as _slug_from_text,
 )
-from middleware.route_helpers import (
-    canonical_source as canonical_source,
-)
 from middleware.routes import (
     conversation,
     ingest,

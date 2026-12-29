@@ -1,6 +1,6 @@
 /**
  * Tampering-visible, not tampering-preventable: `lockedConfig.ts` already
- * makes an edited `tern.*` setting harmless to capture. This module answers
+ * makes an edited `studycode.*` setting harmless to capture. This module answers
  * the separate research question of whether a participant tried  -  a
  * content-free integrity signal the coordinator records into the same event
  * stream as every other measurement. Portable core: pure comparison, no
@@ -10,7 +10,7 @@
 import { LockedConfig } from './lockedConfig';
 
 export interface DriftReport {
-  /** The `tern.`-stripped setting key. */
+  /** The `studycode.`-stripped setting key. */
   key: string;
   lockedValue: unknown;
   attemptedValue: unknown;

@@ -376,7 +376,7 @@ def capture_gaps(rows: list[dict]) -> list[dict]:
     The audit gives one reason for all of them. A setting that was switched off,
     a session that has not ended and events that never arrived need different
     answers from the researcher."""
-    events = [r for r in rows if r.get("source", "tern") == "tern"]
+    events = [r for r in rows if r.get("source", "studycode") == "studycode"]
     if not events:
         return [{"code": "no-editor-data"}]
     gaps = []

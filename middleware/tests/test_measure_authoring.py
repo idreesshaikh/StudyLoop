@@ -119,7 +119,7 @@ def test_confirmed_measures_compile_with_their_capture_and_analysis(template, id
         assert result.draft["covariate"]["timing"] == "pre-task"
         assert set(result.draft["instruments"]) >= {
             "surveys",
-            "tern",
+            "studycode",
             "agentCapture",
             "metrics",
             "taskHarness",

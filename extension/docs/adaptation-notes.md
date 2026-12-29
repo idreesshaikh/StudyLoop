@@ -82,7 +82,7 @@ file write does).
 
 - The **2-minute rule**: WakaTime's `TIME_BETWEEN_HEARTBEATS_MS = 120000` is
   the basis for our rolling 120 s activity window
-  (`tern.behavior.idleWindowSeconds`). Improvement:
+  (`studycode.behavior.idleWindowSeconds`). Improvement:
   WakaTime's idle is absence-of-heartbeats, reconstructed server-side; we
   emit explicit `heartbeat {state: active|idle}` _transitions_ (two rows per
   gap, no periodic spam), so time-on-task denominators are first-class data.
@@ -108,9 +108,9 @@ Verified: Tako records pastes only as unlabeled multi-char document changes;
 `aw-watcher-vscode` and WakaTime never touch clipboard events; nobody
 intercepts `editor.action.clipboardPasteAction`. So the mechanism is ours:
 
-- **Keybinding-scoped wrapper commands** `tern.behavior.copy/
+- **Keybinding-scoped wrapper commands** `studycode.behavior.copy/
 cut/paste` bound to `Ctrl/Cmd+C/X/V` with
-  `when: tern.sessionActive && editorTextFocus`. Each records
+  `when: studycode.sessionActive && editorTextFocus`. Each records
   its measurement and _always_ delegates to the built-in clipboard command
   in a `finally` (a telemetry bug must never break paste).
 - We deliberately do **not** shadow the built-in command ids via

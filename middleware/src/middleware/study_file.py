@@ -5,6 +5,7 @@ from __future__ import annotations
 import yaml
 from fastapi import HTTPException
 from protocol.loader import validate_protocol
+from protocol.names import current
 
 from middleware.compiler import RESEARCHER_PLACEHOLDER
 from middleware.export_bundle import protocol_yaml
@@ -62,6 +63,7 @@ def read_study_file(text: object) -> dict:
         or _too_large(protocol)
     ):
         raise HTTPException(422, NOT_A_STUDY)
+    protocol = current(protocol)
     if problems := validate_protocol(protocol):
         raise HTTPException(
             422,

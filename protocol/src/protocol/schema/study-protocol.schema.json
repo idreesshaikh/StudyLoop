@@ -18,7 +18,7 @@
   "additionalProperties": false,
   "properties": {
     "protocolVersion": {
-      "description": "Schema version of this protocol document. Consumers branch on it, never guess. v1 = live-capture human study; v2 = adds the optional curated: mining section; v3 = agent participants: kite optional, agent leg + task harness are the instruments; v4 = the kite->tern rename (2026-07-21): instruments.tern replaces instruments.kite, agent-participant studies use anyOf(tern, agentCapture, taskHarness). v5 = declared tasks (`tasks[]`): what participants actually do, as addressable units rather than one prose sentence, so a session can be assigned one and the data can be attributed to it. v6 = typed measures, declared surveys, covariate and version/lineage metadata. v7 = balanced task and condition order (tasks cross with positions), several tasks per condition, and any recorder or none.",
+      "description": "Schema version of this protocol document. Consumers branch on it, never guess. v1 = live-capture human study; v2 = adds the optional curated: mining section; v3 and v4 = agent participants: anyOf(studycode, agentCapture, taskHarness). v5 = declared tasks (`tasks[]`): what participants actually do, as addressable units rather than one prose sentence, so a session can be assigned one and the data can be attributed to it. v6 = typed measures, declared surveys, covariate and version/lineage metadata. v7 = balanced task and condition order (tasks cross with positions), several tasks per condition, and any recorder or none.",
       "type": "integer",
       "enum": [
         1,
@@ -348,8 +348,8 @@
       "description": "Data-collecting components configured by the protocol, keyed by instrument name.",
       "type": "object",
       "properties": {
-        "tern": {
-          "description": "Config for the StudyCode VS Code extension; nested keys mirror the real tern.* settings.",
+        "studycode": {
+          "description": "Config for the StudyCode VS Code extension; nested keys mirror the real studycode.* settings.",
           "type": "object",
           "required": [
             "session",
@@ -1185,7 +1185,7 @@
           "items": {
             "type": "string",
             "enum": [
-              "tern",
+              "studycode",
               "metrics",
               "agent-capture",
               "workspace-snapshot",
@@ -1557,49 +1557,13 @@
         "properties": {
           "instruments": {
             "required": [
-              "kite"
+              "studycode"
             ]
           }
         }
       }
     },
     {
-      "if": {
-        "required": [
-          "protocolVersion"
-        ],
-        "properties": {
-          "protocolVersion": {
-            "const": 3
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "instruments": {
-            "anyOf": [
-              {
-                "required": [
-                  "kite"
-                ]
-              },
-              {
-                "required": [
-                  "agentCapture"
-                ]
-              },
-              {
-                "required": [
-                  "taskHarness"
-                ]
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "$comment": "kite -> tern rename (2026-07-21): v4 requires tern in place of kite, retaining the agent-participant anyOf. v5 inherits this unchanged; it adds tasks, not instruments.",
       "if": {
         "required": [
           "protocolVersion"
@@ -1607,6 +1571,7 @@
         "properties": {
           "protocolVersion": {
             "enum": [
+              3,
               4,
               5,
               6
@@ -1620,7 +1585,7 @@
             "anyOf": [
               {
                 "required": [
-                  "tern"
+                  "studycode"
                 ]
               },
               {

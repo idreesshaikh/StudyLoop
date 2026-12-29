@@ -1,4 +1,4 @@
-"""Print which TERN build a calibration ran on, as JSON.
+"""Print which StudyCode build a calibration ran on, as JSON.
 
     head                   `git rev-parse HEAD`
     uncommittedDiffSha256  sha256 of `git diff HEAD -- extension agent-capture

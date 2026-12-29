@@ -10,7 +10,7 @@ import { assign } from '@shared/schedule'
 const limit = 2_000_000
 
 /** What StudyCode records or runs. */
-const STUDYCODE = ['tern', 'kite', 'metrics', 'agentCapture', 'taskHarness']
+const STUDYCODE = ['studycode', 'metrics', 'agentCapture', 'taskHarness']
 
 /** Whether participants join with a link and work with StudyCode, which then asks the questionnaires: `gives_links` in
  * StudyLoop's protocol/capture.py. */

@@ -59,7 +59,7 @@ import { FollowController } from './follow';
 import { workspaceRelativePath } from './workspacePath';
 import { shouldRetryFatiguePrompt } from '../core/fatiguePrompt';
 
-const SNAPSHOT_KEY = 'tern.activeSession';
+const SNAPSHOT_KEY = 'studycode.activeSession';
 /** How often (in 1 s ticks) the crash-recovery snapshot is refreshed. */
 const SNAPSHOT_EVERY_TICKS = 15;
 /** Resumption lag beyond this is not attributable to the prompt anymore. */
@@ -156,20 +156,22 @@ export function activate(context: vscode.ExtensionContext): void {
   if (pairedOnActivation) void reapplyPairedSettings(context);
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('tern.startSession', () => startSession()),
-    vscode.commands.registerCommand('tern.endSession', () =>
+    vscode.commands.registerCommand('studycode.startSession', () =>
+      startSession(),
+    ),
+    vscode.commands.registerCommand('studycode.endSession', () =>
       endSession('manual'),
     ),
-    vscode.commands.registerCommand('tern.pauseSession', pauseSession),
-    vscode.commands.registerCommand('tern.resumeSession', resumeSession),
-    vscode.commands.registerCommand('tern.logFatigueNow', () =>
+    vscode.commands.registerCommand('studycode.pauseSession', pauseSession),
+    vscode.commands.registerCommand('studycode.resumeSession', resumeSession),
+    vscode.commands.registerCommand('studycode.logFatigueNow', () =>
       runFatiguePrompt('manual'),
     ),
     vscode.commands.registerCommand(
-      'tern.respondStuck',
+      'studycode.respondStuck',
       (answer: StuckAnswer) => study?.stuckPrompt.resolve(answer),
     ),
-    vscode.commands.registerCommand('tern.answerProbe', (kind: string) => {
+    vscode.commands.registerCommand('studycode.answerProbe', (kind: string) => {
       const s = study?.comprehensionPrompt;
       if (!s) return;
       void vscode.window
@@ -185,15 +187,17 @@ export function activate(context: vscode.ExtensionContext): void {
           if (answer !== undefined) s.resolveAnswer(answer);
         });
     }),
-    vscode.commands.registerCommand('tern.skipProbe', () => {
+    vscode.commands.registerCommand('studycode.skipProbe', () => {
       const s = study?.comprehensionPrompt;
       if (!s) return;
       s.resolveAnswer('');
     }),
-    vscode.commands.registerCommand('tern.statusMenu', statusMenu),
-    vscode.commands.registerCommand('tern.openDataFolder', openDataFolder),
-    vscode.commands.registerCommand('tern.followSession', () => follow.start()),
-    vscode.commands.registerCommand('tern.stopFollowing', () =>
+    vscode.commands.registerCommand('studycode.statusMenu', statusMenu),
+    vscode.commands.registerCommand('studycode.openDataFolder', openDataFolder),
+    vscode.commands.registerCommand('studycode.followSession', () =>
+      follow.start(),
+    ),
+    vscode.commands.registerCommand('studycode.stopFollowing', () =>
       follow.stop('user'),
     ),
     // Clipboard / inline-suggestion wrappers: bound only while a session is
@@ -377,7 +381,7 @@ async function startSession(): Promise<void> {
     // A prepared id is single-use. Clear the setting after consuming it so a
     // later ordinary standalone session gets a fresh fallback id.
     await vscode.workspace
-      .getConfiguration('tern')
+      .getConfiguration('studycode')
       .update('session.id', '', vscode.ConfigurationTarget.Workspace);
   }
 
@@ -516,7 +520,7 @@ async function startSession(): Promise<void> {
     // Stamped so a live study is replicable down to exactly which metrics
     // were on for this session (fixed for the whole session, never mutated).
     captureConfigVersion:
-      pairingState<string>(extContext, 'tern.captureConfigVersion') ?? '',
+      pairingState<string>(extContext, 'studycode.captureConfigVersion') ?? '',
   });
   persistSnapshot();
 
@@ -757,7 +761,11 @@ function bootSession(boot: BootConfig): void {
     study.behavior = behavior;
     behavior.start();
   }
-  void vscode.commands.executeCommand('setContext', 'tern.sessionActive', true);
+  void vscode.commands.executeCommand(
+    'setContext',
+    'studycode.sessionActive',
+    true,
+  );
 
   statusBar.tick(session.remainingMs);
   sidebar.refresh();
@@ -919,7 +927,7 @@ function teardownStudy(resetStatusBar: boolean): void {
   setActiveLock(undefined);
   void vscode.commands.executeCommand(
     'setContext',
-    'tern.sessionActive',
+    'studycode.sessionActive',
     false,
   );
   if (resetStatusBar) statusBar.idle();

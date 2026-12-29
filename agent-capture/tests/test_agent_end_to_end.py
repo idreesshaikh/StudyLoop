@@ -60,7 +60,7 @@ def test_scripted_session_end_to_end(middleware, transcript_path, tmp_path):
 
     client.post(
         "/ingest/events",
-        json={"source": "tern", "events": _behavioral_events()},
+        json={"source": "studycode", "events": _behavioral_events()},
     )
 
     agent_events = normalize_transcript(transcript_path, KEYS, "metadata-only")
@@ -126,7 +126,7 @@ def test_scripted_session_end_to_end(middleware, transcript_path, tmp_path):
     gaps = client.get("/sessions/S1/gaps").json()
     by_source = {s["source"]: s for s in gaps["sources"]}
     assert by_source[SOURCE_AGENT]["complete"] is True
-    assert by_source["tern"]["complete"] is True
+    assert by_source["studycode"]["complete"] is True
 
 
 def test_recipes_consume_the_agent_contract(middleware, transcript_path, tmp_path):
@@ -141,7 +141,7 @@ def test_recipes_consume_the_agent_contract(middleware, transcript_path, tmp_pat
     client = middleware
     client.post(
         "/ingest/events",
-        json={"source": "tern", "events": _behavioral_events()},
+        json={"source": "studycode", "events": _behavioral_events()},
     )
     agent_events = normalize_transcript(transcript_path, KEYS, "metadata-only")
     client.post("/ingest/events", json={"source": SOURCE_AGENT, "events": agent_events})

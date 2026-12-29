@@ -25,7 +25,7 @@ def _rows():
         for p, vals in TLX.items():
             rows.append(
                 {
-                    "source": "tern",
+                    "source": "studycode",
                     "ts": "2026-07-12T10:58:00.000Z",
                     "sessionId": f"S-{p}-{ci}",
                     "participantId": p,
@@ -54,7 +54,7 @@ def test_metadata_columns_are_not_treated_as_subscales():
 
 def _response(session, participant, condition, responses, ms):
     return {
-        "source": "tern",
+        "source": "studycode",
         "ts": "2026-07-11T10:57:00.000Z",
         "sessionId": session,
         "participantId": participant,
@@ -72,7 +72,7 @@ def _response(session, participant, condition, responses, ms):
 
 def _skipped(session, participant, condition):
     return {
-        "source": "tern",
+        "source": "studycode",
         "ts": "2026-07-11T14:10:00.000Z",
         "sessionId": session,
         "participantId": participant,

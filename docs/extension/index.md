@@ -46,7 +46,7 @@ a workspace set to a 15-minute session and a 15-second stuck threshold. Open
 `sample_app.py`, start a session, make a few edits, then stay on `prioritize_tasks`
 without typing to see the stuck prompt.
 
-Unpaired sessions read the `tern.*` settings, which are described in the **Settings**
+Unpaired sessions read the `studycode.*` settings, which are described in the **Settings**
 editor under *StudyCode*. While StudyCode is connected to a study, changing them does not
 change what is recorded, and the attempt is recorded as `settings_override_attempt`.
 

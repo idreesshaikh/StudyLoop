@@ -7,6 +7,7 @@ import time
 from hashlib import sha256
 from pathlib import Path
 
+from protocol.versioning import content_hash
 from sqlalchemy import (
     JSON,
     CheckConstraint,
@@ -15,10 +16,14 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    cast,
     create_engine,
     event,
     inspect,
+    or_,
+    select,
     text,
+    update,
 )
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
@@ -29,6 +34,8 @@ from sqlalchemy.orm import (
     mapped_column,
     sessionmaker,
 )
+
+from protocol import names
 
 log = logging.getLogger("middleware.db")
 
@@ -51,7 +58,7 @@ class Event(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     session_id: Mapped[str] = mapped_column(String, index=True)
-    source: Mapped[str] = mapped_column(String, index=True, default="tern")
+    source: Mapped[str] = mapped_column(String, index=True, default="studycode")
     seq: Mapped[int] = mapped_column(Integer)
     participant_id: Mapped[str] = mapped_column(String, index=True)
     condition: Mapped[str] = mapped_column(String)
@@ -533,6 +540,7 @@ def make_session_factory(db_url: str | Path) -> sessionmaker:
     else:
         _check_schema(engine, db_url_str)
         _create_fts(engine)
+    _rename_studycode(engine)
 
     return sessionmaker(bind=engine, expire_on_commit=False)
 
@@ -677,6 +685,53 @@ def _remove_leftovers(engine) -> None:
             conn.execute(text(f"DROP TABLE IF EXISTS {name}"))
         for name in have.intersection(_REMOVED_COLUMNS):
             conn.execute(text(f"ALTER TABLE papers DROP COLUMN {name}"))
+
+
+def _rename_studycode(engine) -> None:
+    """StudyCode under its name today, in every study made before it had it."""
+
+    def in_yaml(held: str) -> str:
+        return re.sub(
+            r"^( +)(?:tern|kite):", rf"\1{names.STUDYCODE}:", held, flags=re.M
+        )
+
+    def in_json(held):
+        renamed = re.sub(
+            r'"(instruments\.)?tern"', rf'"\1{names.STUDYCODE}"', json.dumps(held)
+        )
+        return json.loads(renamed)
+
+    held_in = {
+        Study.seed_protocol: in_yaml,
+        ProtocolDraftRow.yaml: in_yaml,
+        Compilation.draft_yaml: in_yaml,
+        EnrollmentToken.protocol_snapshot: names.current,
+        EnrollmentToken.capture_overrides: in_json,
+        StudyPlan.protocol: names.current,
+        DesignMoveRow.patch: in_json,
+        EvidenceMapRow.document: in_json,
+    }
+    with Session(engine) as s:
+        s.execute(
+            update(Event)
+            .where(Event.source.in_(names.EARLIER))
+            .values(source=names.STUDYCODE)
+        )
+        for column, renamed in held_in.items():
+            said = cast(column, Text)
+            for row in s.scalars(
+                select(column.class_).where(
+                    or_(said.contains("tern"), said.contains("kite"))
+                )
+            ):
+                before = getattr(row, column.key)
+                after = renamed(before)
+                if after == before:
+                    continue
+                setattr(row, column.key, after)
+                if column.class_ is StudyPlan:
+                    row.protocol_hash = content_hash(after)
+        s.commit()
 
 
 def _add_column(engine, table: str, column: str, ddl: str) -> bool:

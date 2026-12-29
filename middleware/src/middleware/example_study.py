@@ -448,7 +448,7 @@ def _session_events(
                 "declaredTool": "GitHub Copilot" if condition == TREATMENT else "none",
                 "modelName": None,
                 "modelNameSource": "unknown",
-                "provenance": config["settings"].get("tern.provenance", {}),
+                "provenance": config["settings"].get("studycode.provenance", {}),
                 "auditCapture": {
                     "aiLifecycle": True,
                     "editBursts": True,
@@ -753,7 +753,10 @@ def seed_example(settings: Settings | None = None) -> dict:
                         for seq, event in enumerate(outcomes)
                     ]
                     clock.now = end + timedelta(seconds=2)
-                    for source, batch in (("tern", editor), ("task-harness", outcomes)):
+                    for source, batch in (
+                        ("studycode", editor),
+                        ("task-harness", outcomes),
+                    ):
                         stored = _ok(
                             client.post(
                                 "/ingest/events",

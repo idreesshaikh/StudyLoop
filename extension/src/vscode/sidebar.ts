@@ -131,7 +131,7 @@ export class SessionView extends BaseProvider {
           'record',
         ),
         new Row('Stop following', undefined, 'debug-stop').runs(
-          'tern.stopFollowing',
+          'studycode.stopFollowing',
           'Stop following',
         ),
       ];
@@ -140,18 +140,18 @@ export class SessionView extends BaseProvider {
       const idle = [
         new Row('No session running', undefined, 'circle-outline'),
         new Row('Start a session', undefined, 'play').runs(
-          'tern.startSession',
+          'studycode.startSession',
           'Start session',
         ),
         new Row('Follow a StudyGaze recording', undefined, 'eye').runs(
-          'tern.followSession',
+          'studycode.followSession',
           'Follow a StudyGaze or StudyTrace recording',
         ),
       ];
       if (pairingState<boolean>(this.context, STATE_PAIRED)) {
         idle.push(
           new Row('Disconnect from study', undefined, 'debug-disconnect').runs(
-            'tern.disconnectStudy',
+            'studycode.disconnectStudy',
             'Disconnect from study',
           ),
         );
@@ -227,7 +227,7 @@ export class CaptureView extends BaseProvider {
       rows.push(
         new Row('Not connected to a study', undefined, 'debug-disconnect'),
         new Row('Connect to a study', undefined, 'link').runs(
-          'tern.connectToStudy',
+          'studycode.connectToStudy',
           'Connect to study',
         ),
       );
@@ -367,7 +367,7 @@ export class DataView extends BaseProvider {
       }
       return rows;
     }
-    const conf = vscode.workspace.getConfiguration('tern');
+    const conf = vscode.workspace.getConfiguration('studycode');
     const endpoint = conf.get<string>('output.httpEndpoint');
     const rows: Row[] = [
       new Row(
@@ -395,7 +395,7 @@ export class DataView extends BaseProvider {
     }
     rows.push(
       new Row('Open the data folder', undefined, 'go-to-file').runs(
-        'tern.openDataFolder',
+        'studycode.openDataFolder',
         'Open data folder',
       ),
     );
@@ -414,9 +414,13 @@ export function registerSidebar(
   const data = new DataView(probe, context);
 
   const trees = [
-    vscode.window.createTreeView('tern.session', { treeDataProvider: session }),
-    vscode.window.createTreeView('tern.capture', { treeDataProvider: capture }),
-    vscode.window.createTreeView('tern.data', { treeDataProvider: data }),
+    vscode.window.createTreeView('studycode.session', {
+      treeDataProvider: session,
+    }),
+    vscode.window.createTreeView('studycode.capture', {
+      treeDataProvider: capture,
+    }),
+    vscode.window.createTreeView('studycode.data', { treeDataProvider: data }),
   ];
 
   const refresh = (): void => {

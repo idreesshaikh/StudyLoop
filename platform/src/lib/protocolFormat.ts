@@ -59,7 +59,7 @@ function describeValue(v: unknown): string {
 /* One name per instrument, whatever spelling the id arrives in
  * (agentCapture, agent-capture, agent_capture). */
 const INSTRUMENT_LABELS: Record<string, string> = {
-  tern: "StudyCode",
+  studycode: "StudyCode",
   metrics: "Code metrics",
   agentcapture: "Coding agents",
   taskharness: "Test runs",

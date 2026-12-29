@@ -102,7 +102,7 @@ protocolSkeleton:
     durationMinutes: "{{ sessionMinutes }}"
     taskDescription: "{{ taskDescription }}"
   instruments:
-    tern:
+    studycode:
       session:
         durationMinutes: "{{ sessionMinutes }}"
       fatigue:

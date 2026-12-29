@@ -27,7 +27,7 @@ researchQuestions:
     text: >-
       How many inline-suggestion accepts and dismissals are captured, and what
       are the sizes of accepted blocks? These events are lower-bound measures;
-      TERN cannot observe all suggestions or AI use.
+      StudyCode cannot observe all suggestions or AI use.
   - id: RQ-P5
     text: >-
       How does the conversation with the agent unfold over a session - turn
@@ -56,9 +56,9 @@ session:
     sessions AI tooling is disabled.
 
 instruments:
-  # Nested keys mirror the real tern.* VS Code settings -
+  # Nested keys mirror the real studycode.* VS Code settings -
   # `protocol derive overlay-settings` flattens this subtree verbatim.
-  tern:
+  studycode:
     session:
       durationMinutes: 45
     fatigue:

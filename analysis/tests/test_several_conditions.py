@@ -23,7 +23,7 @@ def _rows(minutes: dict[str, list[float]], same_people: bool = True) -> list[dic
             "ts": f"2026-12-28T{9 + k:02d}:{i:02d}:00Z",
             "type": "task_outcome",
             "seq": 0,
-            "source": "tern",
+            "source": "studycode",
             "flags": [],
             "payload": {"passed": True, "firstGreenMs": value},
         }

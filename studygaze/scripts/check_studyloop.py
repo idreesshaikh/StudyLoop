@@ -14,9 +14,7 @@ TRACE = LOOP / "studytrace"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--python", type=Path, default=LOOP / ".venv/bin/python", help="StudyLoop's interpreter"
-    )
+    parser.add_argument("--python", type=Path, default=LOOP / ".venv/bin/python", help="StudyLoop's interpreter")
     args = parser.parse_args()
     python = args.python
     analysis = LOOP / "analysis/src"

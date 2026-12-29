@@ -108,7 +108,7 @@ participants: {design: within-subjects, counterbalanced: true, secondFactor: bet
 
   it('gives out the conditions itself when nobody joins with a link', async () => {
     const alone = await read(`${protocol}instruments:\n  recorders: [gaze]\n`)
-    expect([alone.linked, (await read(protocol)).linked, (await read(`${protocol}instruments:\n  recorders: [gaze]\n  tern: {}\n`)).linked]).toEqual([undefined, true, true])
+    expect([alone.linked, (await read(protocol)).linked, (await read(`${protocol}instruments:\n  recorders: [gaze]\n  studycode: {}\n`)).linked]).toEqual([undefined, true, true])
     const due = (plan: StudyPlan, participant: string, condition = '') => checkSchedule(plan, [], { participant, session: 'S01' }, 'participant', { taskId: '', condition })
     const pair = ['P01', 'P02'].map((participant) => due(alone, participant).scheduled!.condition)
     expect(pair.sort()).toEqual(['A', 'B'])

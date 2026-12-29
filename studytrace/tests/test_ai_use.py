@@ -99,7 +99,7 @@ def test_chat_pages_and_accepted_suggestions(session):
         )
     )
     actions = [(30, "accepted"), (31, "dismissed"), (900, "accepted")]
-    _write(session / "vscode", "events.jsonl", "tern", [(at, "ai_suggestion", {"action": a}) for at, a in actions])
+    _write(session / "vscode", "events.jsonl", "studycode", [(at, "ai_suggestion", {"action": a}) for at, a in actions])
     result = ai_use(session, T0, END)
     assert result["used"] == [{"tool": "claude.ai", "models": [], "versions": [], "prompts": 1, "tools": 0}]
     assert result["accepted"] == [T0 + 30_000]

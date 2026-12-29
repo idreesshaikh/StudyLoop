@@ -584,7 +584,10 @@ def test_session_length_covers_short_to_full_day_sessions(
     if status == 200:
         protocol = response.json()["protocol"]
         assert protocol["session"]["durationMinutes"] == minutes
-        assert protocol["instruments"]["tern"]["session"]["durationMinutes"] == minutes
+        assert (
+            protocol["instruments"]["studycode"]["session"]["durationMinutes"]
+            == minutes
+        )
 
 
 def test_task_minutes_cover_a_full_day_task(client_no_protocol):
@@ -726,10 +729,10 @@ def test_a_new_session_length_reaches_the_participants_countdown(
     protocol = edited["protocol"]
     assert edited["valid"] is True, edited
     assert protocol["session"]["durationMinutes"] == minutes
-    assert protocol["instruments"]["tern"]["session"]["durationMinutes"] == minutes
+    assert protocol["instruments"]["studycode"]["session"]["durationMinutes"] == minutes
     assert (
         derive_overlay_settings(protocol, "P01", "Unassisted")[
-            "tern.session.durationMinutes"
+            "studycode.session.durationMinutes"
         ]
         == minutes
     )
@@ -1292,7 +1295,7 @@ def test_a_study_can_leave_studycode_out_and_take_it_back(client_no_protocol):
     kept = _save(client_no_protocol, **_keep(draft, title="Renamed"))["protocol"]
     assert kept["instruments"] == {"recorders": ["gaze"]}
     back = _save(client_no_protocol, **_keep(kept), studyCode=True)["protocol"]
-    assert {"tern", "metrics"} <= set(back["instruments"])
+    assert {"studycode", "metrics"} <= set(back["instruments"])
     assert back["instruments"]["recorders"] == ["gaze"]
     off = _save(client_no_protocol, **_keep(back), studyCode=False)["protocol"]
     assert off["instruments"] == {"recorders": ["gaze"]}
@@ -1498,7 +1501,7 @@ def test_a_new_study_with_studycode_and_a_questionnaire_records_code(
         client_no_protocol, "fresh", **chosen, studyCode=True, questionnaires=[sus]
     )
     assert saved["valid"], saved["errors"]
-    assert "tern" in saved["protocol"]["instruments"]
+    assert "studycode" in saved["protocol"]["instruments"]
 
 
 def test_translated_statements_stay_while_their_words_do(client_no_protocol):

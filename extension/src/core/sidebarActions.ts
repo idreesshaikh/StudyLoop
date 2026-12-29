@@ -8,12 +8,20 @@ export interface SessionAction {
 export function sessionActions(state: { paused: boolean }): SessionAction[] {
   return [
     state.paused
-      ? { label: 'Resume session', command: 'tern.resumeSession', icon: 'play' }
+      ? {
+          label: 'Resume session',
+          command: 'studycode.resumeSession',
+          icon: 'play',
+        }
       : {
           label: 'Pause session',
-          command: 'tern.pauseSession',
+          command: 'studycode.pauseSession',
           icon: 'debug-pause',
         },
-    { label: 'End session', command: 'tern.endSession', icon: 'stop-circle' },
+    {
+      label: 'End session',
+      command: 'studycode.endSession',
+      icon: 'stop-circle',
+    },
   ];
 }

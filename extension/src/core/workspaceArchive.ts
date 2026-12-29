@@ -11,7 +11,7 @@ import { sha256Hex, unzipTo } from './unzip';
 
 export class WorkspaceFetchError extends Error {}
 
-const READY = '.tern-unpacked';
+const READY = '.studycode-unpacked';
 /** Matches the middleware's upload cap; refuse anything bigger before hashing. */
 export const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024;
 

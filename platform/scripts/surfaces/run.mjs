@@ -212,7 +212,7 @@ export default async function run({ base, api, post, study, open, check, expect,
         : route.fulfill({ status: 503, json: { detail: "Unavailable" } }));
       await page.route(`**/studies/${linked}/status*`, async (route) => {
         const response = await route.fetch();
-        const recorded = { ...session(), taskId: "task-a", events: 40, startedAt: new Date().toISOString(), metricRows: 0, sourceCounts: { tern: 40 }, flaggedEvents: 0, flagKinds: [] };
+        const recorded = { ...session(), taskId: "task-a", events: 40, startedAt: new Date().toISOString(), metricRows: 0, sourceCounts: { studycode: 40 }, flaggedEvents: 0, flagKinds: [] };
         await route.fulfill({ response, json: { ...(await response.json()), requiredProducers: [], sessions: [recorded] } });
       });
       await page.goto(`${base}/studies/${linked}?tab=run`);
@@ -233,7 +233,7 @@ export default async function run({ base, api, post, study, open, check, expect,
     (async () => {
       const id = await study("Run fixture, capture changed", { apply: true });
       await post(`/studies/${id}/enrollment/tokens`, { count: 1, grain: "participant" });
-      await post(`/studies/${id}/enrollment/toggles`, { instrument: "tern", path: ["behavior", "captureClipboard"], value: false, rationale: "Synthetic fixture" });
+      await post(`/studies/${id}/enrollment/toggles`, { instrument: "studycode", path: ["behavior", "captureClipboard"], value: false, rationale: "Synthetic fixture" });
       await post(`/studies/${id}/enrollment/tokens`, { count: 1, grain: "participant" });
       const page = await open(`/studies/${id}?tab=run`);
       const pastes = async (participant) => {
@@ -259,7 +259,7 @@ export default async function run({ base, api, post, study, open, check, expect,
       const headers = { "Content-Type": "application/json", Authorization: `Bearer ${sessionCredential}` };
       const config = await (await fetch(`${base}/studies/${id}/capture-config?sessionId=run-fixture-1`, { headers })).json();
       const send = async (...events) => {
-        const body = { source: "tern", events: events.map(([seq, type]) => ({
+        const body = { source: "studycode", events: events.map(([seq, type]) => ({
           v: 6, ts: new Date().toISOString(), mono: seq * 1000, seq, type, payload: {},
           sessionId: "run-fixture-1", participantId: link.participantId, condition: config.block.condition, taskId: config.block.taskId,
         })) };

@@ -54,7 +54,7 @@ Each line of an events file is one Study Event:
 - `type` is lower snake case. Everything else goes in `payload`.
 
 The JSON Schemas are in `protocol/src/protocol/schema/`, and a running StudyLoop serves them at `/schemas/event` and
-`/schemas/recorder`. These names are taken: `browser`, `agent`, `vscode`, `tern`, `event`, `foreground`, `ide`, `gaze`,
+`/schemas/recorder`. These names are taken: `browser`, `agent`, `vscode`, `studycode`, `event`, `foreground`, `ide`, `gaze`,
 `derived`, `metrics`, `logs`, `raw`, `activitywatch`, `studyagent`, `studybrowser` and every name that starts with
 `studytrace`.
 
@@ -75,14 +75,22 @@ log, session = map(Path, sys.argv[1:])
 about = json.loads((session / "metadata.json").read_text("utf-8"))
 start, end = about["created_unix_ms"], about["ended_unix_ms"]
 study = session / "studygaze-study.json"
-condition = json.loads(study.read_text("utf-8")).get("condition", "") if study.exists() else ""
+condition = (
+    json.loads(study.read_text("utf-8")).get("condition", "") if study.exists() else ""
+)
 
 folder = session / "searchlog"
 folder.mkdir()
 manifest = {
-    "contract": 1, "recorder": "searchlog", "title": "SearchLog", "version": "1.0",
-    "captures": ["Web searches with their results, tabs, clicks, scrolling and typed words."],
-    "content": "full", "events": ["events.jsonl"],
+    "contract": 1,
+    "recorder": "searchlog",
+    "title": "SearchLog",
+    "version": "1.0",
+    "captures": [
+        "Web searches with their results, tabs, clicks, scrolling and typed words."
+    ],
+    "content": "full",
+    "events": ["events.jsonl"],
 }
 (folder / "recorder.json").write_text(json.dumps(manifest), "utf-8")
 
@@ -90,14 +98,23 @@ rows = json.loads((log / "session.json").read_text("utf-8"))
 with (folder / "events.jsonl").open("w", encoding="utf-8") as file:
     for seq, row in enumerate(row for row in rows if start <= row["timestamp"] <= end):
         ms = row.pop("timestamp")
-        file.write(json.dumps({
-            "v": 6, "seq": seq, "source": "searchlog",
-            "ts": datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(),
-            "participantId": about["participant"],
-            "sessionId": f"{about['participant']}-{about['session']}",
-            "condition": condition, "taskId": "",
-            "type": row.get("action") or row["event"], "payload": row,
-        }) + "\n")
+        file.write(
+            json.dumps(
+                {
+                    "v": 6,
+                    "seq": seq,
+                    "source": "searchlog",
+                    "ts": datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(),
+                    "participantId": about["participant"],
+                    "sessionId": f"{about['participant']}-{about['session']}",
+                    "condition": condition,
+                    "taskId": "",
+                    "type": row.get("action") or row["event"],
+                    "payload": row,
+                }
+            )
+            + "\n"
+        )
 ```
 
 Then `studytrace timeline P01 S01` puts the events on the session's timeline and lists every problem it finds. The

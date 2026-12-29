@@ -153,7 +153,9 @@ def test_every_instrument_round_trips_through_extension_ingest_and_recipe(
     )
     events = json.loads(proc.stdout)
     assert len(events) == 4
-    response = client.post("/ingest/events", json={"source": "tern", "events": events})
+    response = client.post(
+        "/ingest/events", json={"source": "studycode", "events": events}
+    )
     assert response.status_code == 200, response.text
     assert response.json()["flagged"] == 0
     rows = client.get(f"/studies/{STUDY}/dataset").json()["rows"]
@@ -169,7 +171,9 @@ def test_every_instrument_round_trips_through_extension_ingest_and_recipe(
     assert scores.loc[scores.measureId == "raw-tlx-1", "value"].iloc[0] == 100
     assert any(r["type"] == "pre_task_covariate" for r in rows)
     assert len(events) == 4
-    response = client.post("/ingest/events", json={"source": "tern", "events": events})
+    response = client.post(
+        "/ingest/events", json={"source": "studycode", "events": events}
+    )
     assert response.status_code == 200, response.text
     assert response.json()["flagged"] == 0
     rows = client.get(f"/studies/{STUDY}/dataset").json()["rows"]

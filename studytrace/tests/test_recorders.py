@@ -101,7 +101,7 @@ def test_text_stays_off_the_timeline_when_the_recorder_keeps_text(tmp_path):
 
 
 def test_problems_are_named_and_bad_rows_left_out(tmp_path):
-    rows = [_event(0), _event(2), _event(3, participantId="P002"), _event(4, source="tern"), {"v": 6}]
+    rows = [_event(0), _event(2), _event(3, participantId="P002"), _event(4, source="studycode"), {"v": 6}]
     session = _session(tmp_path, rows=rows)
     assert len(list(plugin_rows(session, START, END))) == 2
     warnings = plugin_warnings(session)

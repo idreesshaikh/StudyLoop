@@ -7,30 +7,30 @@ make sense, so you can tune them for your study instead of guessing.
 
 The one thing to keep in mind: **while a session is paired, capture settings
 come from the study protocol, not from the field**. When a participant
-connects to a study, StudyCode resolves the effective `tern.*` capture
+connects to a study, StudyCode resolves the effective `studycode.*` capture
 configuration once, at session start, from the protocol and the extension's
 own defaults, and freezes it for the session - every capture decision reads
 that frozen configuration, never live settings. A participant can still open
-Settings and change a `tern.*` value (VS Code has no way to make a setting
+Settings and change a `studycode.*` value (VS Code has no way to make a setting
 read-only), but the edit has no effect on capture: it is recorded as a
 `settings_override_attempt` event and the locked value is written back over
 it. The settings below are what a protocol's values, and the extension's own
 defaults, map onto - and what you edit directly when you're testing locally
 or previewing a protocol's effect.
 
-A handful of keys are the exception: `tern.participantId`, `tern.studyId`, `tern.output.httpEndpoint`, `tern.output.directory`, and
-`tern.session.id` are identity and transport values, not capture
+A handful of keys are the exception: `studycode.participantId`, `studycode.studyId`, `studycode.output.httpEndpoint`, `studycode.output.directory`, and
+`studycode.session.id` are identity and transport values, not capture
 configuration. They are never taken from the protocol overlay - a protocol's
 example values would otherwise clobber the real pairing-issued ones - and
 instead come from the pairing redeem directly. The outcome for a participant
 is the same: editing them while connected has no effect. An edit to one of
-the three that are written into settings - `tern.participantId`,
-`tern.studyId`, `tern.output.httpEndpoint` - is recorded and restored like
+the three that are written into settings - `studycode.participantId`,
+`studycode.studyId`, `studycode.output.httpEndpoint` - is recorded and restored like
 any other. The assigned condition is not a setting at all: it comes from the
 study server, is held internally, and is never written to settings, because
 doing so would disclose the arm.
 
-**The boundary.** StudyCode's lock covers only its own `tern.*` settings. It has
+**The boundary.** StudyCode's lock covers only its own `studycode.*` settings. It has
 no reach into the rest of the editor: a participant in the `unassisted`
 condition can still enable GitHub Copilot, and one in `ai-assisted` can still
 turn off `editor.inlineSuggest.enabled`. Keeping a condition as assigned is
@@ -49,7 +49,7 @@ There are two ways a setting gets its value, and they don't fight:
   arrive with it, resolved once and frozen for the session as described
   above. This is how real sessions run. See the README's "Connecting to a
   study" section.
-- **By hand (local testing).** You open VS Code settings and set `tern.*`
+- **By hand (local testing).** You open VS Code settings and set `studycode.*`
   keys yourself, or paste a settings block into `.vscode/settings.json`.
   Useful when you're trying things out without a middleware in the loop.
   Once a session is paired for real, hand edits to capture settings no
@@ -62,7 +62,7 @@ uv run protocol derive overlay-settings protocol/examples/pilot-study.yaml \
     --participant P07 --condition ai-assisted
 ```
 
-That prints the exact `tern.*` JSON the protocol implies. Paste it into the
+That prints the exact `studycode.*` JSON the protocol implies. Paste it into the
 workspace's `.vscode/settings.json` and you have a faithful local copy of a
 real session's configuration.
 
@@ -70,13 +70,13 @@ real session's configuration.
 
 | Setting                        | Default | What it decides                                                                                        |
 | ------------------------------ | ------- | ------------------------------------------------------------------------------------------------------ |
-| `tern.participantId`           | `""`    | The participant this IDE records as. Can be set when you start a session, so leaving it blank is fine. |
-| `tern.session.durationMinutes` | `60`    | Session length. When the clock runs out the end-of-study survey opens on its own.                      |
+| `studycode.participantId`           | `""`    | The participant this IDE records as. Can be set when you start a session, so leaving it blank is fine. |
+| `studycode.session.durationMinutes` | `60`    | Session length. When the clock runs out the end-of-study survey opens on its own.                      |
 
 The condition is not configured here. In a paired study the server assigns
 it and StudyCode stamps it on every event row; when you start an unpaired local
 session, StudyCode asks you to pick one (`ai-assisted`, `unassisted` or
-`unspecified`). The `tern.condition` setting is not read.
+`unspecified`). The `studycode.condition` setting is not read.
 
 The clock is wall-clock based and survives a laptop sleeping or the window
 reloading, so a 45-minute session is 45 minutes of real work, not 45 minutes
@@ -90,10 +90,10 @@ settings shape when it appears.
 
 | Setting                            | Default | What it decides                                                  |
 | ---------------------------------- | ------- | ---------------------------------------------------------------- |
-| `tern.fatigue.intervalMinutes`     | `15`    | Roughly how often a probe appears.                               |
-| `tern.fatigue.jitterPercent`       | `20`    | Randomizes each interval by ±this percent.                       |
-| `tern.fatigue.waitForPauseSeconds` | `4`     | Hold the probe until the participant stops typing for this long. |
-| `tern.fatigue.quietTailMinutes`    | `5`     | Stop probing in the last few minutes before the debrief.         |
+| `studycode.fatigue.intervalMinutes`     | `15`    | Roughly how often a probe appears.                               |
+| `studycode.fatigue.jitterPercent`       | `20`    | Randomizes each interval by ±this percent.                       |
+| `studycode.fatigue.waitForPauseSeconds` | `4`     | Hold the probe until the participant stops typing for this long. |
+| `studycode.fatigue.quietTailMinutes`    | `5`     | Stop probing in the last few minutes before the debrief.         |
 
 The jitter is deliberate, not cosmetic. A probe that lands on a fixed
 15-minute clock is one participants learn to expect, and anticipated probes
@@ -114,10 +114,10 @@ code when it sees one.
 
 | Setting                       | Default    | What it decides                                             |
 | ----------------------------- | ---------- | ----------------------------------------------------------- |
-| `tern.stuck.enabled`          | `true`     | Turn stuck detection on or off.                             |
-| `tern.stuck.thresholdSeconds` | `90`       | Dwell time on one region, no edits, before prompting.       |
-| `tern.stuck.cooldownMinutes`  | `5`        | Minimum gap between two stuck prompts.                      |
-| `tern.stuck.languages`        | `[]` (all) | Restrict detection to certain languages, e.g. `["python"]`. |
+| `studycode.stuck.enabled`          | `true`     | Turn stuck detection on or off.                             |
+| `studycode.stuck.thresholdSeconds` | `90`       | Dwell time on one region, no edits, before prompting.       |
+| `studycode.stuck.cooldownMinutes`  | `5`        | Minimum gap between two stuck prompts.                      |
+| `studycode.stuck.languages`        | `[]` (all) | Restrict detection to certain languages, e.g. `["python"]`. |
 
 If you're demonstrating the feature and don't want to wait, drop
 `thresholdSeconds` to `15` and `cooldownMinutes` to `1`, start a session,
@@ -131,27 +131,27 @@ present. No activity means idle, not stuck.
 
 ## What the behavioral leg captures
 
-`tern.behavior.enabled` (default `true`) is the master switch for the second
+`studycode.behavior.enabled` (default `true`) is the master switch for the second
 leg - the one that records how the participant works rather than what they
 say. Under it, each stream can be turned off independently:
 
 | Setting                              | Records                                                                  |
 | ------------------------------------ | ------------------------------------------------------------------------ |
-| `tern.behavior.captureFocus`         | Editor/tab focus switches and window focus.                              |
-| `tern.behavior.captureVisibleRanges` | Scroll position, recorded when scrolling settles, for coverage analysis. |
-| `tern.behavior.captureEditBursts`    | Aggregated edits with an origin guess (human / AI / paste / undo-redo).  |
-| `tern.behavior.captureClipboard`     | Paste sizes and internal-copy timing.                                    |
-| `tern.behavior.captureAiLifecycle`   | Inline suggestion accepts and dismissals from session keybindings; visibility and review latency are not captured. |
-| `tern.behavior.captureSaves`         | File save sizes.                                                         |
-| `tern.behavior.captureHeartbeat`     | Active/idle transitions.                                                 |
-| `tern.behavior.captureAttention`     | Region-level time-on-code from caret and hover.                          |
+| `studycode.behavior.captureFocus`         | Editor/tab focus switches and window focus.                              |
+| `studycode.behavior.captureVisibleRanges` | Scroll position, recorded when scrolling settles, for coverage analysis. |
+| `studycode.behavior.captureEditBursts`    | Aggregated edits with an origin guess (human / AI / paste / undo-redo).  |
+| `studycode.behavior.captureClipboard`     | Paste sizes and internal-copy timing.                                    |
+| `studycode.behavior.captureAiLifecycle`   | Inline suggestion accepts and dismissals from session keybindings; visibility and review latency are not captured. |
+| `studycode.behavior.captureSaves`         | File save sizes.                                                         |
+| `studycode.behavior.captureHeartbeat`     | Active/idle transitions.                                                 |
+| `studycode.behavior.captureAttention`     | Region-level time-on-code from caret and hover.                          |
 
 Two settings scope all of this:
 
-- `tern.behavior.languages` (default `["python"]`) - only files in these
+- `studycode.behavior.languages` (default `["python"]`) - only files in these
   languages are captured. The pilot is Python-only; widen it when your study
   does.
-- `tern.behavior.workspaceInternalOnly` (default `true`) - files outside the
+- `studycode.behavior.workspaceInternalOnly` (default `true`) - files outside the
   workspace are never captured, only noted as `external` in focus events.
 
 None of these streams record content. They record sizes, line counts,
@@ -167,9 +167,9 @@ snapshot at session start.
 
 | Setting                     | Example          | Why it's there                           |
 | --------------------------- | ---------------- | ---------------------------------------- |
-| `tern.session.taskId`       | `maintenance-A`  | Which task the participant worked on.    |
-| `tern.session.agentTool`    | `claude-code`    | The AI tool used in the ai-assisted arm. |
-| `tern.session.agentModelId` | `claude-fable-5` | The exact model behind that tool.        |
+| `studycode.session.taskId`       | `maintenance-A`  | Which task the participant worked on.    |
+| `studycode.session.agentTool`    | `claude-code`    | The AI tool used in the ai-assisted arm. |
+| `studycode.session.agentModelId` | `claude-fable-5` | The exact model behind that tool.        |
 
 If you skip these, the data is still valid - you just lose the ability to say
 precisely which tool and model a session used, which matters when you write
@@ -177,7 +177,7 @@ the study up.
 
 ## The tuning knobs you usually leave alone
 
-The `tern.behavior.*` timing settings - `burstGapMs`, `aiCorrelationMs`,
+The `studycode.behavior.*` timing settings - `burstGapMs`, `aiCorrelationMs`,
 `aiBlockCharThreshold`, `aiBlockMaxDurationMs`, `pasteCorrelationMs`,
 `idleWindowSeconds`, the debounce and attention-radius values - control the
 internals of the classifiers. The defaults are deliberate and hold across
@@ -203,9 +203,9 @@ spot, documented alongside the others in
 
 | Setting                    | Default                          | What it decides                                                                                   |
 | -------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `tern.output.directory`    | `""` → `<workspace>/.study-data` | The folder for the JSONL session files.                                                           |
-| `tern.output.httpEndpoint` | `""` (off)                       | A middleware endpoint to mirror events to, e.g. `http://127.0.0.1:8000/ingest/events`.            |
-| `tern.studyId`             | `""`                             | The study this IDE is paired to. Set for you when you connect; edits while connected are ignored. |
+| `studycode.output.directory`    | `""` → `<workspace>/.study-data` | The folder for the JSONL session files.                                                           |
+| `studycode.output.httpEndpoint` | `""` (off)                       | A middleware endpoint to mirror events to, e.g. `http://127.0.0.1:8000/ingest/events`.            |
+| `studycode.studyId`             | `""`                             | The study this IDE is paired to. Set for you when you connect; edits while connected are ignored. |
 
 The JSONL file is always the source of truth. If you set an HTTP endpoint,
 events are also batched to the middleware every few seconds, but that is
@@ -222,15 +222,15 @@ close to this:
 
 ```jsonc
 {
-  "tern.participantId": "P07",
-  "tern.session.durationMinutes": 45,
-  "tern.fatigue.intervalMinutes": 15,
-  "tern.fatigue.jitterPercent": 20,
-  "tern.stuck.enabled": true,
-  "tern.stuck.thresholdSeconds": 90,
-  "tern.stuck.languages": ["python"],
-  "tern.behavior.languages": ["python"],
-  "tern.output.httpEndpoint": "http://127.0.0.1:8000/ingest/events",
+  "studycode.participantId": "P07",
+  "studycode.session.durationMinutes": 45,
+  "studycode.fatigue.intervalMinutes": 15,
+  "studycode.fatigue.jitterPercent": 20,
+  "studycode.stuck.enabled": true,
+  "studycode.stuck.thresholdSeconds": 90,
+  "studycode.stuck.languages": ["python"],
+  "studycode.behavior.languages": ["python"],
+  "studycode.output.httpEndpoint": "http://127.0.0.1:8000/ingest/events",
 }
 ```
 

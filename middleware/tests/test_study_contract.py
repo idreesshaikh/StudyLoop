@@ -571,7 +571,7 @@ def _stated_conditions(body: dict) -> set:
     config = body["captureConfig"]
     return {
         body["condition"],
-        config["settings"]["tern.condition"],
+        config["settings"]["studycode.condition"],
         config["block"]["condition"],
         config["sessionManifest"]["condition"],
     }

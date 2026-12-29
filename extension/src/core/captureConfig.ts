@@ -62,7 +62,7 @@ function readWorkspace(v: unknown): WorkspaceSpec | undefined {
 export interface CaptureConfig {
   captureConfigVersion: string;
   producer: string;
-  /** Flat `tern.*` settings from the middleware. */
+  /** Flat `studycode.*` settings from the middleware. */
   settings: Record<string, unknown>;
   /** The assigned block, when the server sent one. Validate with
    *  `readBlock` rather than trusting the shape. */
@@ -81,9 +81,9 @@ export interface CaptureConfig {
   sessionManifest?: unknown;
 }
 
-const PREFIX = 'tern.';
+const PREFIX = 'studycode.';
 
-/** The capture flags to apply, with the `tern.` prefix removed. */
+/** The capture flags to apply, with the `studycode.` prefix removed. */
 export function overlayFlags(cfg: CaptureConfig): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(cfg.settings)) {

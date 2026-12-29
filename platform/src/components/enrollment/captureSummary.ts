@@ -70,7 +70,7 @@ function isSwitch(entry: ToggleCatalogEntry): boolean {
 
 function switchValue(entry: ToggleCatalogEntry, declared: unknown): boolean {
   if (typeof declared === "boolean") return declared;
-  if (entry.instrument === "tern") return EDITOR_DEFAULTS[entry.path.join(".")] ?? false;
+  if (entry.instrument === "studycode") return EDITOR_DEFAULTS[entry.path.join(".")] ?? false;
   // A runner that is configured at all runs unless it says otherwise.
   return entry.path.length === 1 && entry.path[0] === "enabled";
 }
@@ -101,7 +101,7 @@ function facts(
   const editor: CaptureFact[] = [];
   const runner: CaptureFact[] = [];
   const place = (fact: CaptureFact, entry: ToggleCatalogEntry, master?: ToggleCatalogEntry) => {
-    const list = entry.instrument === "tern" ? editor : runner;
+    const list = entry.instrument === "studycode" ? editor : runner;
     if (!master) return list.push(fact);
     // Under the switch it depends on, after the settings already there.
     const at = list.findIndex((f) => f.key === settingKey(master));
@@ -128,7 +128,7 @@ function facts(
         entry,
         master?.entry,
       );
-    } else if (key === "tern.fatigue.intervalMinutes") {
+    } else if (key === "studycode.fatigue.intervalMinutes") {
       const minutes = typeof value === "number" ? value : DEFAULT_FATIGUE_MINUTES;
       editor.push({ key, label: entry.label, value: `Every ${minutes} min` });
     } else if (key === "agentCapture.contentPolicy") {

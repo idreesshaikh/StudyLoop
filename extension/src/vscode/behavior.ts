@@ -561,27 +561,27 @@ export function registerBehaviorCommands(
 
   return vscode.Disposable.from(
     wrap(
-      'tern.behavior.copy',
+      'studycode.behavior.copy',
       (c) => c.noteCopy(),
       'editor.action.clipboardCopyAction',
     ),
     wrap(
-      'tern.behavior.cut',
+      'studycode.behavior.cut',
       (c) => c.noteCopy(),
       'editor.action.clipboardCutAction',
     ),
     wrap(
-      'tern.behavior.paste',
+      'studycode.behavior.paste',
       (c) => c.notePaste(),
       'editor.action.clipboardPasteAction',
     ),
     wrap(
-      'tern.behavior.acceptInline',
+      'studycode.behavior.acceptInline',
       (c) => c.noteInlineAccept(),
       'editor.action.inlineSuggest.commit',
     ),
     wrap(
-      'tern.behavior.dismissInline',
+      'studycode.behavior.dismissInline',
       (c) => c.noteInlineDismiss(),
       'editor.action.inlineSuggest.hide',
     ),

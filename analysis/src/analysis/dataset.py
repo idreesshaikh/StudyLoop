@@ -9,6 +9,7 @@ from functools import cached_property
 from pathlib import Path
 
 import pandas as pd
+from protocol.names import source
 
 JOIN_KEYS = ["sessionId", "participantId", "condition"]
 
@@ -33,7 +34,10 @@ class Dataset:
     def from_json(cls, path: str | Path) -> Dataset:
         doc = json.loads(Path(path).read_text())
         return cls(
-            rows=doc["rows"],
+            rows=[
+                {**r, "source": source(r["source"])} if "source" in r else r
+                for r in doc["rows"]
+            ],
             study_id=doc.get("studyId", ""),
             conduct=doc.get("conduct"),
         )

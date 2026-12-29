@@ -13,6 +13,7 @@ from hashlib import sha256
 
 from protocol.capture import KNOWN_EVENT_SCHEMA_VERSIONS
 from protocol.measures import normalized_measures
+from protocol.names import STUDYCODE
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -29,18 +30,7 @@ from middleware.db import (
 
 # Agent-capture producers set their own ``source`` so their ``seq`` stream never
 # collides (see db.py).
-DEFAULT_SOURCE = "tern"
-
-# Renaming the stream would otherwise split one session across two ``source`` values:
-# ``(session_id, source, seq)`` is the uniqueness key (db.py), so a mid-study upgrade
-# would restart the seq stream and read as a gap.
-LEGACY_SOURCES = {"cognitive-overlay"}
-
-
-def canonical_source(source: str) -> str:
-    """The producer stream under its current name."""
-    return DEFAULT_SOURCE if source in LEGACY_SOURCES else source
-
+DEFAULT_SOURCE = STUDYCODE
 
 Clock = Callable[[], datetime]
 

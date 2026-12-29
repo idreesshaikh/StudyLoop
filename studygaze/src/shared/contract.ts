@@ -82,7 +82,7 @@ export function readManifest(value: unknown): { manifest: RecorderManifest } | {
 /** Folders that predate the contract and keep their names, and names StudyTrace and StudyLoop use for streams. */
 export const BUILT_IN_FOLDERS = ['browser', 'agent', 'vscode'] as const
 const RESERVED_NAMES = new Set<string>([
-  ...BUILT_IN_FOLDERS, 'tern', 'event', 'foreground', 'ide', 'gaze', 'derived', 'metrics', 'logs', 'raw', 'studyagent', 'studybrowser'
+  ...BUILT_IN_FOLDERS, 'studycode', 'event', 'foreground', 'ide', 'gaze', 'derived', 'metrics', 'logs', 'raw', 'studyagent', 'studybrowser'
 ])
 /** A name no recorder may take: kept in step with StudyTrace's recorders.reserved(). */
 export function reservedName(name: string): boolean {

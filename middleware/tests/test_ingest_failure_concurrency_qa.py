@@ -90,7 +90,7 @@ def test_concurrent_event_replays_converge_and_exports_have_one_copy(tmp_path):
         csv_rows = list(csv.DictReader(csv_response.text.splitlines()))
         assert len(csv_rows) == 4
         assert [row["source"] for row in csv_rows].count("metrics") == 1
-        assert [row["seq"] for row in csv_rows if row["source"] == "tern"] == [
+        assert [row["seq"] for row in csv_rows if row["source"] == "studycode"] == [
             "0",
             "1",
             "2",
@@ -102,7 +102,7 @@ def test_concurrent_event_replays_converge_and_exports_have_one_copy(tmp_path):
             rows = json.loads(archive.read("events/all.json"))["rows"]
         assert len(rows) == 4
         assert [row["source"] for row in rows].count("metrics") == 1
-        assert [row["seq"] for row in rows if row["source"] == "tern"] == [0, 1, 2]
+        assert [row["seq"] for row in rows if row["source"] == "studycode"] == [0, 1, 2]
 
 
 def test_concurrent_first_batches_for_a_new_session_all_succeed(tmp_path):
@@ -156,7 +156,10 @@ def test_concurrent_first_batches_for_a_new_session_all_succeed(tmp_path):
             calls = [
                 lambda: client.post(
                     "/ingest/events",
-                    json={"source": "tern", "events": [event(i) for i in range(50)]},
+                    json={
+                        "source": "studycode",
+                        "events": [event(i) for i in range(50)],
+                    },
                     headers=auth,
                 ),
                 lambda: client.post(
