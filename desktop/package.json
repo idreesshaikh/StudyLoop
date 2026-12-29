@@ -1,0 +1,18 @@
+{
+  "name": "studyloop-desktop",
+  "productName": "StudyLoop",
+  "version": "1.2.0",
+  "description": "Research how people work with AI, from plan to results",
+  "homepage": "https://github.com/idreesshaikh/StudyLoop",
+  "license": "MIT",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "uv run --no-project --python '>=3.11' build_server.py && install-electron && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

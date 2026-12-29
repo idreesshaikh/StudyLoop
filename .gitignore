@@ -24,6 +24,8 @@ out-tests/
 /studygaze/recorder/
 /studygaze/help/
 /studygaze/example/
+/desktop/server/
+/desktop/dist/
 
 # What a study records never enters the repository
 .study-data/

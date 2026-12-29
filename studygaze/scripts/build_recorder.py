@@ -27,9 +27,9 @@ def run(*command, **options):
     return subprocess.run([str(part) for part in command], check=True, text=True, **options)
 
 
-def requirements(*extra):
-    """StudyTrace's locked packages with their hashes, one block of lines per package."""
-    text = run("uv", "export", "--project", TRACE, "--frozen", "--no-dev", "--no-emit-project", "--no-annotate", "--no-header",
+def requirements(*extra, project=TRACE):
+    """A project's locked packages with their hashes, one block of lines per package."""
+    text = run("uv", "export", "--project", project, "--frozen", "--no-dev", "--no-emit-project", "--no-annotate", "--no-header",
                *extra, stdout=subprocess.PIPE).stdout
     blocks = []
     for line in text.splitlines():
@@ -40,21 +40,35 @@ def requirements(*extra):
     return {block.split("==")[0]: block for block in blocks}
 
 
-def main():
-    shutil.rmtree(OUT, ignore_errors=True)
-    managed = Path(run("uv", "python", "find", "--managed-python", VERSION, stdout=subprocess.PIPE).stdout.strip()).resolve()
-    shutil.copytree(managed.parents[1], OUT / "python", symlinks=True, ignore=UNUSED)
-    python = OUT / "python" / "bin" / f"python{VERSION}"
-
-    base = requirements()
-    listed = OUT / "base.txt"
-    listed.write_text("\n".join(base.values()) + "\n")
+def carry_python(out, version, packages):
+    """A Python of its own in out/python, with these packages in it. Returns its program."""
+    shutil.rmtree(out, ignore_errors=True)
+    managed = Path(run("uv", "python", "find", "--managed-python", version, stdout=subprocess.PIPE).stdout.strip()).resolve()
+    shutil.copytree(managed.parents[1], out / "python", symlinks=True, ignore=UNUSED)
+    python = out / "python" / "bin" / f"python{version}"
+    listed = out / "base.txt"
+    listed.write_text("\n".join(packages.values()) + "\n")
     run("uv", "pip", "install", "--quiet", "--python", python, "--no-deps", "--require-hashes", "--link-mode", "copy", "-r", listed)
     listed.unlink()
-    shutil.rmtree(next((OUT / "python" / "lib").glob("python3*")) / "site-packages" / "PyObjCTest")
-    for script in (OUT / "python" / "bin").iterdir():  # pip and others, which name this folder in their first line
+    for script in (out / "python" / "bin").iterdir():  # pip and others, which name this folder in their first line
         if not script.name.startswith("python") or script.name.endswith("-config"):
             script.unlink()
+    return python
+
+
+def compile_all(python, *folders):
+    """The app is read-only once signed, so Python can't keep its compiled files there itself."""
+    run(python, "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", *folders)
+
+
+def size_mb(folder):
+    return sum(path.lstat().st_size for path in folder.rglob("*")) / 1e6
+
+
+def main():
+    base = requirements()
+    python = carry_python(OUT, VERSION, base)
+    shutil.rmtree(next((OUT / "python" / "lib").glob("python3*")) / "site-packages" / "PyObjCTest")
 
     # A package that PyPI has only as source is built here, so adding eye tracking never runs a build on the researcher's Mac.
     wheels = OUT / "wheels"
@@ -70,10 +84,8 @@ def main():
     source = OUT / "studytrace"
     shutil.copytree(TRACE / "src" / "studytrace", source / "src" / "studytrace", ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
     shutil.copy(TRACE / "config.toml", source)
-    # The app is read-only once signed, so Python can't keep its compiled files there itself.
-    run(python, "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", OUT / "python" / "lib", source / "src")
-    size = sum(path.lstat().st_size for path in OUT.rglob("*")) / 1e6
-    print(f"recorder/ is ready: {len(base)} packages, {size:.0f} MB. Eye tracking adds {len(added)} more.")
+    compile_all(python, OUT / "python" / "lib", source / "src")
+    print(f"recorder/ is ready: {len(base)} packages, {size_mb(OUT):.0f} MB. Eye tracking adds {len(added)} more.")
 
 
 def only_source():

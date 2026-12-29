@@ -1,0 +1,43 @@
+appId: org.studyloop.desktop
+productName: StudyLoop
+artifactName: StudyLoop.${ext}
+electronDist: node_modules/electron/dist
+directories:
+  output: dist
+  buildResources: build
+files:
+  - main.cjs
+  - opening.html
+  - package.json
+extraResources:
+  # StudyLoop and the Python that runs it, from build_server.py.
+  - from: server
+    to: server
+  - from: node_modules/electron/dist/LICENSE
+    to: licences/electron.txt
+  - from: node_modules/electron/dist/LICENSES.chromium.html
+    to: licences/chromium.html
+dmg:
+  writeUpdateInfo: false
+mac:
+  # Signed for this Mac only. With an Apple Developer ID: remove this line and set notarize to true.
+  identity: "-"
+  notarize: false
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: ../studygaze/build/entitlements.mac.plist
+  entitlementsInherit: ../studygaze/build/entitlements.mac.plist
+  category: public.app-category.education
+  target:
+    - target: dmg
+      arch:
+        - arm64
+linux:
+  category: Science
+  maintainer: idreesshaikh6300@gmail.com
+  synopsis: Research how people work with AI
+  target:
+    - deb
+    - AppImage
+toolsets:
+  appimage: 1.0.3

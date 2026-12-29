@@ -1,0 +1,79 @@
+name: StudyLoop app
+
+# Builds StudyLoop for Mac and Linux and opens each once, as a researcher would. A release adds them to its downloads.
+on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/app.yml", "studygaze/scripts/build_recorder.py"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: StudyLoop on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            platform/package-lock.json
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Build StudyLoop (.whl)
+        run: |
+          uv sync --all-packages --group docs --frozen
+          npm --prefix platform ci
+          uv run --no-sync python scripts/build_release.py
+
+      - name: Build the app
+        working-directory: desktop
+        run: |
+          uv python install 3.12
+          npm ci
+          npm run dist
+          ls -l dist
+
+      - name: Open it on a Mac
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        run: |
+          codesign --verify --deep --strict dist/mac-arm64/StudyLoop.app
+          ./try.sh dist/mac-arm64/StudyLoop.app/Contents/MacOS/StudyLoop
+
+      - name: Install and open it on Linux
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy xvfb ./dist/StudyLoop.deb
+          xvfb-run -a ./try.sh studyloop-desktop
+          xvfb-run -a ./try.sh dist/StudyLoop.AppImage
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: StudyLoop-${{ runner.os }}
+          path: |
+            desktop/dist/StudyLoop.dmg
+            desktop/dist/StudyLoop.deb
+            desktop/dist/StudyLoop.AppImage
+          retention-days: 7
