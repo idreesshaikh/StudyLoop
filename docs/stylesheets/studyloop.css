@@ -134,6 +134,9 @@ body {
   height: 1.1rem;
   fill: var(--sl-ink);
 }
+[dir="ltr"] .md-header__title {
+  margin-left: 0;
+}
 .md-logo .sl-mark-line {
   stroke: var(--sl-ink);
 }
@@ -186,6 +189,13 @@ body {
 .md-nav--primary .md-nav__title,
 .md-nav--secondary .md-nav__title {
   box-shadow: 0 0 0.4rem 0.4rem var(--sl-page);
+}
+
+/* The bar already names the site. */
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary > .md-nav__title {
+    display: none;
+  }
 }
 
 /* Reading type ---------------------------------------------------------- */

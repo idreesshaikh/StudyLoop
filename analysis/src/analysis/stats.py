@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
@@ -80,6 +81,13 @@ def _more(unit: str) -> str:
     return "more" if unit == "prompts" else "higher"
 
 
+def _in(name: str) -> str:
+    """A condition as a sentence says it: "in Chat", but "without AI"."""
+    if re.match(r"with(out)?\b", name, re.IGNORECASE):
+        return name[0].lower() + name[1:]
+    return f"in {name}"
+
+
 def finding_text(
     names: tuple[str, str],
     difference: float,
@@ -115,10 +123,10 @@ def finding_text(
         same = (
             "the same share in both" if unit == PERCENTAGE_POINTS else "typically none"
         )
-        where = f": {size} {_more(unit)} in {top}" if difference else f": {same}"
+        where = f": {size} {_more(unit)} {_in(top)}" if difference else f": {same}"
     if clear:
-        than = f" than in {other}" if of_several else ""
-        return f"{_more(unit).capitalize()} in {top}{than}{by}{interval}"
+        than = f" than {_in(other)}" if of_several else ""
+        return f"{_more(unit).capitalize()} {_in(top)}{than}{by}{interval}"
     between = f" between {names[0]} and {names[1]}" if of_several else ""
     return f"No clear difference{between}{corrected}{where}{interval}"
 
@@ -246,7 +254,7 @@ class TestResult:
         if len(self.n) != 2:
             return ""
         middle = 1 if self.effect_name == ODDS_RATIO else 0
-        return f"above {middle} means higher in {next(iter(self.n))}"
+        return f"above {middle} means higher {_in(next(iter(self.n)))}"
 
     @property
     def _corrected(self) -> str:
@@ -295,20 +303,22 @@ class TestResult:
         # Where both differences go one way, the one further that way is the larger.
         up = sum(self.each) >= 0
         more, less = (x, y) if up == (self.effect > 0) else (y, x)
-        higher = f"{_more(self.unit)} in {a if up else b}" if same_way > 0 else ""
+        higher = f"{_more(self.unit)} {_in(a if up else b)}" if same_way > 0 else ""
         if same_way < 0:
             found = f"{size} apart"
-            clearly = f"{a} and {b} differ in opposite ways in {x} and {y}, {found}"
+            clearly = (
+                f"{a} and {b} differ in opposite ways {_in(x)} and {_in(y)}, {found}"
+            )
         elif higher:
-            found = f"{higher} for both, by {size} more in {more}"
-            clearly = f"{found[0].upper()}{found[1:]} than in {less}"
+            found = f"{higher} for both, by {size} more {_in(more)}"
+            clearly = f"{found[0].upper()}{found[1:]} than {_in(less)}"
         else:
-            found = f"{size} more in {more}"
-            clearly = f"{a} and {b} differ by {found} than in {less}"
+            found = f"{size} more {_in(more)}"
+            clearly = f"{a} and {b} differ by {found} than {_in(less)}"
         if clear:
             return clearly + interval
         return (
-            f"No clear sign that {a} and {b} differ more in {x} or in {y}"
+            f"No clear sign that {a} and {b} differ more {_in(x)} or {_in(y)}"
             + self._corrected
             + (f": {found}" if self.difference else "")
             + interval
@@ -324,8 +334,8 @@ class TestResult:
         for name, difference, ci in zip(self.n, self.each, self.each_ci, strict=True):
             size, interval = _size(difference, ci, self.unit)
             top = a if difference > 0 else b
-            where = f" {_more(self.unit)} in {top}" if difference else ""
-            found.append(f"in {name}, {size}{where}{interval}")
+            where = f" {_more(self.unit)} {_in(top)}" if difference else ""
+            found.append(f"{_in(name)}, {size}{where}{interval}")
         return "; ".join(x for x in (*found, self.note) if x)
 
     @property

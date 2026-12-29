@@ -126,7 +126,7 @@ export interface TestResult {
   measure: string;
   /** Empty when no test ran; `note` says why. */
   test: string;
-  /** "Higher in With a figure by 1.9 minutes (95% interval 0.8 to 3.1)". */
+  /** "Longer with a figure by 1.9 minutes (95% interval 0.8 to 3.1)". */
   finding: string;
   p_value: string;
   /** Set for a pair of several conditions, whose `p_value` is corrected for their number. */

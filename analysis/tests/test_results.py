@@ -119,6 +119,10 @@ def test_a_finding_says_first_whether_it_is_clear():
         "Higher in A, though typically by 0.0 (95% interval 0.0 to 0.5)"
     )
     assert text(float("nan"), of_several=True) == "Higher in A than in B"
+    names = ("Without AI", "with Copilot")
+    assert stats.finding_text(names, 4, unit="minutes", of_several=True) == (
+        "Longer without AI than with Copilot by 4 minutes"
+    )
     assert text(-np.log(2), (-np.log(4), 0), higher=1, ratio=True) == (
         "Higher in B, 2 times A (95% interval 1 to 4)"
     )
@@ -150,7 +154,8 @@ def test_a_change_in_a_difference_says_which_way_it_goes():
         "in Novices, 5 minutes longer in Usual; in Experts, 2 minutes longer in Usual"
     )
     assert found((5, -2)).finding == (
-        "Usual and AI differ in opposite ways in Novices and Experts, 7 minutes apart"
+        "Usual and AI differ in opposite ways in Novices and in Experts, "
+        "7 minutes apart"
     )
     assert found((2, 5), clear=False).finding == (
         "No clear sign that Usual and AI differ more in Novices or in Experts: "
