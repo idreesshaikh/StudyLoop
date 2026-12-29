@@ -13,20 +13,19 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install workspace
         run: uv sync --all-packages --group docs --frozen
 
       - name: Lint
         run: uv run ruff check .
-
 
       - name: Workspace configuration is consistent
         run: uv run python scripts/check_workspace_config.py
@@ -37,7 +36,7 @@ jobs:
       # measured total so it is a ratchet - raise it as coverage climbs,
       # never lower it to make a red build green.
       - name: Tests + coverage (whole workspace, floor 79%)
-        run: uv run pytest --cov --cov-report=term-missing --cov-fail-under=79
+        run: uv run pytest -n auto --dist loadfile --cov --cov-report=term-missing --cov-fail-under=79
 
       # The static-metrics leg keeps the stricter bar it already met; the
       # workspace floor must never be a licence to let it slip.
@@ -45,7 +44,50 @@ jobs:
         run: uv run coverage report --include='metrics/src/*' --fail-under=95
 
       - name: Documentation builds without warnings
-        run: uv run --no-sync mkdocs build --strict -f documentation/mkdocs.yml
+        run: uv run --no-sync mkdocs build --strict
+
+  # Tobii's software and the screen recording exist for Macs with Apple silicon only.
+  recorders:
+    name: StudyGaze, StudyTrace and StudyAgent
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: studygaze/package-lock.json
+
+      - name: Install
+        run: |
+          uv sync --project studytrace --frozen --all-extras
+          uv sync --all-packages --frozen
+          npm --prefix studygaze ci
+          npm --prefix studygaze/browser-extension ci
+
+      - name: StudyTrace
+        working-directory: studytrace
+        run: .venv/bin/python -m pytest -q tests
+
+      - name: StudyAgent
+        working-directory: studyagent
+        run: ../studytrace/.venv/bin/python -m pytest -q tests
+
+      - name: StudyGaze and StudyBrowser
+        working-directory: studygaze
+        run: |
+          export PYTHONPATH="$PWD/../studytrace/src:$PWD" STUDYTRACE_PYTHON="$PWD/../studytrace/.venv/bin/python"
+          npm audit --audit-level=high --omit=dev
+          npm run typecheck
+          npm --prefix browser-extension run typecheck
+          npm test
+          "$STUDYTRACE_PYTHON" -B -m pytest -q tests/*.py
 
   extension:
     name: Extension - typecheck + lint + format + test
@@ -58,7 +100,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: extension/package-lock.json
 
@@ -82,7 +124,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: platform/package-lock.json
 
@@ -93,7 +135,7 @@ jobs:
         run: npm audit --audit-level=high
 
       - name: Install uv for the real-backend regression
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 

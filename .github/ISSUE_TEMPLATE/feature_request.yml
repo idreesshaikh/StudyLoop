@@ -5,13 +5,9 @@ body:
   - type: markdown
     attributes:
       value: >-
-        **Scope:** PHOENIX supports task-based studies of human-AI software
-        development: study design, participant capture, and analysis handoff
-        through an explicit protocol. The feature set is frozen for this
-        release, so new product surfaces are out of scope; fixes, security,
-        accessibility, reproducibility, and documentation improvements are
-        welcome. See
-        [docs/scope.md](https://github.com/idreesshaikh/human-ai-studies-framework/blob/main/docs/scope.md).
+        **Scope:** StudyLoop supports studies in which one person at a time works
+        at a computer, with or without AI. See
+        [scope and limits](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/reference/scope.md).
 
   - type: textarea
     id: problem
@@ -46,15 +42,13 @@ body:
     attributes:
       label: Component
       options:
-        - platform (web workspace)
-        - middleware (API, storage)
-        - protocol
-        - extension (TERN)
-        - analysis
-        - agent-capture
-        - metrics
-        - templates
-        - docs
+        - StudyLoop Web
+        - StudyGaze
+        - StudyTrace
+        - StudyCode
+        - StudyBrowser
+        - StudyAgent
+        - documentation
         - other
     validations:
       required: true

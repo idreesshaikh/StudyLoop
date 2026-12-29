@@ -7,7 +7,7 @@ before proposing a feature.
 
 | Folder | What it holds |
 | --- | --- |
-| `platform/`, `middleware/` | the StudyLoop web app and its server |
+| `platform/`, `middleware/` | StudyLoop Web and its server |
 | `protocol/`, `analysis/`, `metrics/` | the study protocol, the planning and analysis, and code metrics |
 | `templates/` | the study designs researchers start from |
 | `extension/` | StudyCode, for VS Code |
@@ -59,7 +59,7 @@ Run checks for the code you change. CI checks the whole workspace:
 ```bash
 uv run --no-sync ruff check .
 uv run --no-sync python scripts/check_workspace_config.py
-uv run --no-sync pytest --cov --cov-report=term-missing --cov-fail-under=79
+uv run --no-sync pytest -n auto --dist loadfile --cov --cov-report=term-missing --cov-fail-under=79
 uv run --no-sync coverage report --include='metrics/src/*' --fail-under=95
 npm --prefix platform run check
 npm --prefix extension run check
@@ -141,8 +141,8 @@ uv run --no-sync python scripts/build_release.py
 
 builds it, installs it in a fresh environment and starts it there. To publish a version,
 set it in `pyproject.toml` and push the tag `v` followed by it. The release workflow runs
-every check, builds the wheel and the StudyCode extension and attaches them to a GitHub
-release. Uploading the wheel to PyPI is a step by hand: `uv publish dist/studyloop-*.whl`.
+every check, builds StudyLoop, StudyTrace, StudyAgent and StudyCode and attaches them to a
+GitHub release. To put the wheels on PyPI, start the **PyPI** workflow with that tag.
 
 ## Public repository boundary
 

@@ -25,16 +25,16 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.release_tag || github.ref_name }}
 
-      - name: Validate release tag and extension version
+      - name: Validate release tag and version
         run: |
           git check-ref-format "refs/tags/$RELEASE_TAG"
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
           VERSION="${RELEASE_TAG#v}"
           test "$VERSION" != "$RELEASE_TAG"
-          test "$(node -p "require('./extension/package.json').version")" = "$VERSION"
+          grep -qx "version = \"$VERSION\"" pyproject.toml
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -43,12 +43,12 @@ jobs:
           uv sync --all-packages --frozen
           uv run ruff check .
           uv run python scripts/check_workspace_config.py
-          uv run pytest --cov --cov-report=term-missing --cov-fail-under=79
+          uv run pytest -n auto --dist loadfile --cov --cov-report=term-missing --cov-fail-under=79
           uv run coverage report --include='metrics/src/*' --fail-under=95
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             extension/package-lock.json
@@ -70,7 +70,7 @@ jobs:
           npm run check
 
   build:
-    name: Extension package and GitHub Release
+    name: StudyLoop, StudyCode and the GitHub Release
     needs: verify
     runs-on: ubuntu-latest
     steps:
@@ -80,15 +80,25 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-          cache-dependency-path: extension/package-lock.json
+          cache-dependency-path: |
+            extension/package-lock.json
+            platform/package-lock.json
 
-      - name: Check extension version matches release tag
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Build StudyLoop and try it on its own (.whl)
         run: |
-          TAG="$RELEASE_TAG"
-          VERSION="${TAG#v}"
-          test "$(node -p "require('./extension/package.json').version")" = "$VERSION"
+          uv sync --all-packages --group docs --frozen
+          npm --prefix platform ci
+          uv run --no-sync python scripts/build_release.py
+
+      - name: Build StudyTrace and StudyAgent (.whl)
+        run: |
+          uv build --wheel --out-dir dist studytrace
+          uv build --wheel --out-dir dist studyagent
 
       - name: Package extension (.vsix)
         working-directory: extension
@@ -103,11 +113,6 @@ jobs:
           TAG="$RELEASE_TAG"
           FLAGS=""
           case "$TAG" in *-rc.*) FLAGS="--prerelease" ;; esac
-          NOTES="Extension \`.vsix\` attached (install via \`code --install-extension\`)."
-          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release edit "$TAG" --repo "${{ github.repository }}" --title "$TAG" $FLAGS --notes "$NOTES"
-          else
-            gh release create "$TAG" --repo "${{ github.repository }}" --verify-tag --title "$TAG" $FLAGS --notes "$NOTES"
-          fi
-          VERSION="${TAG#v}"
-          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber "extension/tern-$VERSION.vsix"
+          gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "${{ github.repository }}" --verify-tag --title "StudyLoop ${TAG#v}" $FLAGS --generate-notes
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber dist/*.whl extension/studycode-*.vsix
