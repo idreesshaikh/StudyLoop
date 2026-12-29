@@ -14,7 +14,9 @@ for app in StudyLoop StudyGaze; do
   done
   windows
   [ "${opened:-}" = "$app" ] || { echo "$app never showed its window."; exit 1; }
-  pkill -f "$XDG_DATA_HOME/$app/"
-  while pgrep -f "$XDG_DATA_HOME/$app/" >/dev/null; do sleep 0.2; done
+  pkill -o -f "$XDG_DATA_HOME/$app/"  # the app itself, which ends the rest
+  for _ in $(seq 100); do pgrep -f "$XDG_DATA_HOME/$app/" >/dev/null || continue 2; sleep 0.2; done
+  echo "$app didn't quit."
+  exit 1
 done
 node desktop/try_together.mjs "$XDG_DATA_HOME/StudyLoop/AppRun" "$XDG_DATA_HOME/StudyGaze/AppRun" "$1" record
