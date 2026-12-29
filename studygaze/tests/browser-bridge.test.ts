@@ -91,13 +91,13 @@ describe('browser bridge', () => {
     const bridge = new BrowserBridge({ port, tokenFile: join(root, 'token'), extensionPath: join(root, 'extension'), onStatus: () => undefined })
     await bridge.initialize()
     const old = await authenticate(bridge, port, true, { version: '0.9.1' })
-    expect(old.sites).toEqual([{ type: 'domains', domains: [], version: '0.10.0' }])
+    await vi.waitFor(() => expect(old.sites).toEqual([{ type: 'domains', domains: [], version: '0.10.0' }]))
     expect(bridge.snapshot().outdated).toBe(true)
     await expect(bridge.startWatch({ participant: 'P001', session: 'S01' }, root)).rejects.toThrow('StudyBrowser is old. Reload it')
     old.socket.close()
     await old.closed
     const now = await authenticate(bridge, port, true, { version: '0.10.0' })
-    expect(now.sites).toEqual([{ type: 'domains', domains: [] }])
+    await vi.waitFor(() => expect(now.sites).toEqual([{ type: 'domains', domains: [] }]))
     expect(bridge.snapshot().outdated).toBe(false)
     now.socket.close()
     await now.closed
