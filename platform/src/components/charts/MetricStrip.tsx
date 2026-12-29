@@ -141,6 +141,7 @@ export function MetricStrip({
   const draw = (table: boolean) => way === "main" && related
     ? <Relation metric={metric} main={related} own={byPerson(obs)} others={byPerson(related.extract(rows))} asTable={table} />
     : <Drawing metric={metric} obs={obs} conds={sets.flat()} sets={sets} by={division?.by ?? "condition"} asTable={table} />;
+  const definition = metric.definition && <p className="max-w-reading type-note text-text-muted">{metric.definition}</p>;
 
   return (
     <div className="flex flex-col gap-4">
@@ -183,17 +184,18 @@ export function MetricStrip({
             )}
           </div>
           {obs.length === 0 ? (
-            <p className="flex-1 py-6 type-body text-text-muted">
-              No data for <span className="font-medium text-text">{metric.label}</span> yet.
-            </p>
+            <div className="flex flex-col gap-2 py-6">
+              <p className="type-body text-text-muted">No data for <span className="font-medium text-text">{metric.label}</span> yet.</p>
+              {definition}
+            </div>
           ) : (
             <div className="relative flex min-w-0 flex-1 flex-col">
-              <div className="flex min-w-0 flex-col @min-[52rem]:absolute @min-[52rem]:inset-0 @min-[52rem]:overflow-y-auto print:static">
-                <SameSpace key={metric.key} className="flex-1" showTable={asTable} chart={draw(false)} table={draw(true)} />
+              <div className="flex min-w-0 flex-col gap-2 @min-[52rem]:absolute @min-[52rem]:inset-0 @min-[52rem]:overflow-y-auto print:static">
+                <SameSpace key={metric.key} showTable={asTable} chart={draw(false)} table={draw(true)} />
+                {definition}
               </div>
             </div>
           )}
-          {metric.definition && <p className="max-w-reading type-note text-text-muted">{metric.definition}</p>}
         </div>
         {beside?.(inProtocol.get(metric.key))}
       </div>

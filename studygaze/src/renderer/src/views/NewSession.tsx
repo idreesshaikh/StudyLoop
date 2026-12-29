@@ -79,19 +79,19 @@ export function NewSession({ snapshot, draft, devices, busy, onDraft, onAsk, onR
             </Row>
             {places.length > 0 && <Row label="Place" detail={plan?.linked || plan?.participants?.table ? undefined : 'Each has participant numbers of its own'} control>
               <Select value={draft.place} disabled={kept} onChange={(event) => onDraft(inPlace(snapshot, draft, event.target.value))}>
-                {!draft.place && <option value="">Choose…</option>}
+                {!draft.place && <option value="" hidden>Choose…</option>}
                 {places.map((place) => <option key={place} value={place}>{place}</option>)}
               </Select>
             </Row>}
             {(plan?.tasks.length ?? 0) > 1 && <Row label="Task" wrong={Boolean(dueTask)} detail={dueTask ? `The schedule gives “${dueTask}”` : asPlanned} control>
               <Select value={draft.taskId} disabled={kept} onChange={(event) => set({ taskId: event.target.value })}>
-                <option value="">Choose…</option>
+                <option value="" hidden>Choose…</option>
                 {plan?.tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
               </Select>
             </Row>}
             {(plan?.conditions.length ?? 0) > 1 && <Row label="Condition" wrong={Boolean(dueCondition)} detail={dueCondition ? `The schedule gives “${dueCondition}”` : plan?.participants?.groups && !(plan.participants.arms && draft.condition) ? 'The group they belong to' : asPlanned} control>
               <Select value={draft.condition} disabled={kept} onChange={(event) => set({ condition: event.target.value })}>
-                <option value="">Choose…</option>
+                <option value="" hidden>Choose…</option>
                 {conditions?.map((name) => <option key={name} value={name}>{facts(name)}</option>)}
               </Select>
             </Row>}

@@ -87,10 +87,11 @@ function Asked({ setup, fixed, onChange }: { setup: StudySetup; fixed: boolean; 
     {fixed ? questionnaires.length === 0 && <Row label="None" detail="StudyGaze asks nothing" />
       : <Row label={questionnaires.length ? 'Another one' : 'None yet'} wrong={Boolean(problem)} detail={problem || 'Your own, or a LimeSurvey file'} control>
         <Select value="" onChange={(event) => add(event.target.value)}>
-          <option value="">Add…</option>
+          <option value="" hidden>Add…</option>
           <option value="new">New Questionnaire…</option>
           <option value="file">From a File…</option>
-          {ready.length > 0 && <optgroup label="Ready to use">{ready.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}</optgroup>}
+          {ready.length > 0 && <hr />}
+          {ready.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
         </Select>
         <input ref={file} type="file" accept=".lss,.json" hidden aria-label="Questionnaire file" onChange={(event) => { void read(event.target.files?.[0]); event.target.value = '' }} />
       </Row>}
@@ -235,7 +236,7 @@ export function Setup({ study, snapshot, recording, onNew, onImport, onTable, on
             onChange={(text) => { setConditions(text); change(withNames(setup, 'conditions', lines(text))) }} />
           <Names title="Tasks" tall detail={detail('One per line')} example={'Find a product\nCompare two prices'} value={tasks} fixed={given} imported={Boolean(imported)}
             onChange={(text) => { setTasks(text); change(withNames(setup, 'tasks', lines(text))) }} />
-          {(!imported || setup.results.length > 0) && <Names title="Results" detail={entered ? '' : 'You enter them for each session; a question is yes or no'} example={'Errors\nScore (out of 20)\nFinished the task?'} value={results} fixed={entered} imported={Boolean(imported)}
+          {(!imported || setup.results.length > 0) && <Names title="Results" detail={entered ? '' : 'What you count or judge after each session'} example={'Errors\nScore (out of 20)\nFinished the task?'} value={results} fixed={entered} imported={Boolean(imported)}
             onChange={(text) => { setResults(text); change({ results: lines(text) }) }} />}
           {planned.length > 0 && <Names title="Areas" detail={`You draw them on ${rated || setup.pictures?.files.length ? 'the pictures' : 'the sessions’ videos'}`} example="" value={planned.join('\n')} fixed imported onChange={() => {}} />}
           <Asked setup={setup} fixed={fixed} onChange={(questionnaires) => change({ questionnaires })} />

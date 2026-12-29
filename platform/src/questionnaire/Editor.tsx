@@ -376,7 +376,7 @@ function SurveySettings({ survey, change, conditions, people, tasks, timings, ad
       <Field label="Also in" hint={others.some((language) => !hasWords(language)) ? "Buttons such as Continue stay in English where StudyGaze doesn’t know the words." : others.length > 0 && "Participants’ language is chosen with each session."}>
         {(id, described) => (
           <select id={id} className="q-field qe-select" aria-describedby={described} value="" onChange={(event) => add(event.target.value)}>
-            <option value="">Add a language…</option>
+            <option value="" hidden>Add a language…</option>
             {named(LANGUAGES.filter((language) => language !== first && !others.includes(language))).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
         )}
@@ -628,7 +628,7 @@ export function QuestionnaireEditor({ survey: given, study, notes = [], conditio
               </select>
             )}
             <select className="q-field qe-select qe-add" aria-label="Add a question" value="" disabled={translating} onChange={(event) => add(event.target.value as Kind)}>
-              <option value="">Add question</option>
+              <option value="" hidden>Add question</option>
               {Object.entries(KINDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
             <button type="button" className="q-button" disabled={steps.length < 2} onClick={undo}>Undo</button>
