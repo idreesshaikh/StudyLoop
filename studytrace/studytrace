@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+base=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+export PYTHONPATH="$base/src"
+export PYTHONDONTWRITEBYTECODE=1
+python="$base/.venv/bin/python"
+if [ ! -x "$python" ]; then
+    echo "Missing Python environment. Run $base/setup.sh first." >&2
+    exit 1
+fi
+exec "$python" -m studytrace.cli "$@"

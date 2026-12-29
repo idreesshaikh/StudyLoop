@@ -1,0 +1,48 @@
+# StudyTrace configuration. Every value StudyTrace uses is here; the code has no defaults.
+# Relative paths are relative to this file.
+
+[display]
+# The participant monitor. Leave `name` empty to use the main display.
+name = ""
+# width_mm = 597.0
+# height_mm = 336.0
+# The colour behind the calibration and validation targets, as "#RRGGBB". With a dark editor theme, give the editor's
+# background so the pupil is the size it will be during the task: pupil size shifts the gaze a tracker reports.
+# Empty = Titta's grey (#808080); nothing lighter is allowed, because Titta writes some instructions in white.
+# calibration_background = "#191A1C"   # Islands Dark in JetBrains IDEs from 2026.1; their Dark is #1E1F22
+
+[capture]
+gaze = "tobii"          # tobii or none
+video = "1080p"        # 720p, 1080p, native
+segment_seconds = 15   # 1 to 300
+# agent_project = "~/study-task"     # the folder participants run Claude Code or Codex in: records what they do there
+# agent_content = "metadata-only"    # metadata-only, redacted or full; reasoning is never exported
+# agent_logs = ["~/other/.claude"]   # more log folders, besides ~/.claude, ~/.codex, $CLAUDE_CONFIG_DIR, $CODEX_HOME
+# agent_keep_raw = false             # copy the raw logs into the session; only with the participant's consent
+# activitywatch = "metadata-only"    # import ActivityWatch's record at stop: metadata-only, redacted or full
+
+[quality]
+max_accuracy_deg = 1.0          # recalibrate above this mean accuracy
+max_data_loss_pct = 20.0        # recalibrate above this validation data loss
+max_calibration_attempts = 3
+display_tolerance_mm = 3.0      # allowed difference between the tracker's stored display area and the screen
+reported_size_tolerance_mm = 10.0  # the same, when display.width_mm / height_mm are not set: reported sizes are rounded
+max_gap_ms = 100.0              # never draw gaze across a tracking gap longer than this
+max_drift_ms = 5.0              # flag the clock map when the device/wall clock offset moves more than this
+max_stream_offset_ms = 100.0      # tolerated offset between the recorder's and CodeGRITS's gaze timestamps
+max_marker_mismatch_ms = 500.0  # allowed difference between the two flashes' spacing in the video and on the wall clock
+max_aspect_mismatch = 0.01      # allowed relative difference between the video's and the display's aspect ratio
+marker_edge_search_s = 180.0    # look for the start/end flash in this much of the video's beginning/end
+flush_interval_s = 5.0          # the gaze recorder writes a chunk (and its status) this often
+recorder_stale_s = 15.0         # `studytrace status` reports the recorder as dead/stalled after this long without news
+ready_timeout_s = 60.0          # how long `studytrace start` waits for the first gaze chunk
+stop_timeout_s = 90.0           # how long `studytrace stop` waits for the recorder to finish writing
+min_free_gb = 6.0               # refuse to start below this; a 46-minute 1080p session (P44) took 0.73 GB
+foreground_poll_hz = 4.0
+foreground_heartbeat_s = 10.0
+foreground_stale_s = 30.0       # a foreground reading older than this no longer proves which app was in front
+
+[codegrits]
+output_root = "codegrits_out"             # CodeGRITS "data output path"
+ide_bundle_id = "com.jetbrains.intellij"  # only for CodeGRITS runs started by hand; otherwise the recorder finds the IDE itself
+start_lead_s = 120.0                      # a CodeGRITS run may have been started this long before the session

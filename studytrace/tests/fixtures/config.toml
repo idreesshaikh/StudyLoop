@@ -1,0 +1,35 @@
+# StudyTrace configuration. Every value StudyTrace uses is here; the code has no defaults.
+# Relative paths are relative to this file.
+
+[display]
+# The participant monitor. Leave `name` empty to use the main display.
+name = "DELL P2725QE"
+# Measure the visible screen with a ruler. If left out, the size the display reports is used (can be off by several mm).
+width_mm = 597.0
+height_mm = 336.0
+
+[quality]
+max_accuracy_deg = 1.0          # recalibrate above this mean accuracy
+max_data_loss_pct = 20.0        # recalibrate above this validation data loss
+max_calibration_attempts = 3
+display_tolerance_mm = 3.0      # allowed difference between the tracker's stored display area and the screen
+reported_size_tolerance_mm = 10.0  # the same, when display.width_mm / height_mm are not set: reported sizes are rounded
+max_gap_ms = 100.0              # never draw gaze across a tracking gap longer than this
+max_drift_ms = 5.0              # flag the clock map when the device/wall clock offset moves more than this
+max_stream_offset_ms = 100.0      # tolerated offset between the recorder's and CodeGRITS's gaze timestamps
+max_marker_mismatch_ms = 500.0  # allowed difference between the two flashes' spacing in the video and on the wall clock
+max_aspect_mismatch = 0.01      # allowed relative difference between the video's and the display's aspect ratio
+marker_edge_search_s = 180.0    # look for the start/end flash in this much of the video's beginning/end
+flush_interval_s = 5.0          # the gaze recorder writes a chunk (and its status) this often
+recorder_stale_s = 15.0         # `studytrace status` reports the recorder as dead/stalled after this long without news
+ready_timeout_s = 60.0          # how long `studytrace start` waits for the first gaze chunk
+stop_timeout_s = 90.0           # how long `studytrace stop` waits for the recorder to finish writing
+min_free_gb = 10.0              # PROVISIONAL: refuse to start a session below this; set from the measured recording size
+foreground_poll_hz = 4.0
+foreground_heartbeat_s = 10.0
+foreground_stale_s = 30.0       # a foreground reading older than this no longer proves which app was in front
+
+[codegrits]
+output_root = "codegrits_out"             # CodeGRITS "data output path"
+ide_bundle_id = "com.jetbrains.intellij"  # only for CodeGRITS runs started by hand; otherwise the recorder finds the IDE itself
+start_lead_s = 120.0                      # a CodeGRITS run may have been started this long before the session

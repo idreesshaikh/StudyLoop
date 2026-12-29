@@ -1,0 +1,99 @@
+[project]
+name = "studytrace"
+dynamic = ["version"]
+description = "StudyTrace: Tobii gaze, screen video, IDE and browser evidence on one session timeline."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Idrees Razak" }]
+# tobii-research (imported by CodeGRITS's helper script) ships CPython 3.10 wheels only for macOS, so the whole
+# project, CodeGRITS included, runs in this one environment on Python 3.10. Bump when Tobii ships newer wheels.
+requires-python = ">=3.10,<3.11"
+dependencies = [
+    # Everything that records the screen, the editors, the browser and agents, and reads a session. StudyGaze carries
+    # exactly these, so nothing here may need the eye-tracking extra: tests/test_base_install.py checks it.
+    "imageio-ffmpeg",
+    "pyobjc-framework-Quartz",
+    "numpy",
+    "pandas",
+    "h5py",
+    "opencv-python",              # video read/write; PsychoPy needs this build, so never add -headless (two cv2 builds clash)
+    "tomli; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+# Gaze: calibration, recording and fixations. StudyGaze adds it on request (Settings > Eye tracking).
+eye-tracking = [
+    "TittaPy==2.1.0",             # continuous raw gaze recorder (imported as TittaPy_v2)
+    "titta==2.2.2",               # calibration + validation UI (per-target capture relies on this exact version)
+    "psychopy>=2026.2.5",         # window for Titta
+    "scipy>=1.14,<1.15",          # scipy 1.15.3 cannot load on macOS 27 (dyld rejects its _propack extension)
+    "I2MC==2.2.9",                # fixation classification by its authors (studytrace fixations)
+    # imported by CodeGRITS's own eye-tracker helper script (CodeGRITS runs this environment's Python)
+    "tobii-research==2.1.0",
+    "pyautogui>=0.9.54",
+    "screeninfo>=0.8.1",
+]
+
+[project.urls]
+Repository = "https://github.com/idreesshaikh/StudyLoop/tree/main/studytrace"
+
+[project.scripts]
+studytrace = "studytrace.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/studytrace/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/studytrace"]
+force-include = { "config.toml" = "studytrace/config.toml" }
+
+[tool.hatch.build.targets.sdist]
+# Never let study data (screen video, gaze, CodeGRITS XML) into a distributable archive.
+include = [
+    "/src/studytrace",
+    "/tests",
+    "/docs",
+    "/README.md",
+    "/pyproject.toml",
+    "/config.toml",
+    "/setup.sh",
+    "/intellij-bridge",
+    "/uv.lock",
+]
+exclude = [
+    "/recordings",
+    "/codegrits_out",
+    "/dist",
+    "/.venv",
+    "/.pytest_cache",
+    "/.ruff_cache",
+    "/.vscode",
+    "**/__pycache__",
+    "**/*.pyc",
+    "**/.DS_Store",
+]
+
+[tool.uv]
+# TittaPy 2.1.0 publishes macOS wheels for Apple Silicon only
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+filterwarnings = ["error::RuntimeWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "B905"]

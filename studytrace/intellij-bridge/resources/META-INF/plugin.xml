@@ -1,0 +1,14 @@
+<idea-plugin>
+  <id>studytrace.codegrits.bridge</id>
+  <name>StudyTrace CodeGRITS Bridge</name>
+  <version>0.5.0</version>
+  <idea-version since-build="261"/>
+  <vendor>StudyTrace</vendor>
+  <description>Local, private control of CodeGRITS for StudyTrace and StudyGaze, and where the IDE's editors, tool windows, popups, dialogs and pending inline suggestions are on the screen.</description>
+  <depends>com.intellij.modules.platform</depends>
+  <depends>com.intellij.modules.lang</depends>
+  <depends>io.github.codegrits</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <postStartupActivity implementation="studytrace.bridge.BridgeStartup"/>
+  </extensions>
+</idea-plugin>

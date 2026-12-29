@@ -1,0 +1,54 @@
+<?xml version='1.0' encoding='utf-8'?>
+<eye_tracking>
+    <setting eye_tracker="Tobii Pro Fusion" sample_frequency="60.0" />
+    <gazes>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817145">
+            <left_eye gaze_point_x="0.2654676139354706" gaze_point_y="0.08227293193340302" gaze_validity="1" pupil_diameter="3.592529296875" pupil_validity="1" />
+            <right_eye gaze_point_x="0.2373095452785492" gaze_point_y="0.07513704150915146" gaze_validity="1" pupil_diameter="3.757598876953125" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817160">
+            <left_eye gaze_point_x="0.2674270570278168" gaze_point_y="0.08149608224630356" gaze_validity="1" pupil_diameter="3.59661865234375" pupil_validity="1" />
+            <right_eye gaze_point_x="0.2403704673051834" gaze_point_y="0.07312564551830292" gaze_validity="1" pupil_diameter="3.778045654296875" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817176">
+            <left_eye gaze_point_x="0.2667863070964813" gaze_point_y="0.08383245766162872" gaze_validity="1" pupil_diameter="3.5892333984375" pupil_validity="1" />
+            <right_eye gaze_point_x="0.23996014893054962" gaze_point_y="0.07311481982469559" gaze_validity="1" pupil_diameter="3.78338623046875" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817194">
+            <left_eye gaze_point_x="0.2650742828845978" gaze_point_y="0.08611281216144562" gaze_validity="1" pupil_diameter="3.5921478271484375" pupil_validity="1" />
+            <right_eye gaze_point_x="0.23486432433128357" gaze_point_y="0.0801321268081665" gaze_validity="1" pupil_diameter="3.7566375732421875" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817209">
+            <left_eye gaze_point_x="0.26730281114578247" gaze_point_y="0.0864749401807785" gaze_validity="1" pupil_diameter="3.5763702392578125" pupil_validity="1" />
+            <right_eye gaze_point_x="0.2516116201877594" gaze_point_y="0.08722306787967682" gaze_validity="1" pupil_diameter="3.7825927734375" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817227">
+            <left_eye gaze_point_x="0.26733511686325073" gaze_point_y="0.08484801650047302" gaze_validity="1" pupil_diameter="3.57373046875" pupil_validity="1" />
+            <right_eye gaze_point_x="0.252469003200531" gaze_point_y="0.08029141277074814" gaze_validity="1" pupil_diameter="3.7830657958984375" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817244">
+            <left_eye gaze_point_x="0.2631956934928894" gaze_point_y="0.08198826760053635" gaze_validity="1" pupil_diameter="3.5738983154296875" pupil_validity="1" />
+            <right_eye gaze_point_x="0.2506137490272522" gaze_point_y="0.0798349529504776" gaze_validity="1" pupil_diameter="3.776763916015625" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817260">
+            <left_eye gaze_point_x="0.26006489992141724" gaze_point_y="0.07024499028921127" gaze_validity="1" pupil_diameter="3.5668792724609375" pupil_validity="1" />
+            <right_eye gaze_point_x="0.24175801873207092" gaze_point_y="0.06652501225471497" gaze_validity="1" pupil_diameter="3.76171875" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817277">
+            <left_eye gaze_point_x="0.24887263774871826" gaze_point_y="0.07329093664884567" gaze_validity="1" pupil_diameter="3.5814971923828125" pupil_validity="1" />
+            <right_eye gaze_point_x="0.2264946848154068" gaze_point_y="0.06777328252792358" gaze_validity="1" pupil_diameter="3.7524261474609375" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817294">
+            <left_eye gaze_point_x="0.21574318408966064" gaze_point_y="0.06387253105640411" gaze_validity="1" pupil_diameter="3.5627593994140625" pupil_validity="1" />
+            <right_eye gaze_point_x="0.20359854400157928" gaze_point_y="0.05341523140668869" gaze_validity="1" pupil_diameter="3.7446136474609375" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817310">
+            <left_eye gaze_point_x="0.22152787446975708" gaze_point_y="0.06193331629037857" gaze_validity="1" pupil_diameter="3.56951904296875" pupil_validity="1" />
+            <right_eye gaze_point_x="0.20061849057674408" gaze_point_y="0.052888594567775726" gaze_validity="1" pupil_diameter="3.743377685546875" pupil_validity="1" />
+        </gaze>
+        <gaze remark="Fail | Out of Text Editor" timestamp="1794569817326">
+            <left_eye gaze_point_x="0.2212831825017929" gaze_point_y="0.06228398159146309" gaze_validity="1" pupil_diameter="3.559906005859375" pupil_validity="1" />
+            <right_eye gaze_point_x="0.2019142210483551" gaze_point_y="0.04360594227910042" gaze_validity="1" pupil_diameter="3.7454376220703125" pupil_validity="1" />
+        </gaze>
+    </gazes>
+</eye_tracking>

@@ -1,0 +1,52 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ide_tracking>
+    <environment ide_name="IntelliJ IDEA" ide_version="2026.1" java_version="25.0.2" os_name="Mac OS X" project_name="project" project_path="/path/to/project" scale_x="2.0" scale_y="2.0" screen_size="(1470,956)" />
+    <archives>
+        <archive id="fileArchive" path="/src/File0.java" remark="fileOpened | NotCodeFile | Fail" timestamp="1794569814805">&lt;redacted file content&gt;</archive>
+        <archive id="fileArchive" path="/src/File0.java" remark="selectionChanged | OldFile | NotCodeFile | Fail" timestamp="1794569818716">&lt;redacted file content&gt;</archive>
+    </archives>
+    <actions>
+        <action id="ReformatCode" path="/src/File0.java" timestamp="1794569815686" />
+        <action id="" path="" timestamp="1794569824166" />
+        <action id="CodeGRITS.StartStopTracking" path="" timestamp="1794569841875" />
+    </actions>
+    <typings />
+    <files>
+        <file id="selectionChanged" new_path="/src/File1.java" old_path="/src/File0.java" timestamp="1794569818716" />
+        <file id="fileOpened" path="/src/File1.java" timestamp="1794569818717" />
+    </files>
+    <mouses>
+        <mouse id="mouseMoved" path="/src/File0.java" timestamp="1794569814818" x="181" y="-865" />
+        <mouse id="mousePressed" path="/src/File0.java" timestamp="1794569814819" x="187" y="-982" />
+        <mouse id="mouseReleased" path="/src/File0.java" timestamp="1794569814821" x="187" y="-982" />
+        <mouse id="mouseClicked" path="/src/File0.java" timestamp="1794569814823" x="187" y="-982" />
+        <mouse id="mousePressed" path="/src/File0.java" timestamp="1794569814823" x="187" y="-982" />
+        <mouse id="mouseReleased" path="/src/File0.java" timestamp="1794569814883" x="181" y="-865" />
+        <mouse id="mouseMoved" path="/src/File0.java" timestamp="1794569815086" x="180" y="-865" />
+        <mouse id="mouseMoved" path="/src/File0.java" timestamp="1794569815087" x="180" y="-865" />
+        <mouse id="mousePressed" path="/src/File0.java" timestamp="1794569816534" x="266" y="-907" />
+        <mouse id="mouseReleased" path="/src/File0.java" timestamp="1794569816633" x="266" y="-907" />
+        <mouse id="mouseClicked" path="/src/File0.java" timestamp="1794569816634" x="266" y="-907" />
+        <mouse id="mouseClicked" path="/src/File0.java" timestamp="1794569817517" x="214" y="-986" />
+        <mouse id="mouseDragged" path="/src/File1.java" timestamp="1794569820299" x="438" y="-727" />
+        <mouse id="mouseDragged" path="/src/File1.java" timestamp="1794569820316" x="464" y="-724" />
+        <mouse id="mouseDragged" path="/src/File1.java" timestamp="1794569820333" x="485" y="-717" />
+    </mouses>
+    <carets>
+        <caret column="13" id="caretPositionChanged" line="0" path="/src/File0.java" timestamp="1794569814820" />
+        <caret column="16" id="caretPositionChanged" line="0" path="/src/File0.java" timestamp="1794569814877" />
+        <caret column="0" id="caretPositionChanged" line="1" path="/src/File0.java" timestamp="1794569816535" />
+        <caret column="16" id="caretPositionChanged" line="0" path="/src/File0.java" timestamp="1794569817418" />
+    </carets>
+    <selections>
+        <selection end_position="0:13" id="selectionChanged" path="/src/File0.java" selected_text="&lt;redacted&gt;" start_position="0:13" timestamp="1794569814822" />
+        <selection end_position="0:16" id="selectionChanged" path="/src/File0.java" selected_text="&lt;redacted&gt;" start_position="0:0" timestamp="1794569814877" />
+        <selection end_position="1:0" id="selectionChanged" path="/src/File0.java" selected_text="&lt;redacted&gt;" start_position="1:0" timestamp="1794569816535" />
+    </selections>
+    <visible_areas>
+        <visible_area height="591" id="visibleAreaChanged" path="/src/File1.java" timestamp="1794569818713" width="1555" x="0" y="0" />
+        <visible_area height="591" id="visibleAreaChanged" path="/src/File1.java" timestamp="1794569818715" width="1555" x="0" y="0" />
+        <visible_area height="591" id="visibleAreaChanged" path="/src/File1.java" timestamp="1794569821787" width="1555" x="0" y="4" />
+        <visible_area height="591" id="visibleAreaChanged" path="/src/File1.java" timestamp="1794569821799" width="1555" x="0" y="10" />
+    </visible_areas>
+</ide_tracking>
