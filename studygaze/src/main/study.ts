@@ -17,6 +17,7 @@ import { EXTENSIONS, checkAssignment, checkedPictures, checkedPlan, checkedText,
 import { asksIn, ownPlan } from '@shared/schedule'
 import { planOf, sitesOf, surveysOf, type StudySetup } from '@shared/setup'
 import { contentHash, readStudyLoop, surveyHash } from './protocol'
+import { addressIn, isThere, sendTo, studyFrom } from './studyloop'
 import { addPictures, left, note, pictureAt, pictureFolder, rate } from './pictures'
 import { readSchedule } from './schedule-file'
 import { hasStudyFile, isFolder, readStudy, studyAt, writeStudy } from './studies'
@@ -47,6 +48,8 @@ interface KnownStudy {
   /** As it was last opened: the menu lists studies without reading their folders. */
   name: string
   agentProject?: string
+  /** Its address in StudyLoop on this computer, which handed it over. */
+  studyloop?: string
 }
 
 interface Preferences {
@@ -58,9 +61,10 @@ interface Preferences {
 const extensionsIn = (value: unknown): string[] => Array.isArray(value) ? EXTENSIONS.filter((name) => value.includes(name)) : []
 
 function knownStudy(value: unknown): KnownStudy[] {
-  const { folder, name, agentProject } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  const { folder, name, agentProject, studyloop } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
   return typeof folder === 'string'
-    ? [{ folder, name: typeof name === 'string' && name ? name : basename(folder), ...(typeof agentProject === 'string' && { agentProject }) }] : []
+    ? [{ folder, name: typeof name === 'string' && name ? name : basename(folder), ...(typeof agentProject === 'string' && { agentProject }),
+      ...(typeof studyloop === 'string' && { studyloop }) }] : []
 }
 
 export function studytraceArguments(command: StudyCommand, input: StudyInput, recordingsRoot: string, configPath: string): string[] {
@@ -192,7 +196,7 @@ export class StudyController {
 
   get busy(): boolean { return this.operation }
   get hasOpenRecording(): boolean { return this.reserved }
-  get menu(): MenuState { return { studies: this.preferences.studies, open: this.open } }
+  get menu(): MenuState { return { studies: this.preferences.studies, open: this.open, linked: this.known?.studyloop !== undefined } }
   /** StudyTrace's --root. Nothing reads or records sessions outside a study. */
   private get recordingsRoot(): string {
     if (this.open === null) throw new Error('Open a study first.')
@@ -200,9 +204,8 @@ export class StudyController {
   }
   /** For what is about this Mac and not a session, which has to work before there is a study. */
   private get anyRoot(): string { return this.open ?? this.recorder.home }
-  private get agentProject(): string | undefined {
-    return this.preferences.studies.find((study) => study.folder === this.open)?.agentProject
-  }
+  private get known(): KnownStudy | undefined { return this.preferences.studies.find((study) => study.folder === this.open) }
+  private get agentProject(): string | undefined { return this.known?.agentProject }
 
   async initialize(): Promise<void> {
     await this.recorder.initialize()
@@ -301,26 +304,46 @@ export class StudyController {
     return this.alone(async () => {
       await this.leave()
       const plan = fromProtocol ? await this.askProtocol() : null
-      if (fromProtocol && !plan) return null
-      let beside = homedir()
+      return fromProtocol && !plan ? null : this.makeStudy(plan)
+    })
+  }
+
+  private async makeStudy(plan: StudyPlan | null): Promise<StudySnapshot | null> {
+    let beside = homedir()
+    for (const { folder } of this.preferences.studies) {
+      if (await hasStudyFile(folder) && await isFolder(dirname(folder))) { beside = dirname(folder); break }
+    }
+    const suggested = (plan?.title ?? 'New study').replace(/[/:]/g, '-')
+    const result = await dialog.showSaveDialog(this.win, {
+      title: 'New Study', message: 'The study gets a folder with this name. All its recordings go there.',
+      nameFieldLabel: 'Study name:', buttonLabel: 'Create', defaultPath: join(beside, suggested),
+      showsTagField: false, properties: ['createDirectory']
+    })
+    if (result.canceled || !result.filePath) return null
+    const folder = resolve(result.filePath)
+    const name = basename(folder)
+    await fs.mkdir(folder, { mode: 0o700 }).catch((error) => {
+      throw error.code === 'EEXIST'
+        ? new Error(`“${name}” is already there. Choose another name, or open it with Open Study…`) : error
+    })
+    await writeStudy(folder, { name: plan && name === suggested ? plan.title : name, plan: plan ?? undefined })
+    return this.enter(await fs.realpath(folder))
+  }
+
+  /** A study that StudyLoop hands over: the one it handed over before, brought up to date, or a new one. */
+  receiveStudy(link: string): Promise<StudySnapshot | null> {
+    return this.alone(async () => {
+      await this.leave()
+      const studyloop = addressIn(link)
+      const plan = await studyFrom(studyloop)
+      let known: string | undefined
       for (const { folder } of this.preferences.studies) {
-        if (await hasStudyFile(folder) && await isFolder(dirname(folder))) { beside = dirname(folder); break }
+        if (!known && await hasStudyFile(folder) && (await readStudy(folder, [])).plan?.studyId === plan.studyId) known = folder
       }
-      const suggested = (plan?.title ?? 'New study').replace(/[/:]/g, '-')
-      const result = await dialog.showSaveDialog(this.win, {
-        title: 'New Study', message: 'The study gets a folder with this name. All its recordings go there.',
-        nameFieldLabel: 'Study name:', buttonLabel: 'Create', defaultPath: join(beside, suggested),
-        showsTagField: false, properties: ['createDirectory']
-      })
-      if (result.canceled || !result.filePath) return null
-      const folder = resolve(result.filePath)
-      const name = basename(folder)
-      await fs.mkdir(folder, { mode: 0o700 }).catch((error) => {
-        throw error.code === 'EEXIST'
-          ? new Error(`“${name}” is already there. Choose another name, or open it with Open Study…`) : error
-      })
-      await writeStudy(folder, { name: plan && name === suggested ? plan.title : name, plan: plan ?? undefined })
-      return this.enter(await fs.realpath(folder))
+      if (known) await this.enter(known)
+      const snapshot = known ? await this.takePlan(plan) : await this.makeStudy(plan)
+      if (snapshot) await this.savePreferences({ ...this.preferences, studies: this.preferences.studies.map((study) => study.folder === this.open ? { ...study, studyloop } : study) })
+      return snapshot
     })
   }
 
@@ -496,28 +519,31 @@ export class StudyController {
 
   importProtocol(): Promise<StudySnapshot | null> {
     return this.alone(async () => {
-      const root = this.recordingsRoot
       await this.updateReservation()
       if (this.reserved) throw new Error('Stop or recover the current session first.')
       const plan = await this.askProtocol()
-      if (!plan) return null
-      const sessions = await listStudySessions(root)
-      if (sessions.some((row) => row.plan && row.plan.studyId !== plan.studyId)) {
-        throw new Error(`“${plan.title}” is another study than the one recorded here. Make a new study from its protocol, so their participants stay apart.`)
-      }
-      const { plan: before } = await readStudy(root, sessions)
-      if (before?.local) {
-        const { response } = await dialog.showMessageBox(this.win, {
-          type: 'question', message: `Replace this study’s setup with “${plan.title}”?`,
-          detail: 'Its conditions, tasks, participants and questionnaires then come from StudyLoop. Its pictures and what it records stay.',
-          buttons: ['Replace', 'Cancel'], defaultId: 0, cancelId: 1
-        })
-        if (response !== 0) return null
-      }
-      const recorders = [...plan.recorders ?? [], ...before?.recorders ?? []]
-      await writeStudy(root, { plan: checkedPlan({ ...plan, pictures: before?.pictures, recorders: recorders.length ? recorders : undefined, sites: before?.sites ?? plan.sites }) })
-      return this.enter(root)
+      return plan && this.takePlan(plan)
     })
+  }
+
+  private async takePlan(plan: StudyPlan): Promise<StudySnapshot | null> {
+    const root = this.recordingsRoot
+    const sessions = await listStudySessions(root)
+    if (sessions.some((row) => row.plan && row.plan.studyId !== plan.studyId)) {
+      throw new Error(`“${plan.title}” is another study than the one recorded here. Make a new study from its protocol, so their participants stay apart.`)
+    }
+    const { plan: before } = await readStudy(root, sessions)
+    if (before?.local) {
+      const { response } = await dialog.showMessageBox(this.win, {
+        type: 'question', message: `Replace this study’s setup with “${plan.title}”?`,
+        detail: 'Its conditions, tasks, participants and questionnaires then come from StudyLoop. Its pictures and what it records stay.',
+        buttons: ['Replace', 'Cancel'], defaultId: 0, cancelId: 1
+      })
+      if (response !== 0) return null
+    }
+    const recorders = [...plan.recorders ?? [], ...before?.recorders ?? []]
+    await writeStudy(root, { plan: checkedPlan({ ...plan, pictures: before?.pictures, recorders: recorders.length ? recorders : undefined, sites: before?.sites ?? plan.sites }) })
+    return this.enter(root)
   }
 
   private async updateReservation(): Promise<void> {
@@ -710,6 +736,7 @@ export class StudyController {
 
   exportForStudyLoop(): Promise<string | null> {
     return this.exportDataset({
+      studyloop: this.known?.studyloop,
       title: 'Export for StudyLoop', filters: [{ name: 'StudyLoop dataset', extensions: ['json'] }],
       message: 'Every finished session: numbers, times and questionnaire answers, never what was said or typed. Import it in StudyLoop, under Run.'
     }, async () => {
@@ -823,7 +850,7 @@ export class StudyController {
   }
 
   private async exportDataset(
-    save: Pick<Electron.SaveDialogOptions, 'title' | 'message' | 'nameFieldLabel' | 'filters'>,
+    { studyloop, ...save }: Pick<Electron.SaveDialogOptions, 'title' | 'message' | 'nameFieldLabel' | 'filters'> & { /** Where it goes instead, if StudyLoop is open. */ studyloop?: string },
     choose: () => Promise<{ rows: StudySession[]; name: string; args: string[]; module?: string } | null>
   ): Promise<string | null> {
     return this.alone(async () => {
@@ -832,18 +859,22 @@ export class StudyController {
       const chosen = await choose()
       if (!chosen) return null
       const { rows, name, args, module = 'studytrace.studyloop_export' } = chosen
-      const result = await dialog.showSaveDialog(this.win, { ...save, defaultPath: name })
-      if (result.canceled || !result.filePath) return null
-      if (await accessible(result.filePath)) throw new Error('That name is already taken. Choose another one.')
-      if (!await this.detect(rows)) return null
-      const { stdout } = await exec(this.recorder.python, ['-m', module,
-        '--root', this.recordingsRoot, ...args, '--out', result.filePath], {
+      const write = async (path: string): Promise<string> => (await exec(this.recorder.python, ['-m', module,
+        '--root', this.recordingsRoot, ...args, '--out', path], {
         cwd: this.recorder.home, env: this.pythonEnv(), timeout: 600000
       }).catch((error) => {
         throw new Error(said(error) ?? 'Could not export. Check the recordings and the destination.')
-      })
-      // The exporter also runs in a terminal; here the folder was just chosen, and the same step has a button.
-      return stdout.trim().replace(result.filePath, `“${basename(result.filePath)}”`).replace(/run `studytrace fixations [^`]*`/g, 'choose Detect beside Fixations')
+      // The exporter also runs in a terminal; here the same step has a button.
+      })).stdout.trim().replace(/run `studytrace fixations [^`]*`/g, 'choose Detect beside Fixations')
+      if (studyloop && await isThere(studyloop)) {
+        if (!await this.detect(rows)) return null
+        return await sendTo(studyloop, write)
+      }
+      const result = await dialog.showSaveDialog(this.win, { ...save, ...(studyloop && { message: `StudyLoop isn’t open, so this goes into a file. ${save.message}` }), defaultPath: name })
+      if (result.canceled || !result.filePath) return null
+      if (await accessible(result.filePath)) throw new Error('That name is already taken. Choose another one.')
+      if (!await this.detect(rows)) return null
+      return (await write(result.filePath)).replace(result.filePath, `“${basename(result.filePath)}”`)
     })
   }
 
@@ -1361,6 +1392,7 @@ export class StudyController {
       'picture-results': (folder) => this.pictureResults(folder),
       'page-results': () => this.pageResults(),
       'detect-fixations': () => this.detectFixations(),
+      'receive-study': (link) => this.receiveStudy(String(link)),
       'import-protocol': () => this.importProtocol(),
       displays: () => this.displays(),
       snapshot: () => this.snapshot(),

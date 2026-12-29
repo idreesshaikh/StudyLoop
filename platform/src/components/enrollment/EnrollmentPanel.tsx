@@ -39,7 +39,10 @@ const Extension = () => (
   </a>
 );
 
-/** Before the first session of a study that StudyGaze records on its own: it only needs the study's file. */
+/** Whether this is StudyLoop's own app, with StudyGaze installed beside it: the app says so (desktop/main.cjs). */
+const HANDS_OVER = navigator.userAgent.includes("StudyGaze");
+
+/** The next step of a study that StudyGaze records on its own: it only needs the study. */
 function StudyFile({ studyId }: { studyId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -54,6 +57,10 @@ function StudyFile({ studyId }: { studyId: string }) {
     }
     setBusy(false);
   };
+  if (HANDS_OVER) {
+    const from = `${location.origin}/studies/${encodeURIComponent(studyId)}`;
+    return <Button onClick={() => location.assign(`studygaze://study?from=${encodeURIComponent(from)}`)}>Record in StudyGaze</Button>;
+  }
   return (
     <div className="relative flex justify-center">
       <Button busy={busy} onClick={() => void save()}>Download study file</Button>
@@ -156,6 +163,14 @@ export function EnrollmentPanel({
     void load();
     void loadContext();
   }, [active, load, loadContext]);
+
+  // StudyGaze sends its sessions while this window waits behind it.
+  useEffect(() => {
+    if (!active || !HANDS_OVER) return;
+    const back = () => void Promise.all([load(), loadStatus()]);
+    addEventListener("focus", back);
+    return () => removeEventListener("focus", back);
+  }, [active, load, loadStatus]);
 
   /* Sessions without AI are checked for signs of it, once per change to them or to the conditions. */
   const toCheck = useMemo(
@@ -290,13 +305,13 @@ export function EnrollmentPanel({
   };
 
   /** What starts a study StudyGaze records, until its first sessions are here. */
-  const toStart = !linked && !sorted.length && (
+  const toStart = !linked && !sorted.length && (HANDS_OVER ? "The study opens in StudyGaze with everything planned here. “Send to StudyLoop” there brings its sessions back." : (
     <>
       Open the study file in{" "}
       <a href={`${GUIDE}platform/record-with-studygaze/`} target="_blank" rel="noreferrer" className="link">StudyGaze</a>{" "}
       and record there. Then import its export here.
     </>
-  );
+  ));
 
   const session = open?.session;
   /** Who gets one of several conditions or groups gets it in StudyGaze, when they come. */
@@ -314,7 +329,7 @@ export function EnrollmentPanel({
           : open.state === "gone"
           ? linked ? `The link is ${statusLabel(open.link!.status).toLowerCase()}. Data already here stays in the study.` : "Data already here stays in the study."
           : !linked
-            ? toStart || `Run it in StudyGaze under this ID${place}${place.startsWith(".") ? ". Then" : ", then"} import its export here.`
+            ? toStart || `Run it in StudyGaze under this ID${place}${place.startsWith(".") ? ". Then" : ", then"} ${HANDS_OVER ? "choose “Send to StudyLoop” there" : "import its export here"}.`
             : open.link && shareable(open.link)
               ? (
                 <>
@@ -373,7 +388,10 @@ export function EnrollmentPanel({
                 />
               </>
             ) : (
-              <ImportRecordings studyId={studyId} primary={!toStart} onImported={() => void refresh()} />
+              <>
+                <ImportRecordings studyId={studyId} primary={!toStart && !HANDS_OVER} onImported={() => void refresh()} />
+                {HANDS_OVER && !toStart && <StudyFile studyId={studyId} />}
+              </>
             )}
           </>
         }

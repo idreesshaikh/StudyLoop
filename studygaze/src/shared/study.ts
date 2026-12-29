@@ -407,6 +407,8 @@ export interface StudyApi {
   detectFixations: () => Promise<StudySnapshot>
   /** Reads a protocol into the open study. Null when the researcher cancels. */
   importProtocol: () => Promise<StudySnapshot | null>
+  /** A study that StudyLoop on this computer hands over with a link. */
+  receiveStudy: (link: string) => Promise<StudySnapshot | null>
   displays: () => Promise<StudyDisplay[]>
   onDisplayChange: (callback: () => void) => () => void
   snapshot: () => Promise<StudySnapshot>
@@ -457,7 +459,7 @@ export interface StudyApi {
 }
 
 /** What a menu asks the window to do. */
-export type MenuCommand = 'new-session' | 'setup' | 'find' | 'open-example' | 'new-study' | 'new-study-from-protocol' | 'open-study' | 'rename-study' |
+export type MenuCommand = 'new-session' | 'setup' | 'find' | 'open-example' | 'new-study' | 'new-study-from-protocol' | 'receive-study' | 'open-study' | 'rename-study' |
   'import-protocol' | 'import-trials' | 'import-results' | 'show-study' | 'remove-study' | 'export-study' | 'export-prompts' | 'export-for-studyloop'
 
 export const PARTICIPANT_ID = /^P[0-9]{2,}$/

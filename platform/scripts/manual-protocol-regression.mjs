@@ -342,12 +342,29 @@ const dialog = page.getByRole("dialog", { name: "Protocol details" });
   check(true, "who starts with which condition is there before anyone is recorded");
   await shoot("gaze-only-empty");
   check((await page.getByRole("button", { name: "Add participants" }).count()) === 0 && (await saves(page.getByRole("button", { name: "Download study file" }))) === "assistance-with-2-conditions-study.yaml", "a study StudyGaze records starts with its study file, not with a list of participants");
+  // StudyLoop's own app says when StudyGaze is installed beside it: the study then goes there by itself, and its sessions come back.
+  const beside = await browser.newPage({ userAgent: "StudyLoop StudyGaze", viewport: { width: 1280, height: 800 } });
+  await beside.goto(`${base}/studies/${gazeOnly}?tab=run`);
+  const devtools = await beside.context().newCDPSession(beside);
+  await devtools.send("Page.enable");
+  const handed = new Promise((ok) => devtools.on("Page.frameRequestedNavigation", ({ url }) => ok(new URL(url).searchParams.get("from"))));
+  await beside.getByRole("button", { name: "Record in StudyGaze" }).click();
+  check((await handed) === `${base}/studies/${gazeOnly}` && (await beside.getByRole("button", { name: "Download study file" }).count()) === 0, "with StudyGaze installed, the app hands the study over");
+  check((await fetch(`${await handed}/study-file`)).headers.get("content-type").includes("yaml"), "the address it hands over gives the study’s file");
+  if (values.screenshots) await beside.screenshot({ path: join(values.screenshots, "gaze-only-handover.png") });
   const place = await page.getByRole("button", { name: "Import recordings…" }).boundingBox();
   await page.getByLabel("Recording files").setInputFiles(["P01", "P02"].map((participantId, i) => session({ participantId }, ["Control", "Chat"][i], 0, {}, gazeOnly, bare.protocol.tasks)));
   await page.getByRole("dialog", { name: "2 files imported" }).getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: `2 of ${await planned.count()} sessions recorded` })).toBeVisible();
   const joined = await api(`/studies/${gazeOnly}/enrollment/tokens`);
   check(same(joined.map((p) => [p.participantId, p.conditionOrder[0]]), [["P01", "Control"], ["P02", "Chat"]]) && same(await page.getByRole("button", { name: "Import recordings…" }).boundingBox(), place), "the import brings its participants along, and its button stays where it was");
+
+  await beside.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect(beside.getByRole("heading", { name: /^2 of \d+ sessions recorded$/ })).toBeVisible();
+  await expect(beside.getByRole("button", { name: "Record in StudyGaze" })).toBeVisible();
+  check(true, "sessions sent from StudyGaze are there when its window is left");
+  if (values.screenshots) await beside.screenshot({ path: join(values.screenshots, "gaze-only-handover-list.png") });
+  await beside.close();
 
   // One condition each: StudyGaze gives it out, so nobody is added by hand here either.
   const { id: one } = await api("/studies", { name: "One each", protocol: { ...bare.protocol, participants: { ...bare.protocol.participants, design: "between-subjects" } } });

@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, protocol, screen, shell, type BrowserWindowConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, protocol, screen, shell, type BrowserWindowConstructorOptions } from 'electron'
 import { promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setupIpc, type IpcContext } from './ipc'
 import { videoResponse } from './media'
 import { studyActions, studyList } from './menu'
+import { linkIn } from './studyloop'
 import { hide, toFront, toResearcher } from './windows'
 import type { MenuCommand } from '@shared/study'
 import { MAC } from '@shared/system'
@@ -60,13 +61,24 @@ function chooseAppearance(appearance: Appearance): void {
   buildMenu()
 }
 
-const send = (command: MenuCommand, folder?: string): void => mainWindow?.webContents.send('study:command', command, folder)
+const send = (command: MenuCommand, about?: string): void => mainWindow?.webContents.send('study:command', command, about)
+
+/** The study StudyLoop hands over, until the window can take it. */
+let link = linkIn(process.argv)
+let listening = false
+function receive(next = link): void {
+  link = next
+  if (!link || !listening) return
+  send('receive-study', link)
+  link = undefined
+}
+ipcMain.on('study:listening', () => { listening = true; receive() })
 
 const guide = (page: string): string => app.isPackaged ? join(process.resourcesPath, `help/${page}.html`) : join(app.getAppPath(), `docs/${page}.md`)
 const acknowledgements = (): string => join(app.isPackaged ? join(process.resourcesPath, 'licences') : app.getAppPath(), 'THIRD-PARTY-NOTICES.md')
 
 function buildMenu(): void {
-  const state = ipcContext?.study.menu ?? { studies: [], open: null }
+  const state = ipcContext?.study.menu ?? { studies: [], open: null, linked: false }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
       role: 'appMenu',
@@ -227,8 +239,14 @@ const hasLock = app.requestSingleInstanceLock()
 if (!hasLock) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_, args) => {
     if (mainWindow) toFront(mainWindow)
+    receive(linkIn(args))
+  })
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    if (mainWindow) toFront(mainWindow)
+    receive(url)
   })
 
   process.env.STUDYGAZE_VERSION = app.getVersion() // StudyTrace, which it runs, writes it into each session

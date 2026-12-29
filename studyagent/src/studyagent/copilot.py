@@ -47,7 +47,7 @@ class Tail:
 
     def __init__(self, path: Path):
         self.path = Path(path)
-        self.offset, self.inode, self.rest = 0, None, b""
+        self.offset, self.held, self.rest = 0, None, b""
         self.skipped = 0  # lines that were not a JSON object
 
     def empty(self) -> None:
@@ -75,12 +75,14 @@ class Tail:
             handle = open(self.path, "rb")
         except FileNotFoundError:
             return []
-        with handle:
-            info = os.fstat(handle.fileno())
-            if info.st_ino != self.inode or info.st_size < self.offset:  # replaced, or emptied by someone
-                self.inode, self.offset, self.rest = info.st_ino, 0, b""
-            handle.seek(self.offset)
-            data = handle.read(MAX_READ)
+        replaced = not self.held or not os.path.sameopenfile(handle.fileno(), self.held.fileno())
+        if replaced or os.fstat(handle.fileno()).st_size < self.offset:  # or emptied by someone
+            self.offset, self.rest = 0, b""
+        if self.held:
+            self.held.close()
+        self.held = handle  # while it is open, no other file can get its number
+        handle.seek(self.offset)
+        data = handle.read(MAX_READ)
         self.offset += len(data)
         lines = (self.rest + data).split(b"\n")
         self.rest = lines.pop()

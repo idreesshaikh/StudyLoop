@@ -20,9 +20,9 @@ export default function App(): React.JSX.Element | null {
   const lab = useLab()
   const { snapshot, act, refresh } = lab
 
-  useEffect(() => window.lab.onCommand((command: MenuCommand, folder?: string) => {
+  useEffect(() => window.lab.onCommand((command: MenuCommand, about?: string) => {
     const actions: Partial<Record<MenuCommand, () => Promise<unknown>>> = {
-      'open-study': () => window.lab.openStudy(folder), 'open-example': window.lab.openExample, 'new-study': () => window.lab.newStudy(false), 'new-study-from-protocol': () => window.lab.newStudy(true),
+      'open-study': () => window.lab.openStudy(about), 'open-example': window.lab.openExample, 'new-study': () => window.lab.newStudy(false), 'new-study-from-protocol': () => window.lab.newStudy(true), 'receive-study': () => window.lab.receiveStudy(about!),
       'import-protocol': window.lab.importProtocol, 'import-trials': () => window.lab.importTrials().finally(refresh), 'import-results': () => window.lab.importResults().finally(refresh), 'show-study': window.lab.showStudy, 'remove-study': window.lab.removeStudy,
       'export-study': () => window.lab.exportStudy().finally(refresh), 'export-prompts': () => window.lab.exportPrompts().finally(refresh), 'export-for-studyloop': () => window.lab.exportForStudyLoop().finally(refresh)
     }

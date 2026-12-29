@@ -77,7 +77,8 @@ export default async function chat({ base, open, place, post, study, fromTemplat
       await expect(thread.getByText("Change undone.")).toBeVisible();
       await redo.click();
       await expect(undo).toBeFocused();
-      check(decisions.map((d) => `${d.moveId}:${d.status}`).join() === "m1:rejected,m1:accepted", "a change to the plan can be undone and made again, by the same button");
+      await expect.poll(() => decisions.map((d) => `${d.moveId}:${d.status}`).join()).toBe("m1:rejected,m1:accepted");
+      check(true, "a change to the plan can be undone and made again, by the same button");
       check((await places()).join() === before.join(), "undoing a change moves nothing on the page");
       await page.route(`**/studies/${changed}/conversation/moves/*/decision`, (route) => route.fulfill({ status: 503, json: { detail: "Try again in a moment." } }));
       await undo.click();

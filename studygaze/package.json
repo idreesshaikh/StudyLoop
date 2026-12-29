@@ -2,6 +2,7 @@
   "name": "studygaze",
   "version": "0.4.1",
   "description": "Eye-tracking study sessions on StudyTrace, standalone or with StudyLoop",
+  "homepage": "https://github.com/idreesshaikh/StudyLoop",
   "main": "./out/main/index.js",
   "author": "Idrees Razak",
   "license": "MIT",

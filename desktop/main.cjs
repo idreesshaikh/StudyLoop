@@ -11,6 +11,8 @@ let main
 /** Opens the researcher's own studies, or with 'example' the example study, which is deleted with its window. */
 function open(...what) {
   const window = new BrowserWindow({ width: 1280, height: 860, minWidth: 720, minHeight: 540, title: 'StudyLoop' })
+  // The page offers to record in StudyGaze where that is installed.
+  if (app.getApplicationNameForProtocol('studygaze://')) window.webContents.userAgent += ' StudyGaze'
   // -I and -B: nothing from the researcher's own Python, and nothing written into the app. A port of its own, since a page
   // keeps its settings by address.
   const server = spawn(PYTHON, ['-I', '-B', '-u', '-m', 'middleware.launch', '--no-browser', '--port', '8460', ...what], { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -36,7 +38,7 @@ function open(...what) {
   })
 
   const own = (url) => base && new URL(url).origin === base
-  const outside = (url) => { if (/^(https?|mailto):/.test(url)) void shell.openExternal(url) }
+  const outside = (url) => { if (/^(https?|mailto|studygaze):/.test(url)) void shell.openExternal(url) }
   window.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' } })
   window.webContents.on('will-navigate', (event) => { if (!own(event.url)) { event.preventDefault(); outside(event.url) } })
   window.on('closed', () => { closed = true; if (main === window) main = undefined; server.kill('SIGINT') })

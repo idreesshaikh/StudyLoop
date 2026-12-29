@@ -29,6 +29,7 @@ const lab: StudyApi = {
   pageResults: call('page-results'),
   detectFixations: call('detect-fixations'),
   importProtocol: call('import-protocol'),
+  receiveStudy: call('receive-study'),
   snapshot: call('snapshot'),
   displays: call('displays'),
   tracker: call('tracker'),
@@ -60,7 +61,11 @@ const lab: StudyApi = {
   onActivity: on('study:activity'),
   onBrowserStatus: on('study:browser-status'),
   onDisplayChange: on('study:display-changed'),
-  onCommand: on('study:command')
+  onCommand: (callback) => {
+    const stop = on('study:command')(callback)
+    ipcRenderer.send('study:listening')
+    return stop
+  }
 }
 
 contextBridge.exposeInMainWorld('lab', lab)

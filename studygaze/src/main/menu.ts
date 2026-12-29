@@ -6,6 +6,8 @@ export interface MenuState {
   /** The studies on this Mac, the last opened first. */
   studies: { folder: string; name: string }[]
   open: string | null
+  /** Whether StudyLoop on this computer handed the open one over. */
+  linked: boolean
 }
 
 type Send = (command: MenuCommand, folder?: string) => void
@@ -15,7 +17,7 @@ export const studyList = ({ studies, open }: MenuState, send: Send): MenuItemCon
   studies.map(({ folder, name }) => ({ label: name, type: 'radio', checked: folder === open, click: () => { if (folder !== open) send('open-study', folder) } }))
 
 /** What can be done with studies: the same items in the File menu and under the study's name. */
-export function studyActions({ open }: MenuState, send: Send): MenuItemConstructorOptions[] {
+export function studyActions({ open, linked }: MenuState, send: Send): MenuItemConstructorOptions[] {
   const item = (label: string, command: MenuCommand, extra: MenuItemConstructorOptions = {}): MenuItemConstructorOptions =>
     ({ label, click: () => send(command), ...extra })
   const own = { enabled: open !== null }
@@ -33,7 +35,7 @@ export function studyActions({ open }: MenuState, send: Send): MenuItemConstruct
     { type: 'separator' },
     item('Export Study…', 'export-study', own),
     item('Export AI Prompts…', 'export-prompts', own),
-    item('Export for StudyLoop…', 'export-for-studyloop', own),
+    item(linked ? 'Send to StudyLoop' : 'Export for StudyLoop…', 'export-for-studyloop', own),
     { type: 'separator' },
     item('Remove Study from List…', 'remove-study', own)
   ]

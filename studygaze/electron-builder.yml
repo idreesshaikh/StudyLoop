@@ -2,6 +2,11 @@ appId: org.studygaze.desktop
 productName: StudyGaze
 artifactName: StudyGaze.${ext}
 electronDist: node_modules/electron/dist
+# StudyLoop hands a study over with a link.
+protocols:
+  name: StudyGaze
+  schemes:
+    - studygaze
 directories:
   output: dist
   buildResources: build

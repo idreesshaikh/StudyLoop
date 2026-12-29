@@ -259,7 +259,7 @@ describe('StudyTrace integration', () => {
     const browser = { snapshot: () => ({ allowlist: [] }), setAllowlist: () => {} } as unknown as BrowserBridge
     const controller = new StudyController({} as never, settings, '/test/studygaze_bridge.py', browser, recorderIn(root))
     await controller.initialize()
-    expect(controller.menu).toEqual({ open: null, studies: [{ folder: '/old/recordings', name: 'recordings' }] })
+    expect(controller.menu).toEqual({ open: null, linked: false, studies: [{ folder: '/old/recordings', name: 'recordings' }] })
     await expect(controller.openStudy('/old/recordings')).rejects.toThrow('Connect its drive')
   })
 
@@ -692,7 +692,7 @@ describe('studies', () => {
   it('gives a new study a folder of its own, so two studies can both have a P01', async () => {
     const controller = create()
     await controller.initialize()
-    expect(controller.menu).toEqual({ studies: [], open: null })
+    expect(controller.menu).toEqual({ studies: [], open: null, linked: false })
     save.mockResolvedValueOnce({ canceled: true, filePath: '' })
     expect(await controller.newStudy(false)).toBeNull()
     save.mockResolvedValueOnce({ canceled: false, filePath: join(root, 'Debugging') })
@@ -814,7 +814,7 @@ describe('studies', () => {
     expect((await controller.removeStudy()).study).not.toBeNull()
     ask.mockResolvedValueOnce({ response: 0, checkboxChecked: false })
     expect((await controller.removeStudy()).study).toBeNull()
-    expect(controller.menu).toEqual({ studies: [], open: null })
+    expect(controller.menu).toEqual({ studies: [], open: null, linked: false })
     expect((await listStudySessions(folder))).toHaveLength(1)
   })
 })
