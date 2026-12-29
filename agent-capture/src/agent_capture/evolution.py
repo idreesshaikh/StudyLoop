@@ -46,7 +46,7 @@ def compute_evolution(events: list[dict]) -> dict:
         "aiPersistenceApprox": ai_persistence,
         "participantCommits": commits,
         "approximation": (
-            "origin=ai values come from TERN's size-and-speed heuristic, "
+            "origin=ai values come from StudyCode's size-and-speed heuristic, "
             "not verified authorship; formatters, snippets and renames can "
             "trigger it. Churn and persistence are char-approximated; "
             "line-level awaits edit_burst startLine/endLine (schema v4)."

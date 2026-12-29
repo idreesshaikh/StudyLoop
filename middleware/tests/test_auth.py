@@ -1,4 +1,4 @@
-"""Sign-in provider seam (FR-OPS-5, D29)."""
+"""Sign-in provider seam."""
 
 import pytest
 from fastapi import HTTPException
@@ -68,9 +68,9 @@ def test_views_gated_but_ingest_open_in_token_mode(tmp_path):
     client = TestClient(app)
 
     assert client.get("/auth/config").json() == {"mode": "token"}
-    assert client.get("/files").status_code == 401
+    assert client.get("/studies").status_code == 401
     assert (
-        client.get("/files", headers={"Authorization": "Bearer sekrit"}).status_code
+        client.get("/studies", headers={"Authorization": "Bearer sekrit"}).status_code
         == 200
     )
     # ingest is never authenticated (sensors are fire-and-forget).

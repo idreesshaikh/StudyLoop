@@ -3,7 +3,7 @@
  * Drive a real VS Code window through a scripted calibration rehearsal.
  *
  * For dry runs and regression checks of the instrument only. Sessions an agent
- * drives are never calibration data: the calibration measures what TERN sees
+ * drives are never calibration data: the calibration measures what StudyCode sees
  * when a person takes each route.
  *
  *   node scripts/calibration_drive.cjs STEPS.json [--out ACTIONS.jsonl]
@@ -12,7 +12,7 @@
  * CALIBRATION_HOME/dry/vscode-*) on CALIBRATION_HOME/workspace with a debugging
  * port, connects with Playwright over CDP, runs the steps, and writes one JSON
  * line per action with wall-clock times: event-level ground truth to compare
- * with TERN's rows. Prints a JSON summary on stdout.
+ * with StudyCode's rows. Prints a JSON summary on stdout.
  *
  * Steps (each an object with "do"):
  *   start {participant?, condition?}   StudyLoop: Start Study Session
@@ -32,7 +32,7 @@
  *   save                               Cmd+S
  *   pause {ms}                         idle
  *   reload {resume?}                   Developer: Reload Window, reconnect, then
- *                                      answer TERN's "interrupted session"
+ *                                      answer StudyCode's "interrupted session"
  *                                      notification (default "Resume session")
  *   notification {button}             click a button on a notification toast
  *   relaunch                           start VS Code again after a crash
@@ -189,7 +189,7 @@ class Driver {
           await p.keyboard.press('Escape');
           await sleep(500);
         }
-        // The end survey is a webview tab; TERN writes session_end only once it
+        // The end survey is a webview tab; StudyCode writes session_end only once it
         // is answered or closed, so close it (skip) unless step.keepSurvey.
         const survey = await p.evaluate(() =>
           [...document.querySelectorAll('.tab.active .label-name')].map((e) => e.textContent),

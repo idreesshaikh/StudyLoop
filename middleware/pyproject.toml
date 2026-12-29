@@ -1,7 +1,7 @@
 [project]
 name = "middleware"
 version = "0.1.0"
-description = "Ingestion middleware on :8000 - idempotent ingest, gap detection, one-timeline dataset (FR-ING-*)"
+description = "StudyLoop's server: study design, capture ingest, storage and exports"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.139.0",
@@ -9,11 +9,14 @@ dependencies = [
     "analysis",
     "protocol",
     "psycopg[binary]>=3.1.0",
-    "pymupdf>=1.28.0",
+    "pypdf>=6.0",
     "python-multipart>=0.0.32",
     "sqlalchemy>=2.0.51",
     "uvicorn>=0.51.0",
 ]
+
+[project.scripts]
+studyloop = "middleware.launch:main"
 
 [build-system]
 requires = ["hatchling"]

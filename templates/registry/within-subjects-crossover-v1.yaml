@@ -41,7 +41,7 @@ parameters:
     type: int
     default: 45
     min: 15
-    max: 120
+    max: 1440
   taskDescription:
     type: string
     default: Development tasks completed under both conditions, counterbalanced

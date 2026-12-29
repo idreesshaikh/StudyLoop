@@ -1,45 +1,17 @@
-"""Pluggable sign-in for the platform-facing endpoints (FR-OPS-5, D29)."""
+"""Sign-in for the platform-facing endpoints: open, or one shared token."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from secrets import compare_digest
 
 from fastapi import HTTPException
 
 from middleware.settings import Settings
 
-LOCAL_SUB = "local"
+# Who the audit trail names: there is one researcher account.
+RESEARCHER = "local"
 
-
-@dataclass(frozen=True)
-class Identity:
-    """The resolved caller identity."""
-
-    sub: str
-    display_name: str
-    mode: str
-
-
-# A verifier takes the raw ``Authorization`` header value, raises ``HTTPException`` when
-# the request must not pass, and otherwise returns the resolved :class:`Identity`.
-Verifier = Callable[[str], Identity]
-
-
-def _local_identity(mode: str) -> Identity:
-    return Identity(sub=LOCAL_SUB, display_name="You", mode=mode)
-
-
-def _allow_all(_authorization: str) -> Identity:
-    return _local_identity("none")
-
-
-@dataclass(frozen=True)
-class TokenVerifier:
-    token: str
-
-    def __call__(self, authorization: str) -> Identity:
-        if authorization != f"Bearer {self.token}":
-            raise HTTPException(401, "missing or invalid bearer token")
-        return _local_identity("token")
+# Takes the raw ``Authorization`` header and raises when the request must not pass.
+Verifier = Callable[[str], None]
 
 
 def resolve_mode(settings: Settings) -> str:
@@ -53,12 +25,17 @@ def resolve_mode(settings: Settings) -> str:
 
 
 def verifier_from_settings(settings: Settings) -> Verifier:
-    mode = resolve_mode(settings)
-    if mode == "none":
-        return _allow_all
+    if resolve_mode(settings) == "none":
+        return lambda _authorization: None
     if not settings.token:
         raise ValueError("MIDDLEWARE_AUTH=token requires MIDDLEWARE_TOKEN")
-    return TokenVerifier(settings.token)
+    expected = f"Bearer {settings.token}".encode()
+
+    def verify(authorization: str) -> None:
+        if not compare_digest(authorization.encode(), expected):
+            raise HTTPException(401, "missing or invalid bearer token")
+
+    return verify
 
 
 def public_config(settings: Settings) -> dict:

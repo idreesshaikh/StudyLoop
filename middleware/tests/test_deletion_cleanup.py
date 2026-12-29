@@ -1,24 +1,16 @@
 """Deletion respects study/session ownership and leaves no scoped evidence behind."""
 
-import pytest
-from sqlalchemy import select
+from fastapi.testclient import TestClient
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from middleware import db
 
 
-@pytest.mark.parametrize("delete_project", [False, True])
-def test_delete_cleans_owned_capture_and_evidence_only(
-    client_no_protocol, delete_project
-):
+def test_delete_cleans_owned_capture_and_evidence_only(client_no_protocol):
     client = client_no_protocol
-    project = client.post("/projects", json={"name": "Synthetic deletion test"}).json()
-    target = client.post(
-        f"/projects/{project['slug']}/studies", json={"name": "Target"}
-    ).json()["id"]
-    other = client.post(
-        "/projects/implicit/studies", json={"name": "Preserved"}
-    ).json()["id"]
+    target = client.post("/studies", json={"name": "Target"}).json()["id"]
+    other = client.post("/studies", json={"name": "Preserved"}).json()["id"]
     with Session(db._engine) as session:
         for sid, owner in [("owned", target), ("shared", target), ("other", other)]:
             session.add(
@@ -84,16 +76,7 @@ def test_delete_cleans_owned_capture_and_evidence_only(
             )
         session.commit()
 
-    if delete_project:
-        denied = client.request(
-            "DELETE", f"/projects/{project['slug']}", json={"confirm": "wrong"}
-        )
-        assert denied.status_code == 400
-        response = client.request(
-            "DELETE", f"/projects/{project['slug']}", json={"confirm": "DELETE"}
-        )
-    else:
-        response = client.delete(f"/studies/{target}")
+    response = client.delete(f"/studies/{target}")
     assert response.status_code == 200, response.text
     with Session(db._engine) as session:
         assert session.get(db.Study, target) is None
@@ -110,3 +93,32 @@ def test_delete_cleans_owned_capture_and_evidence_only(
             other,
             db.CORPUS_STUDY_ID,
         }
+
+
+def test_what_is_answered_is_already_saved(client_no_protocol):
+    """A list read right after a delete used to show the deleted study: the
+    answer was sent first and the change saved after it."""
+    study = client_no_protocol.post("/studies", json={"name": "Short-lived"}).json()[
+        "id"
+    ]
+    order = []
+
+    async def app(scope, receive, send):
+        async def note(message):
+            if message["type"] == "http.response.start":
+                order.append("answered")
+            await send(message)
+
+        await client_no_protocol.app(scope, receive, note)
+
+    def saved(_session):
+        order.append("saved")
+
+    event.listen(Session, "after_commit", saved)
+    try:
+        answer = TestClient(app).delete(f"/studies/{study}")
+    finally:
+        event.remove(Session, "after_commit", saved)
+    assert answer.status_code == 200, answer.text
+    assert "saved" in order
+    assert order[-1] == "answered"

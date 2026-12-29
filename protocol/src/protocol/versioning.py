@@ -2,9 +2,22 @@
 
 import hashlib
 import json
+import tomllib
+from importlib import metadata
+from pathlib import Path
+
+
+def studyloop_version() -> str:
+    """The release this is, or that the repository will become."""
+    try:
+        return metadata.version("studyloop")
+    except metadata.PackageNotFoundError:
+        root = Path(__file__).resolve().parents[3] / "pyproject.toml"
+        return tomllib.loads(root.read_text("utf-8"))["project"]["version"]
 
 
 def content_hash(value: object) -> str:
+    """The one hash for a protocol: SHA-256 of its JSON, keys sorted, no spaces."""
     return hashlib.sha256(
         json.dumps(
             value,
@@ -16,11 +29,28 @@ def content_hash(value: object) -> str:
     ).hexdigest()
 
 
+RECOMPUTE_HASH = """\
+```python
+import hashlib, json, yaml
+
+document = yaml.safe_load(open("protocol.yaml", encoding="utf-8"))
+text = json.dumps(
+    document, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+)
+print(hashlib.sha256(text.encode()).hexdigest())
+```
+"""
+
+
 def version_record(value: dict) -> dict:
     return {
         "id": value.get("id"),
         "version": value.get("version", "unversioned"),
-        "sha256": content_hash({k: v for k, v in value.items() if k != "contentHash"}),
+        # In another language a questionnaire asks the same, so its answers belong
+        # together.
+        "sha256": content_hash(
+            {k: v for k, v in value.items() if k not in ("contentHash", "translations")}
+        ),
     }
 
 

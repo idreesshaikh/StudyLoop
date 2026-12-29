@@ -1,26 +1,26 @@
-"""Replication-kit export from the workspace (D5/FR-PROT-7)."""
+"""Replication-kit export from the workspace."""
 
 import gzip
 import io
 import tarfile
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from middleware.app import create_app
 from middleware.settings import Settings
 
 STUDY = "kit-study"
 
+
 def _protocol_yaml() -> str:
     """
     A real, valid protocol  -  instantiated from the registry rather than hand-written,
     so this test can never pass against a shape the platform would reject.
     """
-    import yaml
-
     from middleware import template_registry
 
-    out = template_registry.instantiate_template("metr-rct-v1", {"studyId": STUDY})
+    out = template_registry.instantiate_template("two-group-rct-v1", {"studyId": STUDY})
     return yaml.safe_dump(out["protocol"], sort_keys=False)
 
 
@@ -34,6 +34,7 @@ def client(tmp_path):
     )
     tc = TestClient(create_app(settings))
     tc.db_url = f"sqlite:///{settings.db_path}"
+    tc.post("/studies", json={"name": STUDY})
     return tc
 
 
@@ -50,7 +51,7 @@ def _seed_draft(client) -> None:
 def test_study_without_a_protocol_refuses_to_export(client):
     res = client.get(f"/studies/{STUDY}/replication-kit")
     assert res.status_code == 409
-    assert "no compiled protocol" in res.json()["detail"]
+    assert "no protocol applied yet" in res.json()["detail"]
 
 
 def test_export_returns_a_downloadable_kit(client):
@@ -58,8 +59,9 @@ def test_export_returns_a_downloadable_kit(client):
     res = client.get(f"/studies/{STUDY}/replication-kit")
     assert res.status_code == 200, res.text
     assert res.headers["content-type"] == "application/gzip"
-    assert f'filename="{STUDY}-replication-kit.tar.gz"' in (
-        res.headers["content-disposition"]
+    assert (
+        f'filename="{STUDY}-replication-kit.tar.gz"'
+        in (res.headers["content-disposition"])
     )
 
     with tarfile.open(fileobj=io.BytesIO(gzip.decompress(res.content))) as tar:
@@ -68,10 +70,30 @@ def test_export_returns_a_downloadable_kit(client):
     assert any(n.startswith("report") for n in names)
 
 
+def test_a_kit_starts_the_same_study_again(client):
+    _seed_draft(client)
+    res = client.get(f"/studies/{STUDY}/replication-kit")
+    with tarfile.open(fileobj=io.BytesIO(res.content)) as tar:
+        read = {
+            name: tar.extractfile(f"{STUDY}-replication-kit/{name}").read().decode()
+            for name in ("README.md", "protocol.yaml")
+        }
+    said = yaml.safe_load(read["protocol.yaml"])
+    assert read["README.md"].startswith(
+        f"# Replication kit: {said['study']['title']}\n"
+    )
+    again = client.post("/studies", json={"studyFile": read["protocol.yaml"]})
+    assert again.status_code == 200, again.text
+    new = again.json()["id"]
+    draft = client.post(f"/studies/{new}/conversation/compile", json={}).json()
+    for what in ("researchQuestions", "conditions", "tasks", "measures", "instruments"):
+        assert draft["protocol"].get(what) == said.get(what), what
+
+
 def test_export_is_byte_reproducible(client):
     """
     Two exports of the same study are the same archive  -  the property the whole kit
-    exists for (FR-PROT-7).
+    exists for.
     """
     _seed_draft(client)
     first = client.get(f"/studies/{STUDY}/replication-kit").content

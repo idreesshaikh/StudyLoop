@@ -1,0 +1,491 @@
+# The study designs on the Templates page, in the order it lists them.
+#
+# A design holds only what is its own: when to use it, its main risk, the papers both
+# rest on, and a short plan. Who does what, how many people and how long follow from
+# the rules of a design conversation (middleware/src/middleware/study_advice.py).
+#
+# A task that starts with "Write" says what the researcher has to write: a protocol can't
+# be applied while it stands there. A name that ends in a letter ("Version A") is an
+# example, which the assistant asks about.
+#
+# Check the file with `uv run python -m middleware templates`. The fields are explained
+# in docs/reference/designs.md.
+
+- section: People and AI
+  designs:
+    - id: ai-or-not
+      title: With and without an AI
+      line: Whether people do a task better or faster when an AI helps them.
+      use: One person can do two tasks that are alike, one with the AI and one without.
+      watch: >-
+        People without the AI may use one anyway, so count the prompts in both conditions.
+        Let somebody rate the work who doesn’t know how it was made.
+      papers:
+        - {name: Noy 2023, url: "https://economics.mit.edu/sites/default/files/inline-files/Noy_Zhang_1_0.pdf"}
+        - {name: METR 2025, url: "https://arxiv.org/abs/2507.09089"}
+      plan:
+        question: Do people do better work with an AI than without one?
+        conditions: [Without AI, With AI]
+        controlConditions: [Without AI]
+        participantDescription: People who do this kind of work
+        tasks:
+          - {title: First task, description: Write what people work on., minutes: 20}
+          - {title: Second task, description: Write another task that is just as hard., minutes: 20}
+        results: [{name: Quality of the work, highest: 7}]
+        mainMeasure: Quality of the work
+        measureIds: [E14, E17]
+
+    - id: wrong-advice
+      title: When the AI is wrong
+      line: Whether people notice wrong advice and still follow the right one.
+      use: >-
+        You know the right answer to every case and decide what the AI says about it. The
+        questionnaire that asks them is there, with two cases to write and duplicate.
+      watch: >-
+        Whoever follows a good AI blindly is mostly right too, so cases with right and with
+        wrong advice are counted apart. People decide once before they see the advice,
+        which shows whether it changed their mind. The cases come in a random order: whoever
+        sees the AI fail first relies on it less.
+      papers:
+        - {name: Schemmer 2023, url: "https://arxiv.org/abs/2302.02187"}
+        - {name: Nourani 2021, url: "https://doi.org/10.1145/3397481.3450639"}
+      plan:
+        question: Do people notice more of the AI’s mistakes when it explains its advice?
+        conditions: [Advice alone, Advice with an explanation]
+        design: between-subjects
+        participantDescription: People who could decide such cases without the AI
+        tasks:
+          - title: Cases
+            description: Decide each case alone, then decide again with the AI’s advice.
+            minutes: 30
+        questionnaires:
+          - id: cases
+            version: "1.0"
+            title: Cases
+            instructions: First decide each case alone. Then you see what an AI says and decide again.
+            language: en
+            timing: during-task
+            minutes: 0
+            scoring: scales
+            scales:
+              - {id: right, label: Right answers, items: [alone_1, final_1, alone_2, final_2], rule: right}
+              - {id: alone, label: Alone, items: [alone_1, alone_2], rule: right}
+              - {id: ai_right, label: When the AI is right, items: [final_1], rule: right}
+              - {id: ai_wrong, label: When the AI is wrong, items: [final_2], rule: right}
+            items:
+              - {id: case_1, text: Case 1, page: true, random: true}
+              - {id: about_1, text: Write a case where the AI is right., passage: true}
+              - {id: alone_1, text: Write what people decide., options: &answers [{id: "1", text: "Yes"}, {id: "2", text: "No"}], correct: "1"}
+              - {id: again_1, text: "", page: true, before: shown}
+              - {id: advice_1, text: "The AI says: Yes.", passage: true}
+              - {id: why_1, text: Write why the AI says so., passage: true, conditions: &explained [Advice with an explanation]}
+              - {id: final_1, text: "What do you say now?", options: *answers, correct: "1"}
+              - {id: case_2, text: Case 2, page: true, random: true}
+              - {id: about_2, text: Write a case where the AI is wrong., passage: true}
+              - {id: alone_2, text: Write what people decide., options: *answers, correct: "2"}
+              - {id: again_2, text: "", page: true, before: shown}
+              - {id: advice_2, text: "The AI says: Yes.", passage: true}
+              - {id: why_2, text: Write why the AI says so., passage: true, conditions: *explained}
+              - {id: final_2, text: "What do you say now?", options: *answers, correct: "2"}
+        measureIds: [cases-ai_wrong, cases-ai_right, S46]
+
+    - id: two-ais
+      title: Two versions of an AI
+      line: Which of two assistants, models or ways of answering helps people more.
+      use: One person can work with both, each on another task.
+      watch: >-
+        Trusting an AI isn’t the same as doing better with it, so measure what people
+        achieve too. Write down the model and its version: they change under the same name.
+      papers:
+        - {name: McGrath 2025, url: "https://doi.org/10.3389/frai.2025.1582880"}
+        - {name: Charness 2012, url: "https://doi.org/10.1016/j.jebo.2011.08.009"}
+      plan:
+        question: Do people do better work with assistant A or with assistant B?
+        conditions: [Assistant A, Assistant B]
+        participantDescription: People who would really use it
+        tasks:
+          - {title: Task A, description: Write what people do with the first assistant., minutes: 15}
+          - {title: Task B, description: Write another task that is just as hard., minutes: 15}
+        results: [{name: Quality of the work, highest: 7}]
+        mainMeasure: Quality of the work
+        measureIds: [S46, E17]
+
+    - id: practise-with-ai
+      title: Practising with an AI
+      line: What people can do alone after they practised with an AI.
+      use: You can test everyone afterwards, without the AI.
+      watch: >-
+        Practice that goes well isn’t learning. In a school trial it went better with an
+        AI, and the exam without it went worse.
+      papers:
+        - {name: Bastani 2025, url: "https://doi.org/10.1073/pnas.2422633122"}
+        - {name: Weidlich 2025, url: "https://doi.org/10.1111/jcal.70105"}
+      plan:
+        question: Do people learn more when they practise with an AI or without one?
+        conditions: [Practice without AI, Practice with AI]
+        controlConditions: [Practice without AI]
+        design: between-subjects
+        participantDescription: People who don’t know the subject yet
+        tasks:
+          - title: Practise, then take the test
+            description: Write what people practise. Then everyone takes the same test, without an AI.
+            minutes: 45
+        results: [{name: Test score, highest: 20}]
+        mainMeasure: Test score
+        measureIds: [E17]
+
+    - id: people-and-an-ai
+      title: How people use an AI
+      line: What people ask an AI for, how often, and what they do with the answers.
+      use: >-
+        You want to describe how people work with it before you compare anything. StudyGaze
+        writes every prompt with its answer into one table, which you sort by hand.
+      watch: >-
+        It describes and can’t say whether the AI helps. Some will let it do the whole
+        task: in one study, 15 of 77 students handed in an essay it had written alone.
+      papers:
+        - {name: Jelson 2026, url: "https://arxiv.org/abs/2501.10551"}
+      plan:
+        question: What do people ask an AI for while they work on a task?
+        conditions: [With an AI]
+        participantDescription: People who do this kind of work
+        tasks:
+          - {title: Task, description: Write what people do. The AI is open beside it., minutes: 30}
+        measureIds: [E17, E18, S46]
+
+- section: Comparing versions
+  designs:
+    - id: two-versions
+      title: Two versions
+      line: Which of two designs, tools or pages people get on better with.
+      use: The same person can use both, with a different task for each.
+      watch: >-
+        What people learn with the first version helps them with the second. Half of them
+        start with the other one, which spreads that equally but doesn’t remove it.
+      papers:
+        - {name: Charness 2012, url: "https://doi.org/10.1016/j.jebo.2011.08.009"}
+        - {name: Hornbæk 2006, url: "https://doi.org/10.1016/j.ijhcs.2005.06.002"}
+      plan:
+        question: Are people faster with version A or with version B?
+        conditions: [Version A, Version B]
+        participantDescription: People who would really use it
+        tasks:
+          - {title: Task A, description: Write what people do with the first version., minutes: 10}
+          - {title: Task B, description: Write another task that is just as hard., minutes: 10}
+        measureIds: [E14, S9]
+
+    - id: two-versions-groups
+      title: Two versions, separate groups
+      line: The same comparison, when having used one version gives the other away.
+      use: >-
+        Whoever has used one version knows too much for the other, for example because
+        they have learned the answer.
+      watch: >-
+        People differ, so it takes almost four times as many as when everyone uses both.
+        Let chance decide who gets which version.
+      papers:
+        - {name: Charness 2012, url: "https://doi.org/10.1016/j.jebo.2011.08.009"}
+        - {name: Brysbaert 2019, url: "https://doi.org/10.5334/joc.72"}
+      plan:
+        question: Are people faster with version A or with version B?
+        conditions: [Version A, Version B]
+        design: between-subjects
+        participantDescription: People who would really use it
+        tasks:
+          - {title: Task, description: Write what people do with their version., minutes: 15}
+        measureIds: [E14, S9]
+
+    - id: several-versions
+      title: Three or more versions
+      line: Which of several designs, tools or pages works best.
+      use: You would really choose any of them, and the same person can use them all.
+      watch: >-
+        Every pair is a comparison of its own, so each version you add takes more people
+        and a longer visit.
+      papers:
+        - {name: Brysbaert 2019, url: "https://doi.org/10.5334/joc.72"}
+      plan:
+        question: "With which version are people fastest: version A, version B or version C?"
+        conditions: [Version A, Version B, Version C]
+        participantDescription: People who would really use it
+        tasks:
+          - {title: Task A, description: Write what people do with the first version., minutes: 10}
+          - {title: Task B, description: Write another task that is just as hard., minutes: 10}
+          - {title: Task C, description: Write a third task that is just as hard., minutes: 10}
+        measureIds: [E14, S9]
+
+    - id: two-factors
+      title: Two things at once
+      line: Whether the better version stays better, for example on long and short pages.
+      use: >-
+        One difference may depend on another. If that isn’t your question, keep the
+        second thing the same for everyone.
+      watch: >-
+        Everyone does four combinations, each with a task of its own, so keep the tasks
+        short. Whether one difference depends on the other is the hardest thing to show.
+        Two factors give three answers and three chances of a wrong one. The analysis
+        corrects for that, unless you name one as the main question.
+      papers:
+        - {name: Cramer 2016, url: "https://doi.org/10.3758/s13423-015-0913-5"}
+      plan:
+        question: >-
+          Are people faster with layout A or with layout B, and does it depend on how
+          long the page is?
+        factors: [[Layout A, Layout B], [Short page, Long page]]
+        participantDescription: People who would really use it
+        tasks:
+          - {title: Task A, description: Write what people do with the first combination., minutes: 5}
+          - {title: Task B, description: Write another task that is just as hard., minutes: 5}
+          - {title: Task C, description: Write a third task that is just as hard., minutes: 5}
+          - {title: Task D, description: Write a fourth task that is just as hard., minutes: 5}
+        measureIds: [E14, S9]
+
+    - id: one-version
+      title: One version, watched closely
+      line: Where people get stuck, before there is anything to compare.
+      use: You want to find problems and fix them.
+      watch: >-
+        It can’t show that this version is good, or better than another. No fixed number
+        of people finds every problem, so fix what you see and repeat.
+      papers:
+        - {name: Schmettow 2012, url: "https://doi.org/10.1145/2133806.2133824"}
+      plan:
+        question: Where do people get stuck?
+        conditions: [Current version]
+        participantDescription: People who would really use it
+        tasks:
+          - {title: Task A, description: Write the first thing people do with it., minutes: 10}
+          - {title: Task B, description: Write the second thing people do with it., minutes: 10}
+          - {title: Task C, description: Write the third thing people do with it., minutes: 10}
+        measureIds: [S9]
+        results: [{name: Problems, highest: 20}]
+
+- section: Looking and reading
+  designs:
+    - id: pictures
+      title: Pictures people look at and rate
+      line: Whether one kind of picture, text or answer is liked more than another.
+      use: You have several of each kind, and people can rate them one by one.
+      watch: >-
+        With only a few of each kind, the result is about those few. Show many, alike in
+        size and brightness.
+      papers:
+        - {name: Westfall 2014, url: "https://doi.org/10.1037/xge0000014"}
+        - {name: Dunn 2023, url: "https://doi.org/10.3758/s13428-023-02187-1"}
+      plan:
+        question: Do people like pictures of kind A more than pictures of kind B?
+        conditions: [Kind A, Kind B]
+        participantDescription: Adults with normal or corrected vision
+        tasks:
+          - {title: First pictures, description: Look at each picture and rate it., minutes: 10}
+          - {title: Second pictures, description: Look at each of the other pictures and rate it., minutes: 10}
+        measureIds: [E11]
+        statements: [I like this picture.]
+        mainMeasure: statements
+        perPicture: true
+        recorders: [gaze, screen]
+
+    - id: areas
+      title: Where people look
+      line: Whether people look at one part of a page or picture more in one layout.
+      use: You have an eye tracker, and can say beforehand which part matters and why.
+      watch: >-
+        Someone can look at a thing without taking it in, so ask about it too. Name and
+        draw the parts before the first participant, and make them large.
+      papers:
+        - {name: Hooge 2026, url: "https://doi.org/10.3758/s13428-025-02937-3"}
+        - {name: Dunn 2023, url: "https://doi.org/10.3758/s13428-023-02187-1"}
+      plan:
+        question: Do people look at the main message longer in layout A than in layout B?
+        conditions: [Layout A, Layout B]
+        participantDescription: Adults with normal or corrected vision
+        tasks:
+          - {title: First pages, description: Look at each page as you would at home., minutes: 5}
+          - {title: Second pages, description: Look at each of the other pages as you would at home., minutes: 5}
+        areas: [Main message]
+        mainMeasure: Share of gaze on Main message
+        statements: [The main message was clear.]
+        recorders: [gaze, screen]
+
+    - id: reading
+      title: Reading, in two versions
+      line: Whether a text, a page or a piece of code is easier to read in one form.
+      use: You can write the same kind of text in both forms, and ask what it said.
+      watch: >-
+        A longer look can mean interest or difficulty. Write down before the first
+        participant what it would mean here, and read it beside the answers.
+      papers:
+        - {name: Sharafi 2020, url: "https://doi.org/10.1007/s10664-020-09829-4"}
+        - {name: von der Malsburg 2017, url: "https://arxiv.org/abs/1504.06896"}
+      plan:
+        question: Do people understand more when they read form A or form B?
+        conditions: [Form A, Form B]
+        participantDescription: Adults who read the language of the texts fluently
+        tasks:
+          - {title: First text, description: Read the text. Then answer the questions about it., minutes: 10}
+          - {title: Second text, description: Read the other text. Then answer the questions about it., minutes: 10}
+        measureIds: [E14, E11]
+        results: [{name: Correct answers, highest: 10}]
+        mainMeasure: Correct answers
+        recorders: [gaze, screen]
+
+- section: People and learning
+  designs:
+    - id: groups
+      title: Novices and experts
+      line: How two groups of people that already exist differ.
+      use: You can’t choose who belongs to which group, such as age, training or experience.
+      watch: >-
+        The groups differ in more than the one thing you ask about, so describe the
+        difference and don’t claim a cause. Say before you start who counts as an expert.
+      papers:
+        - {name: Dasgupta 2014, url: "https://doi.org/10.1187/cbe.13-12-0242"}
+      plan:
+        question: Do experts need less time than novices?
+        conditions: [Novices, Experts]
+        design: between-subjects
+        groups: true
+        participantDescription: People new to the subject, and people who work in it
+        tasks:
+          - {title: Task, description: Write what everyone does., minutes: 15}
+        measureIds: [E14, S8]
+
+    - id: groups-and-versions
+      title: Novices and experts, two versions
+      line: Whether a tool helps one group of people more than another.
+      use: Both groups can use both versions, one after the other.
+      watch: >-
+        That the tool helps one group more is much harder to show than that it helps:
+        with the same people, the difference has to be about twice as large.
+      papers:
+        - {name: Brysbaert 2019, url: "https://doi.org/10.5334/joc.72"}
+        - {name: Dasgupta 2014, url: "https://doi.org/10.1187/cbe.13-12-0242"}
+      plan:
+        question: Does the new tool help novices more than experts?
+        factors: [[Usual tool, New tool], [Novices, Experts]]
+        secondFactor: between-subjects
+        groups: true
+        participantDescription: People new to the subject, and people who work in it
+        tasks:
+          - {title: Task A, description: Write what people do with the first version., minutes: 15}
+          - {title: Task B, description: Write another task that is just as hard., minutes: 15}
+        measureIds: [E14, S8]
+
+    - id: before-after
+      title: Before and after
+      line: Whether people do better after a training, a talk or a change.
+      use: Everyone takes part in what comes in between, so nobody can be compared with.
+      watch: >-
+        People also get better with practice, and things change with time. If you can,
+        let chance decide who gets the training, and test the others twice as well.
+      papers:
+        - {name: Marsden 2012, url: "https://doi.org/10.1080/03054985.2012.731208"}
+      plan:
+        question: Do people do better after the training than before it?
+        conditions: [Before, After]
+        counterbalanced: false
+        participantDescription: People who take the training
+        tasks:
+          - {title: First test, description: Write what people do before the training., minutes: 10}
+          - {title: Second test, description: Write a test that is just as hard., minutes: 10}
+        results: [{name: Test score, highest: 20}]
+
+    - id: before-after-groups
+      title: Before and after, with a comparison group
+      line: Whether a training brings more than practice and time alone.
+      use: Some people can go without the training, or get it later.
+      watch: >-
+        The answer is whether the two groups change differently, not whether the trained
+        ones got better. That difference has to be large to show with few people.
+      papers:
+        - {name: Marsden 2012, url: "https://doi.org/10.1080/03054985.2012.731208"}
+      plan:
+        question: Do people improve more with the training than without it?
+        factors: [[Before, After], [Training group, Comparison group]]
+        secondFactor: between-subjects
+        counterbalanced: false
+        participantDescription: People who would take the training
+        tasks:
+          - {title: First test, description: Write what people do before the training., minutes: 10}
+          - {title: Second test, description: Write a test that is just as hard., minutes: 10}
+        results: [{name: Test score, highest: 20}]
+
+    - id: learning
+      title: What people learn
+      line: Whether people learn more with one tool, text or lesson than with another.
+      use: You can test everyone afterwards, without the tool.
+      watch: >-
+        Doing well with a tool isn’t learning, so only the test without it counts.
+        People also differ in what they know already: ask that first.
+      papers:
+        - {name: Weidlich 2025, url: "https://doi.org/10.1111/jcal.70105"}
+      plan:
+        question: Do people learn more with material A or with material B?
+        conditions: [Material A, Material B]
+        design: between-subjects
+        participantDescription: People who don’t know the subject yet
+        tasks:
+          - title: Learn, then take the test
+            description: Write what people learn. Then everyone takes the same test, without the material.
+            minutes: 30
+        results: [{name: Test score, highest: 20}]
+
+- section: Programming
+  designs:
+    - id: with-and-without-ai
+      title: Programming with and without an AI
+      line: Whether developers solve set tasks faster with AI.
+      use: You can give everyone the same tasks, with tests that show when one is solved.
+      watch: >-
+        People without AI may still use it, so everyone is asked. Measure the time and
+        don’t ask who was faster: in one study developers thought AI had sped them up
+        when it had slowed them down.
+      papers:
+        - {name: METR 2025, url: "https://arxiv.org/abs/2507.09089"}
+        - {name: Ko 2015, url: "https://doi.org/10.1007/s10664-013-9279-3"}
+      plan:
+        question: Do developers solve programming tasks faster with an AI assistant?
+        conditions: [No AI, AI assistant]
+        controlConditions: [No AI]
+        participantDescription: Developers who have used an AI assistant before
+        tasks:
+          - {title: Task A, description: Write the first programming task., minutes: 30}
+          - {title: Task B, description: Write another task that is just as hard., minutes: 30}
+        measureIds: [E1, S39, S32]
+
+    - id: own-work
+      title: Developers’ own work, with and without AI
+      line: The same question, on issues from people’s own projects.
+      use: Set tasks would be too unlike the work you want to say something about.
+      watch: >-
+        Issues differ, so note each one before chance decides whether AI may be used.
+        People may hold back issues they don’t want to do without it.
+      papers:
+        - {name: METR 2025, url: "https://arxiv.org/abs/2507.09089"}
+        - {name: METR 2026, url: "https://metr.org/blog/2026-02-24-uplift-update/"}
+      plan:
+        question: Do developers finish issues from their own projects faster with an AI assistant?
+        conditions: [No AI, AI assistant]
+        controlConditions: [No AI]
+        participantDescription: Developers who work on a project of their own
+        tasks:
+          - {title: First issue, description: An issue from their own project that takes about half an hour., minutes: 30}
+          - {title: Second issue, description: Another issue from their own project that takes about half an hour., minutes: 30}
+        measureIds: [E14, S39, S32]
+
+    - id: watching-developers
+      title: Developers at work
+      line: How people program, without changing anything.
+      use: You want to describe how they work before you compare anything.
+      watch: >-
+        It describes and can’t say what makes them faster. Ask them to work as they
+        always do, and leave out projects you may not see.
+      papers:
+        - {name: Ko 2015, url: "https://doi.org/10.1007/s10664-013-9279-3"}
+      plan:
+        question: How do developers use AI when they work on their own projects?
+        conditions: [Usual work]
+        participantDescription: Developers who work on a project of their own
+        tasks:
+          - {title: Own work, description: What they would have worked on anyway., minutes: 60}
+        measureIds: [E9, S32]

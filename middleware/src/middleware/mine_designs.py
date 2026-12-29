@@ -9,7 +9,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from middleware import matching, template_registry
+from middleware import template_registry
 from middleware.db import CORPUS_STUDY_ID, Paper
 
 log = logging.getLogger(__name__)
@@ -21,12 +21,10 @@ DESIGN_KEYWORDS = {
     "control group": ["control group", "control condition", "untreated control"],
     "treatment group": ["treatment group", "treatment condition", "experimental group"],
     "randomly assigned": ["randomly assigned", "random assignment", "randomized"],
-
     # Within-subjects designs
     "within-subjects": ["within subjects", "within-subject", "repeated measures"],
     "counterbalanced": ["counterbalanced", "counterbalancing", "counterbalance order"],
     "crossover": ["crossover", "cross-over"],
-
     # Study types
     "observational": [
         "observational study",
@@ -36,29 +34,40 @@ DESIGN_KEYWORDS = {
     "field study": ["field study", "field research", "naturalistic"],
     "survey": ["survey study", "questionnaire", "self-report"],
     "experiment": ["experiment", "experimental", "controlled experiment"],
-
     # Sample sizes/designs
     "single-arm": ["single arm", "single-arm", "single group"],
     "benchmark": ["benchmark evaluation", "benchmark study"],
     "multi-arm": ["multi-arm", "multi arm", "multiple arms"],
-
     # Measurement/instrumentation
     "behavioral": ["behavioral data", "user behavior", "logging"],
     "telemetry": ["telemetry", "event logging", "event capture"],
     "self-report": ["self-report", "self report", "questionnaire"],
     "assessment": ["assessment", "measuring", "measurement"],
-
     # Analysis types
     "qualitative": ["qualitative", "thematic analysis", "coding"],
     "quantitative": ["quantitative", "statistical analysis", "hypothesis testing"],
     "mixed-methods": ["mixed methods", "mixed-method"],
     "descriptive": ["descriptive", "descriptive statistics"],
-
     # Data properties
     "longitudinal": ["longitudinal", "over time", "time series"],
     "cross-sectional": ["cross-sectional", "cross section"],
     "replicated": ["replicated", "replication", "replicate"],
 }
+
+#: What papers with a design StudyLoop already offers call it.
+COVERED = frozenset(
+    phrase.strip()
+    for phrase in """
+    2 x 2, 2x2, before and after, between subjects, between-subjects, case studies,
+    case study, control group, counterbalanced, cross-over, crossover, factorial,
+    field experiment, field study, field trial, four conditions, in situ, in the wild,
+    industry case study, multi-arm, natural experiment, naturalistic, no control group,
+    observational study, post-test, pre-post, pre-test, pre/post, pretest,
+    randomised controlled trial, randomized controlled trial, randomized field trial,
+    randomly assigned, repeated measures, single-arm, survey, three arms,
+    three conditions, treatment group, within subjects, within-subjects
+    """.replace("\n", " ").split(",")
+)
 
 # Flatten into a single searchable set
 DESIGN_PHRASES = set()
@@ -127,9 +136,35 @@ _PHRASE_RE = re.compile(r"[a-z][a-z0-9-]*(?:\s+[a-z][a-z0-9-]*){0,2}")
 #: empirical study" and "empirical study" are counted as one phrase rather
 #: than three near-duplicates competing for the same slot in the report.
 _LEADING_NOISE = (
-    "a", "an", "the", "this", "that", "our", "its", "their", "these", "those",
-    "and", "or", "of", "for", "with", "in", "on", "to", "from", "by", "as",
-    "we", "is", "was", "are", "were", "present", "presents", "propose",
+    "a",
+    "an",
+    "the",
+    "this",
+    "that",
+    "our",
+    "its",
+    "their",
+    "these",
+    "those",
+    "and",
+    "or",
+    "of",
+    "for",
+    "with",
+    "in",
+    "on",
+    "to",
+    "from",
+    "by",
+    "as",
+    "we",
+    "is",
+    "was",
+    "are",
+    "were",
+    "present",
+    "presents",
+    "propose",
 )
 
 
@@ -150,19 +185,12 @@ def uncovered_methodology_phrases(
     This is the registry's blind-spot report: for each candidate phrase it
     returns how many corpus papers describe themselves with it, so a human can
     see at a glance which real design archetypes the repertoire has no shape
-    for. It is the automated form of the manual scan that found
-    ``field-experiment-v1`` and ``cognitive-load-comparison-v1``  -  both of
-    which had real support and matched none of the then-13 templates.
+    for.
 
     Deliberately *not* wired into template drafting: a phrase is evidence that
     a design exists in the literature, not a design. Authoring the shape it
     implies (its statistics, its instruments, its threats) is human work.
     """
-    covered: set[str] = set()
-    for tpl in template_registry.list_templates():
-        for phrase in tpl.get("designSignature", []) or []:
-            covered.add(str(phrase).strip().lower())
-
     papers = s.execute(
         select(Paper.paper_ref, Paper.title, Paper.abstract).where(
             Paper.study_id == CORPUS_STUDY_ID
@@ -181,7 +209,7 @@ def uncovered_methodology_phrases(
             # A bare head noun ("study") is not a methodology phrase.
             if not phrase:
                 continue
-            if phrase in covered or any(bad in phrase for bad in _NOT_A_METHOD):
+            if phrase in COVERED or any(bad in phrase for bad in _NOT_A_METHOD):
                 continue
             seen_here.add(phrase)
         for phrase in seen_here:
@@ -200,13 +228,13 @@ def cluster_papers_by_designs(s: Session) -> dict[frozenset[str], list[dict]]:
     """Group corpus papers by their design characteristics."""
     # Load all corpus papers
     papers = s.execute(
-        select(Paper.paper_ref, Paper.title, Paper.abstract, Paper.score).where(
-            Paper.study_id == CORPUS_STUDY_ID
-        )
+        select(
+            Paper.paper_ref, Paper.title, Paper.abstract, Paper.citation_count
+        ).where(Paper.study_id == CORPUS_STUDY_ID)
     ).all()
 
     clusters: dict[frozenset[str], list[dict]] = {}
-    for ref, title, abstract, score in papers:
+    for ref, title, abstract, citations in papers:
         text = f"{title or ''} {abstract or ''}".lower()
         phrases = extract_design_phrases(text)
         if not phrases:
@@ -215,11 +243,13 @@ def cluster_papers_by_designs(s: Session) -> dict[frozenset[str], list[dict]]:
         cluster_key = frozenset(phrases)
         if cluster_key not in clusters:
             clusters[cluster_key] = []
-        clusters[cluster_key].append({
-            "ref": ref,
-            "title": title or "",
-            "confidence": matching.paper_confidence(score),
-        })
+        clusters[cluster_key].append(
+            {
+                "ref": ref,
+                "title": title or "",
+                "citations": citations or 0,
+            }
+        )
 
     return clusters
 
@@ -282,7 +312,7 @@ def infer_design_type(phrases: frozenset[str]) -> str:
 #: `statisticalPlan.perRQ`). `infer_analysis_recipe` only ever returns one of
 #: these two recipes (a paired vs. independent-groups binary split)  -  coarse,
 #: but every mined draft is a `pending` `TemplateSubmission` a human reviews
-#: and can refine before it ever reaches the registry (FR-TPL-5), so the bar
+#: and can refine before it ever reaches the registry, so the bar
 #: here is "schema-valid enough to review", not "correct enough to ship".
 _TEST_FOR_RECIPE = {
     "two-group-nonparametric": ("mann-whitney-u", "cliffs-delta"),
@@ -343,8 +373,8 @@ def draft_template_yaml(
     description = f"A study design characterized by: {', '.join(sorted(phrases)[:5])}"
     test, effect_size = _TEST_FOR_RECIPE.get(recipe, ("mann-whitney-u", "cliffs-delta"))
 
-    # Use the highest-confidence paper as the primary source
-    papers_sorted = sorted(papers, key=lambda p: p["confidence"], reverse=True)
+    # Use the most cited paper as the primary source
+    papers_sorted = sorted(papers, key=lambda p: p["citations"], reverse=True)
     primary_source = papers_sorted[0] if papers_sorted else None
 
     source_entry = {}
@@ -461,7 +491,7 @@ def mine_and_draft(
 
     drafts = []
     for i, (phrases, count) in enumerate(top_clusters):
-        cluster_id = f"mined-design-{i+1:02d}-v1"
+        cluster_id = f"mined-design-{i + 1:02d}-v1"
         design_type = infer_design_type(phrases)
         recipe = infer_analysis_recipe(phrases)
         papers = clusters[phrases]
@@ -475,20 +505,23 @@ def mine_and_draft(
         if problems:
             log.warning(f"  Problems: {problems}")
 
-        drafts.append({
-            "id": cluster_id,
-            "count": count,
-            "phrases": sorted(phrases),
-            "template": draft,
-            "valid": len(problems) == 0,
-            "problems": problems,
-        })
+        drafts.append(
+            {
+                "id": cluster_id,
+                "count": count,
+                "phrases": sorted(phrases),
+                "template": draft,
+                "valid": len(problems) == 0,
+                "problems": problems,
+            }
+        )
 
         # Write draft YAML file if requested
         if write_files:
             yaml_path = output_dir / f"{cluster_id}.yaml"
             try:
                 import yaml
+
                 yaml.dump(
                     draft,
                     yaml_path.open("w"),
@@ -527,9 +560,7 @@ def report_drafts(drafts: list[dict]) -> str:
 
     for draft in sorted(drafts, key=lambda d: -d["count"]):
         status = "✓ valid" if draft["valid"] else "✗ invalid"
-        lines.append(
-            f"- **{draft['id']}**: {draft['count']} papers {status}"
-        )
+        lines.append(f"- **{draft['id']}**: {draft['count']} papers {status}")
         lines.append(f"  Phrases: {', '.join(draft['phrases'][:5])}…")
         if draft["problems"]:
             for problem in draft["problems"][:2]:

@@ -892,7 +892,7 @@ def session(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "VSIX", tmp_path / "tern.vsix")
     module.VSIX.write_bytes(b"packaged instrument")
     monkeypatch.setattr(module, "EXTENSIONS_ROOT", tmp_path / "extensions")
-    installed = module.EXTENSIONS_ROOT / "idreesrazak.tern-1.0.1"
+    installed = module.EXTENSIONS_ROOT / "idreesrazak.studycode-1.0.0"
     (installed / "out").mkdir(parents=True)
     (installed / "package.json").write_text('{"version":"1.0.1"}')
     (installed / "out" / "extension.js").write_bytes(b"installed instrument")
@@ -934,7 +934,7 @@ def test_prepare_refuses_pending_session_before_touching_workspace(
 
 def test_installed_hash_covers_paths_bytes_and_ignores_ds_store(tmp_path, session):
     baseline = session.installed_instrument(session.EXTENSIONS_ROOT)
-    installed = session.EXTENSIONS_ROOT / "idreesrazak.tern-1.0.1"
+    installed = session.EXTENSIONS_ROOT / "idreesrazak.studycode-1.0.0"
     (installed / ".DS_Store").write_bytes(b"Finder")
     (installed / "out" / ".DS_Store").write_bytes(b"more Finder")
     assert session.installed_instrument() == baseline
@@ -948,7 +948,7 @@ def test_installed_hash_covers_paths_bytes_and_ignores_ds_store(tmp_path, sessio
         session.installed_instrument()["installedSha256"] != renamed["installedSha256"]
     )
     assert baseline["vsixSha256"] == hashlib.sha256(b"packaged instrument").hexdigest()
-    with pytest.raises(session.Refused, match="no installed TERN"):
+    with pytest.raises(session.Refused, match="no installed StudyCode"):
         session.installed_instrument(tmp_path / "missing")
 
 
@@ -976,9 +976,8 @@ def test_prepare_records_hashes_and_real_sessions_refuse_changed_install(
     (places.home / "env.sh").write_text("")
     saved = session.installed_instrument()
     (places.home / "tern-installed.sha256").write_text(json.dumps(saved))
-    (session.EXTENSIONS_ROOT / "idreesrazak.tern-1.0.1" / "package.json").write_text(
-        "changed"
-    )
+    installed = session.EXTENSIONS_ROOT / "idreesrazak.studycode-1.0.0"
+    (installed / "package.json").write_text("changed")
     monkeypatch.setattr(session, "check_freeze", lambda: None)
     task = tmp_path / "task"
     task.mkdir()

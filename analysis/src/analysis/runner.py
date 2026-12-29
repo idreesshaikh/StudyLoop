@@ -1,4 +1,4 @@
-"""Plan-driven analysis runner (FR-ANA-4)."""
+"""Plan-driven analysis runner."""
 
 from __future__ import annotations
 
@@ -10,10 +10,24 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import pandas as pd
 from matplotlib import rc_context
+from protocol.conduct import (
+    EXAMPLE_NOTE,
+    ai_use_markdown,
+    concerns_ai,
+    count,
+    flow_markdown,
+    versions_markdown,
+)
+from protocol.design_card import measure_name
+from protocol.measures import RELATIONS
 
 from analysis.core import REGISTRY, PlanCheck, RecipeResult, validate_plan
 from analysis.dataset import Dataset
+from analysis.planned import answering, planned_analyses
+from analysis.recipes._common import SHARED_METHODS
+from analysis.results import COLUMNS, result_rows
 
 
 @dataclass
@@ -27,6 +41,7 @@ class RunOutcome:
     errors: dict[str, str] = field(default_factory=dict)
     excluded_sessions: dict[str, list[str]] = field(default_factory=dict)
     sessions_total: int = 0
+    participants: int = 0
 
     @property
     def ok(self) -> bool:
@@ -46,7 +61,7 @@ def _write_recipe_output(
     figures = []
     for name, fig in result.figures.items():
         for ext in ("png", "svg"):
-            with rc_context({"svg.hashsalt": "phoenix-analysis"}):
+            with rc_context({"svg.hashsalt": "studyloop-analysis"}):
                 fig.savefig(
                     rdir / f"{name}.{ext}",
                     dpi=150,
@@ -66,7 +81,7 @@ def _write_recipe_output(
 
 
 def _record_runs(server: str, study_id: str, runs: list[dict]) -> bool:
-    """Best-effort: tell the middleware which recipes ran (FR-DASH-7)."""
+    """Best-effort: tell the middleware which recipes ran."""
     try:
         for run in runs:
             req = urllib.request.Request(
@@ -108,16 +123,15 @@ def run_plan(
         study_id=audit_dataset.study_id,
         meta=dict(audit_dataset.meta),
     )
+    conduct = audit_dataset.conduct
     plan = protocol.get("analysisPlan", [])
-    rq_text = {
-        rq["id"]: rq.get("text", "") for rq in protocol.get("researchQuestions", [])
-    }
     checks = validate_plan(plan, dataset)
     outcome = RunOutcome(
         study_id=study_id,
         out_dir=out_root / study_id,
         excluded_sessions=excluded_sessions,
         sessions_total=sessions_total,
+        participants=len({row["participantId"] for row in dataset.rows}),
     )
     outcome.out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -138,15 +152,15 @@ def run_plan(
     results: dict[str, RecipeResult] = {}
     outputs: dict[str, tuple[list[str], list[str]]] = {}
     base_meta = dict(dataset.meta)
+    planned_meta = {
+        **base_meta,
+        "protocol": protocol,
+        "control_conditions": protocol.get("controlConditions", []),
+    }
     for rec in runnable:
         print(f"running {rec.id} ...", flush=True)
         try:
-            dataset.meta = dict(base_meta)
-            if rec.id in {"typed-measures", "mean-comparison", "control_arm_audit"}:
-                dataset.meta.update(
-                    protocol=protocol,
-                    control_conditions=protocol.get("controlConditions", []),
-                )
+            dataset.meta = dict(planned_meta)
             if rec.id == "control_arm_audit":
                 audit_copy = Dataset(
                     audit_dataset.rows,
@@ -165,7 +179,20 @@ def run_plan(
         outcome.executed.append(rec.id)
 
     dataset.meta = base_meta
-    _write_report(outcome, plan, rq_text, results, outputs)
+    pd.DataFrame(
+        [
+            row
+            for planned in planned_analyses(protocol)
+            for row in result_rows(
+                planned,
+                results.get(planned["recipe"]),
+                protocol,
+                _why_not_run(outcome, planned["recipe"]),
+            )
+        ],
+        columns=COLUMNS,
+    ).to_csv(outcome.out_dir / "results.csv", index=False)
+    _write_report(outcome, protocol, results, outputs, conduct, dataset.simulated)
 
     if server:
         runs = [
@@ -186,72 +213,154 @@ def run_plan(
     return outcome
 
 
-def _write_report(
-    outcome: RunOutcome,
-    plan: list[dict],
-    rq_text: dict[str, str],
+def _why_not_run(outcome: RunOutcome, rid: str) -> str:
+    check = next((c for c in outcome.failed_validation if c.recipe_id == rid), None)
+    return check.describe() if check else outcome.errors.get(rid, "")
+
+
+@dataclass(frozen=True)
+class _Section:
+    """What the report says about one measure, or about a recipe that has none."""
+
+    place: tuple[bool, int]
+    title: str
+    text: str
+    figures: tuple[str, ...]
+
+
+def _sections(
+    entry: dict,
+    protocol: dict,
     results: dict[str, RecipeResult],
     outputs: dict[str, tuple[list[str], list[str]]],
+    outcome: RunOutcome,
+) -> list[_Section]:
+    """A question's sections: relations first, then the main measure, then the others
+    as declared."""
+    order = [m["id"] for m in protocol.get("measures") or []]
+    main = protocol.get("mainMeasure")
+    order.sort(key=lambda ident: ident != main)
+
+    def place(rid: str, idents: list[str]) -> tuple[bool, int]:
+        at = min((order.index(i) for i in idents if i in order), default=len(order))
+        return rid != RELATIONS, at
+
+    found = []
+    for rid in entry.get("recipes", []):
+        measures = {m["id"]: m for m in answering(protocol, entry["rq"], rid)}
+        result = results.get(rid)
+        if result and result.parts:
+            found += [
+                _Section(
+                    place(rid, [part.measure]),
+                    part.name,
+                    part.text,
+                    (f"{rid}/{part.figure}.png",) if part.figure else (),
+                )
+                for part in result.parts
+                if part.measure is None or part.measure in measures
+            ]
+            continue
+        names = ", ".join(measure_name(measure) for measure in measures.values())
+        if rid == RELATIONS or not names:
+            names = (REGISTRY[rid].title if rid in REGISTRY else "") or rid
+        text = (
+            result.summary if result else f"**Not run.** {_why_not_run(outcome, rid)}"
+        )
+        figures = tuple(f"{rid}/{name}" for name in outputs[rid][1]) if result else ()
+        found.append(_Section(place(rid, list(measures)), names, text, figures))
+    return sorted(found, key=lambda section: section.place)
+
+
+def _write_report(
+    outcome: RunOutcome,
+    protocol: dict,
+    results: dict[str, RecipeResult],
+    outputs: dict[str, tuple[list[str], list[str]]],
+    conduct: dict | None = None,
+    simulated: bool = False,
 ) -> None:
-    """report.md: one section per research question (FR-ANA-4)."""
+    """report.md: what each question found, measure by measure, and how."""
+    rq_text = {
+        rq["id"]: rq.get("text", "") for rq in protocol.get("researchQuestions", [])
+    }
+    title = (protocol.get("study") or {}).get("title")
+    planned = (protocol.get("participants") or {}).get("planned")
     lines = [
-        f"# Analysis report - {outcome.study_id}",
+        f"# {title or outcome.study_id}: analysis report",
         "",
-        "Created by `analysis run`; every section names the research "
-        "question it answers.",
-        "",
+        *([f"**{EXAMPLE_NOTE}**", ""] if simulated else []),
         "## Sessions in this analysis",
         "",
         f"Analysed: {outcome.sessions_total - len(outcome.excluded_sessions)} of "
-        f"{outcome.sessions_total} sessions.",
+        f"{outcome.sessions_total} sessions. They come from "
+        f"{count(outcome.participants, 'participant')}"
+        + (f"; the protocol plans {planned}." if planned else "."),
         "",
     ]
     if outcome.excluded_sessions:
-        lines += ["Excluded from confirmatory analysis:", ""]
+        lines += ["Left out of every analysis:", ""]
         for sid, why in outcome.excluded_sessions.items():
             lines.append(f"- `{sid}`: {', '.join(why)}")
         lines.append("")
     else:
-        lines += ["No sessions were excluded.", ""]
+        lines += ["No session was left out by a pilot mark or a decision.", ""]
+    if conduct:
+        lines += ["## Participant flow", "", *flow_markdown(conduct)]
+        if concerns_ai(protocol, conduct):
+            lines += ["## AI use", "", *ai_use_markdown(conduct)]
+        lines += ["## Protocol versions", "", *versions_markdown(conduct)]
     if outcome.failed_validation or outcome.errors:
-        lines += ["## Plan validation failures", ""]
+        lines += ["## Analyses that did not run", ""]
         for c in outcome.failed_validation:
             lines.append(f"- **{c.describe()}**")
         for rid, err in outcome.errors.items():
             lines.append(f"- **{rid}: recipe raised {err}**")
         lines += [
             "",
-            "These analyses did not run. A missing event type at this stage "
-            "is an instrumentation/specification defect to fix *before* "
-            "data collection ends (FR-ANA-2).",
+            "A missing event type at this stage is a fault of the recording or of the "
+            "protocol. Fix it *before* data collection ends.",
             "",
         ]
-    for entry in plan:
+    ident = protocol.get("mainMeasure")
+    main = next((m for m in protocol.get("measures") or [] if m["id"] == ident), None)
+    if main:
+        said = f"The conclusion rests on the main measure ({measure_name(main)})."
+        lines += [said, ""]
+    for entry in protocol.get("analysisPlan", []):
         rq = entry["rq"]
         lines += [f"## {rq}", ""]
         if rq_text.get(rq):
             lines += [f"> {rq_text[rq]}", ""]
-        for rid in entry.get("recipes", []):
-            lines += [f"### `{rid}` (answers {rq})", ""]
-            if rid in results:
-                lines += [results[rid].summary, ""]
-                tables, figs = outputs[rid]
-                for f in figs:
-                    lines += [f"![{rid} {f}]({rid}/{f})", ""]
-                if tables:
-                    lines += [
-                        "Tables: " + ", ".join(f"[`{t}`]({rid}/{t})" for t in tables),
-                        "",
-                    ]
-            else:
-                check = next(
-                    (c for c in outcome.failed_validation if c.recipe_id == rid), None
-                )
-                reason = (
-                    check.describe()
-                    if check
-                    else outcome.errors.get(rid, "not executed")
-                )
-                lines += [f"**Not run** - {reason}", ""]
+        for section in _sections(entry, protocol, results, outputs, outcome):
+            lines += [f"### {section.title}", "", section.text, ""]
+            for path in section.figures:
+                lines += [f"![{section.title}]({path})", ""]
+    lines += [
+        "## Methods and tables",
+        "",
+        "Every test in one table: [`results.csv`](results.csv).",
+        "",
+    ]
+    shared = [
+        text
+        for text in SHARED_METHODS
+        if any(text in result.methods for result in results.values())
+    ]
+    for rid, result in results.items():
+        lines += [f"### {REGISTRY[rid].title or rid}", ""]
+        methods = result.methods
+        for text in shared:
+            methods = methods.replace(text, "")
+        if methods.strip():
+            lines += [methods.strip(), ""]
+        if tables := outputs[rid][0]:
+            lines += [
+                "Tables: " + ", ".join(f"[`{t}`]({rid}/{t})" for t in tables),
+                "",
+            ]
+    if shared:
+        lines += ["### In every comparison", ""]
+        lines += [line for text in shared for line in (text.strip(), "")]
     (outcome.out_dir / "report.md").write_text("\n".join(lines))
     print(f"report: {outcome.out_dir / 'report.md'}")

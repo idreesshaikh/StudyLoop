@@ -32,7 +32,6 @@ def _paper(ref: str, title: str, abstract: str) -> Paper:
         paper_ref=ref,
         title=title,
         abstract=abstract,
-        score=0.8,
         added_at="2026-01-01T00:00:00.000Z",
     )
 
@@ -90,9 +89,15 @@ def test_infer_design_type_only_returns_real_schema_values(phrases, expected):
     read for its actual content.
     """
     schema_enum = {
-        "lab-experiment", "field-study", "survey", "rct-within-subjects",
-        "rct-between-subjects", "quasi-experiment", "observational",
-        "case-study", "simulation",
+        "lab-experiment",
+        "field-study",
+        "survey",
+        "rct-within-subjects",
+        "rct-between-subjects",
+        "quasi-experiment",
+        "observational",
+        "case-study",
+        "simulation",
     }
     result = mine_designs.infer_design_type(phrases)
     assert result in schema_enum
@@ -130,10 +135,10 @@ def test_mine_and_draft_end_to_end(session):
     ]
 
 
-def test_uncovered_phrases_finds_designs_the_registry_does_not_claim(session):
+def test_uncovered_phrases_finds_designs_studyloop_does_not_offer(session):
     """
     The blind-spot report: a methodology phrase with real corpus support that
-    no template's `designSignature` claims. This is what the fixed keyword
+    no design of StudyLoop's claims. This is what the fixed keyword
     table in `DESIGN_KEYWORDS` structurally cannot do  -  it only ever re-finds
     what someone already wrote into it, so an archetype nobody thought to name
     stays invisible however many papers use it.
@@ -154,14 +159,8 @@ def test_uncovered_phrases_finds_designs_the_registry_does_not_claim(session):
     # It reports support, so a reviewer can rank what to author first.
     assert next(g["papers"] for g in gaps if g["phrase"] == "diary study") >= 5
 
-    # A phrase an existing template already claims is not a gap. Every registry
-    # template's signature is excluded by construction.
-    covered = {
-        p.lower()
-        for tpl in template_registry.list_templates()
-        for p in (tpl.get("designSignature") or [])
-    }
-    assert not (phrases & covered)
+    # What a design StudyLoop offers is called is not a gap.
+    assert not (phrases & mine_designs.COVERED)
 
 
 def test_uncovered_phrases_drops_leading_articles(session):

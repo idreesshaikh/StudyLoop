@@ -1,33 +1,44 @@
-"""PDF text + title extraction for paper ingest (FR-LIT-1; decision D21)."""
+"""PDF text and title extraction for paper ingest."""
 
-from __future__ import annotations
+import io
+import logging
+import re
+
+import pypdf
+
+logging.getLogger("pypdf").setLevel(logging.ERROR)  # it notes every oddity in a file
+
+# The number arXiv prints in a paper's margin, and a DOI as publishers print it.
+_ARXIV = re.compile(r"arXiv:\s?(\d{4}\.\d{4,5})", re.IGNORECASE)
+_DOI = re.compile(r"\b10\.\d{4,9}/[-._;()/:a-z0-9]+[a-z0-9]", re.IGNORECASE)
 
 
-def extract(content: bytes) -> dict:
-    """Return ``{title, text}`` from PDF bytes."""
+def extract(content: bytes) -> dict | None:
+    """
+    Read a PDF: ``{title, text, firstPage, refs}``, or None when it can't be opened.
+    ``refs`` are the paper refs printed on the first page, likeliest first.
+    """
     try:
-        import fitz
-    except ImportError:
-        return {"title": "", "text": ""}
-    try:
-        doc = fitz.open(stream=content, filetype="pdf")
-    except Exception:  # noqa: BLE001 - corrupt/non-PDF bytes
-        return {"title": "", "text": ""}
-    try:
-        pages = [page.get_text() for page in doc]
-        title = str(doc.metadata.get("title") or "").strip()
-    finally:
-        doc.close()
+        doc = pypdf.PdfReader(io.BytesIO(content))
+        pages = [page.extract_text() for page in doc.pages]
+        title = str((doc.metadata.title if doc.metadata else "") or "").strip()
+    except Exception:  # noqa: BLE001 - a damaged or locked file fails in many ways
+        return None
+    first = pages[0] if pages else ""
     text = "\n\n".join(pages).strip()
-    if not title:
-        title = _title_guess(text)
-    return {"title": title, "text": text}
+    return {
+        "title": title or _title_guess(text),
+        "text": text,
+        "firstPage": first,
+        "refs": [f"arxiv:{number}" for number in _ARXIV.findall(first)[:1]]
+        + [f"doi:{doi.lower()}" for doi in _DOI.findall(first)[:1]],
+    }
 
 
 def _title_guess(text: str) -> str:
     """First substantial line as a title guess (metadata-free PDFs)."""
     for line in text.splitlines():
         line = line.strip()
-        if len(line) >= 12 and not line.isdigit():
+        if len(line) >= 12 and not line.isdigit() and not _ARXIV.match(line):
             return line[:300]
     return ""

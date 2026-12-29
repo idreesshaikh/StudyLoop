@@ -1,7 +1,7 @@
 # agent-capture - an optional producer
 
 `agent-capture` records provider-side interaction for studies that need it. It
-uses the same session, source, and sequence contract as TERN, but it is never
+uses the same session, source, and sequence contract as StudyCode, but it is never
 required for a basic live study. A Claude Code hook, a generic JSON transcript,
 or another adapter can supply the raw stream; the package does not depend on a
 specific model or provider for its event contract.
@@ -61,22 +61,27 @@ is separately checkable (see `middleware/db.py`):
 ## Commands
 
 ```bash
-# Derive the same manifest used by TERN and save it locally for external tools:
+# Derive the same manifest used by StudyCode and save it locally for external tools:
 uv run protocol derive session-manifest protocol/examples/pilot-study.yaml \
     --participant P01 --condition ai-assisted --session s-example \
-    > .phoenix/session-manifest.json
+    > .study-data/session-manifest.json
 
 # Optional producer commands consume the same manifest:
-uv run agent-capture snapshot --manifest .phoenix/session-manifest.json \
+uv run agent-capture snapshot --manifest .study-data/session-manifest.json \
     --workspace <task-workspace> --git-dir .study-data/shadow.git
 
 # Session-runner instruments (run on save / timer / session end):
 uv run agent-capture snapshot --workspace <ws> --git-dir .study-data/shadow.git
-uv run agent-capture harness  --tests-dir <ws>/task-tests
-uv run agent-capture import   <transcript.jsonl> --manifest .phoenix/session-manifest.json
+uv run agent-capture harness  --tests-dir <ws>/task-tests \
+    --session-start <ISO-8601 start> --state .study-data/harness-state.json
+uv run agent-capture import   <transcript.jsonl> --manifest .study-data/session-manifest.json
+
+# Each harness run is a new process: --state carries the session's seq and
+# first green moment between runs, so a later outcome is not dropped as a
+# duplicate, and firstGreenMs counts from --session-start.
 
 # Post-ingest cross-leg correlation + code evolution:
-uv run agent-capture correlate --manifest .phoenix/session-manifest.json
+uv run agent-capture correlate --manifest .study-data/session-manifest.json
 ```
 
 For a protected server, set `MIDDLEWARE_TOKEN` or pass `--token` to

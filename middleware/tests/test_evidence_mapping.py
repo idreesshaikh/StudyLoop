@@ -81,7 +81,8 @@ def test_compatible_needs_review_and_researcher_context(evidence, context):
     context.confirmedRelationIds = []
     result = candidate(evidence, context)
     assert result["status"] == "insufficient-evidence"
-    assert "Confirm source context: reported-design" in result["missingFacts"]
+    assert result["unanswered"] == ["Confirm that the source fits your study."]
+    assert not result["missingFacts"]
 
 
 @pytest.mark.parametrize("review", ["unreviewed", "disputed"])
@@ -106,7 +107,7 @@ def test_revised_capture_constraint_recomputes(evidence, context):
     context.producers = []
     result = candidate(evidence, context)
     assert result["status"] == "incompatible"
-    assert result["reasons"][-1] == "Missing producer: task-harness"
+    assert result["reasons"][-1] == "Your study has no task harness."
 
 
 def test_topical_but_different_population_abstains(evidence, context):
@@ -126,7 +127,7 @@ def test_conditional_and_external_capture_are_explicit(evidence, context):
     evidence["studies"][0]["captureRequirements"][0]["availability"] = "external"
     result = candidate(evidence, context)
     assert result["status"] == "conditional"
-    assert "Arrange external capture: task-harness" in result["constraints"]
+    assert "Set up the task harness yourself." in result["constraints"]
 
 
 @pytest.mark.parametrize(
@@ -149,7 +150,7 @@ def test_unsupported_recipe_is_not_substituted(evidence, context):
     evidence["studies"][0]["measures"][0]["analysisRecipe"] = "invented-recipe"
     result = candidate(evidence, context)
     assert result["status"] == "incompatible"
-    assert "Unsupported analysis recipe: invented-recipe" in result["reasons"]
+    assert "StudyLoop has no analysis called invented recipe." in result["reasons"]
 
 
 def test_recipe_inputs_cannot_be_replaced_with_timer_telemetry(evidence, context):
@@ -158,7 +159,7 @@ def test_recipe_inputs_cannot_be_replaced_with_timer_telemetry(evidence, context
     ]
     result = candidate(evidence, context)
     assert result["status"] == "insufficient-evidence"
-    assert "Missing recipe input event: task_outcome" in result["missingFacts"]
+    assert "The analysis needs task outcome." in result["missingFacts"]
 
 
 def test_paired_analysis_cannot_support_separate_groups(evidence, context):
@@ -218,35 +219,24 @@ def test_proposal_approval_and_exports_retain_sources(
         "mapDigest": imported["digest"],
         "requestId": "synthetic-proposal",
     }
-    response = client.post(path + "/propose", json=body)
+    response = client.post(path + "/use", json=body)
     assert response.status_code == 200, response.text
     move_id = response.json()["moveId"]
-    assert client.post(path + "/propose", json=body).json()["moveId"] == move_id
+    assert client.post(path + "/use", json=body).json()["moveId"] == move_id
     assert (
-        client.post(
-            path + "/propose", json={**body, "query": "Other question"}
-        ).status_code
+        client.post(path + "/use", json={**body, "query": "Other question"}).status_code
         == 409
     )
     assert client.get("/studies/pilot/protocol").json()["document"] == before
-    decision = client.post(
-        f"/studies/pilot/conversation/moves/{move_id}/decision",
-        json={"status": "accepted", "decidedBy": "Test researcher"},
-    )
-    assert decision.status_code == 200, decision.text
     compiled = client.post("/studies/pilot/conversation/compile", json={}).json()
     assert compiled["valid"], compiled
     assert compiled["protocol"]["participants"]["design"] == "between-subjects"
-    # The evidence-chosen recipe, then the marker that typed measures carry
-    # their own per-measure analyses.
-    assert compiled["protocol"]["analysisPlan"][0]["recipes"] == [
-        "two-group-nonparametric",
-        "typed-measures",
-    ]
+    recipes = {row["analysisRecipe"] for row in compiled["protocol"]["measures"]}
+    assert "two-group-nonparametric" in recipes
     assert (
         client.post(
             f"/studies/pilot/conversation/moves/{move_id}/decision",
-            json={"status": "proposed", "decidedBy": "Test researcher"},
+            json={"status": "rejected", "decidedBy": "Test researcher"},
         ).status_code
         == 200
     )
@@ -321,13 +311,13 @@ def test_unreviewed_and_stale_proposals_are_blocked(client_designed, evidence, c
     }
     assert (
         client_designed.post(
-            path + "/propose", json={**body, "confirmedRelationIds": []}
+            path + "/use", json={**body, "confirmedRelationIds": []}
         ).status_code
         == 409
     )
     evidence["mapVersion"] = "0.2.0"
     client_designed.put(path, json=evidence)
-    assert client_designed.post(path + "/propose", json=body).status_code == 409
+    assert client_designed.post(path + "/use", json=body).status_code == 409
 
 
 def test_exports_omit_recommendation_abstracts_without_changing_live_records(

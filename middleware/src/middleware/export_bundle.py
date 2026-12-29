@@ -16,9 +16,13 @@ import re
 import zipfile
 
 import yaml
-from protocol.design_card import design_card, design_card_markdown
+from analysis.outcomes import answer_columns, session_values
+from protocol.conduct import protocol_files, table
+from protocol.design_card import ENTERED, TIMING, design_card, design_card_markdown
+from protocol.versioning import RECOMPUTE_HASH, content_hash
 
 FORMAT_VERSION = 1
+EVENTS = "events/all.json"
 
 JOIN_COLUMNS = [
     "participantId",
@@ -33,9 +37,28 @@ JOIN_COLUMNS = [
     "pilot",
     "inclusionDecision",
 ]
+SESSION_COLUMNS = [
+    "sessionId",
+    "participantId",
+    "order",
+    "condition",
+    "taskId",
+    "task",
+    "startedAt",
+    "finished",
+    "recorded",
+    "pilot",
+    "inclusionDecision",
+    "decisionReason",
+    "protocolHash",
+    "alongside",
+    "aiUse",
+    "models",
+]
 _EPOCH = (1980, 1, 1, 0, 0, 0)
 
-README = """# Data bundle
+README = (
+    """# Data bundle
 
 Everything here is plain text (UTF-8) a spreadsheet, pandas or R can open.
 
@@ -47,35 +70,71 @@ Everything here is plain text (UTF-8) a spreadsheet, pandas or R can open.
   follow, nested objects flattened to `a.b` columns, lists and flags as JSON
   text. An empty cell means the value was absent or null.
 - `events/all.json`: the full joined timeline, every leg on one clock.
-- `protocol.yaml`: the resolved study protocol these data were collected under.
+- `notebook.ipynb`: the planned analysis as a Jupyter notebook, ready to run from this
+  folder. It needs StudyLoop's Python packages: `pip install studyloop`.
+- `sessions.csv`: one row per session, also of those left out of the analysis:
+  `pilot`, `inclusionDecision` and `decisionReason` say which and why. `order` is
+  which of the participant's sessions it was; one left out had its turn too.
+  `finished` says whether its end was recorded, and `protocolHash` is the version of
+  the protocol its link was created with. `alongside` names the StudyCode session a
+  StudyGaze session recorded the same work as. `aiUse` says whether a prompt, an
+  agent's message or tool use, or an accepted suggestion was recorded; it is
+  empty where nothing would have seen one. `models` names the AI models. After these
+  come the values a session has one of: the time to its first passing test, whether
+  its last test run passed, StudyGaze's measurements, and each questionnaire's scores
+  and answers, such as `raw_nasa_tlx_score`; one that was asked once stands with all
+  of the participant's sessions. An empty cell is something that was not measured.
+  What happened many times in a session is in the event tables, joined on
+  `sessionId`.
+- `protocol.yaml`: the protocol applied when this bundle was made. It can differ
+  from the one a session ran under.
+- `protocols/`: each protocol version sessions ran under, named by its SHA-256.
 - `data-dictionary.md`: what each table and column holds.
 - `files/`: artifacts uploaded for this study, if any.
-- `design-card.json` and `design-card.md`: recorded power assumptions, typed
-  measures, survey wording/versions, session tool versions, audit results and
-  inclusion decisions. No validity score.
+- `design-card.md`: the design for a reader. `design-card.json` is the full
+  record, with power assumptions, survey wording, session tool versions, review
+  results and decisions. No validity score.
 - `manifest.json`: provenance and integrity, described below.
+
+Participant IDs replace names, but file paths, code, conversation text and what people
+wrote in a questionnaire may still identify someone. So may a few answers together,
+such as age, job and place. Review the data before you share it.
 
 ## Conventions
 
 - Timestamps (`ts`) are ISO 8601 in UTC.
 - `schemaVersion` is the event schema each row was written under.
-- Dry-run (synthetic) rows are excluded unless the export asked for them;
-  `manifest.json` records which.
+- A protocol has two checksums. `protocolHash`, which is `sha256` in `manifest.json`,
+  is of what it says. `protocolSha256`, which StudyGaze saves with a session, is of
+  the study file it was given.
+- Simulated sessions exist only in the example study, never beside real ones;
+  `manifest.json` says so (`includesSynthetic`).
 
 ## manifest.json
 
 - `formatVersion`: version of this bundle layout.
 - `studyId`, `protocol`: the study and the protocol's id, version, title and
-  sha256 (of its canonical JSON).
+  sha256, the same value the design card and `sessions.csv` use.
 - `includesSynthetic`, `encoding`, `timestampFormat`.
 - `schemaVersions`: event schema versions present in the data.
-- `participants`: each participant's assigned condition(s).
+- `participants`: each participant's condition(s).
 - `rows`, `tables`: total and per-table row counts.
 - `members`: sha256 of every other file in the bundle.
 
 The bundle is deterministic: re-exporting unchanged data gives identical bytes,
 so it carries no export timestamp.
+
+## Check a protocol's SHA-256
+
 """
+    + RECOMPUTE_HASH
+)
+
+
+def protocol_yaml(protocol: dict) -> bytes:
+    """The bundle's protocol.yaml. StudyGaze reads it and records its SHA-256 with
+    each session, so the same protocol must always give the same bytes."""
+    return yaml.safe_dump(protocol, sort_keys=False, default_flow_style=False).encode()
 
 
 def is_synthetic(row: dict) -> bool:
@@ -118,6 +177,47 @@ def _table_csv(rows: list[dict]) -> str:
     return buf.getvalue()
 
 
+def _sessions_csv(conduct: dict, rows: list[dict], protocol: dict | None) -> str:
+    ran = {v["protocolHash"]: v["protocol"] for v in conduct["versions"]}
+    values = session_values(rows, [p for p in (protocol, *ran.values()) if p])
+
+    def task(session: dict) -> str | None:
+        version = ran.get(session["protocolHash"]) or protocol or {}
+        titles = {t["id"]: t.get("title") for t in version.get("tasks") or []}
+        return titles.get(session["taskId"])
+
+    table = [
+        {
+            **{column: session.get(column) for column in SESSION_COLUMNS},
+            "task": task(session),
+            **values.get(session["sessionId"], {}),
+        }
+        for session in conduct["sessions"]
+    ]
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    columns = list(dict.fromkeys(column for row in table for column in row))
+    writer.writerow(columns)
+    writer.writerows([_cell(row.get(column)) for column in columns] for row in table)
+    return buf.getvalue()
+
+
+def _answers_md(protocol: dict | None) -> str:
+    """What each questionnaire's columns in sessions.csv hold."""
+    lines = []
+    for survey in ((protocol or {}).get("instruments") or {}).get("surveys") or []:
+        rows = [
+            [f"`{column}`", what, how]
+            for column, _, what, how in answer_columns(survey, {})
+        ]
+        lines += [f"## {survey['title']}, in sessions.csv", ""]
+        by = survey.get("answeredBy")
+        when = ENTERED[by] if by else f"asked {TIMING[survey['timing']]}"
+        lines += [f"{when[0].upper()}{when[1:]}.", ""]
+        lines += table(["Column", "Question", "Answers"], rows)
+    return "\n".join(["", *lines])
+
+
 def _safe(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "unnamed"
 
@@ -126,12 +226,11 @@ def _protocol_meta(protocol: dict | None) -> dict | None:
     if protocol is None:
         return None
     study = protocol.get("study") or {}
-    canonical = json.dumps(protocol, sort_keys=True, default=str)
     return {
         "id": study.get("id"),
         "title": study.get("title"),
         "version": protocol.get("protocolVersion"),
-        "sha256": hashlib.sha256(canonical.encode()).hexdigest(),
+        "sha256": content_hash(protocol),
     }
 
 
@@ -150,8 +249,9 @@ def build_bundle(
     files: list[tuple[str, bytes]],
     *,
     protocol: dict | None = None,
-    include_synthetic: bool = False,
     design_card_record: dict | None = None,
+    conduct: dict | None = None,
+    notebook: dict | None = None,
 ) -> bytes:
     """Zip the tidy tables, timeline, protocol, dictionary and uploaded files."""
     by_type: dict[str, list[dict]] = {}
@@ -161,16 +261,20 @@ def build_bundle(
     members: dict[str, bytes] = {
         "README.md": README.encode(),
         "data-dictionary.md": dictionary_md.encode(),
-        "events/all.json": json.dumps(
+        EVENTS: json.dumps(
             {"studyId": study_id, "rows": rows}, indent=1, sort_keys=True
         ).encode(),
     }
+    if notebook:
+        members["notebook.ipynb"] = json.dumps(notebook, indent=1).encode()
     if protocol is not None:
-        members["protocol.yaml"] = yaml.safe_dump(
-            protocol, sort_keys=False, default_flow_style=False
-        ).encode()
+        members["protocol.yaml"] = protocol_yaml(protocol)
+    members.update(protocol_files(conduct))
+    if conduct and conduct["sessions"]:
+        members["sessions.csv"] = _sessions_csv(conduct, rows, protocol).encode()
+        members["data-dictionary.md"] += _answers_md(protocol).encode()
     card = design_card_record or (
-        design_card(protocol, rows=rows) if protocol else None
+        design_card(protocol, rows=rows, conduct=conduct) if protocol else None
     )
     if card:
         members["design-card.json"] = json.dumps(
@@ -191,7 +295,7 @@ def build_bundle(
         "formatVersion": FORMAT_VERSION,
         "studyId": study_id,
         "protocol": _protocol_meta(protocol),
-        "includesSynthetic": include_synthetic,
+        "includesSynthetic": any(is_synthetic(r) for r in rows),
         "encoding": "utf-8",
         "timestampFormat": "ISO 8601, UTC",
         "schemaVersions": sorted(

@@ -25,7 +25,7 @@ def _flagged_rows() -> list[dict]:
 
 def _svg(fig) -> bytes:
     buf = io.BytesIO()
-    with rc_context({"svg.hashsalt": "phoenix-analysis"}):
+    with rc_context({"svg.hashsalt": "studyloop-analysis"}):
         fig.savefig(buf, format="svg", metadata={"Date": None})
     return buf.getvalue()
 

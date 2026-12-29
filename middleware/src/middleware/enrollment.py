@@ -1,20 +1,56 @@
 """Pure helpers for the live capture link (FR-INST-20/21, FR-ING-7)."""
 
 import copy
+import secrets
+from datetime import datetime, timedelta
 
 from protocol.capture import (
     POLICY_DESCRIPTIONS as _POLICY_DESCRIPTIONS,
 )
 from protocol.capture import (
-    capture_config_version as _manifest_capture_config_version,
+    RECORDERS,
+    privacy_policy,
+    producer_capabilities,
+    session_manifest,
+    study_recorders,
 )
 from protocol.capture import (
-    privacy_policy,
-    session_manifest,
+    capture_config_version as _manifest_capture_config_version,
 )
 from protocol.derive import derive_overlay_settings
 
+from middleware.db import EnrollmentToken
+
 _RESEARCHER_NOTES = ("source", "licence", "validation")
+
+
+LINK_DAYS = 30
+
+
+def new_participant(
+    study_id: str,
+    protocol: dict,
+    index: int,
+    condition: str,
+    now: str,
+    grain: str = "participant",
+    capture_overrides: dict | None = None,
+) -> EnrollmentToken:
+    """One more participant, with the link that StudyCode opens."""
+    expires = datetime.fromisoformat(now) + timedelta(days=LINK_DAYS)
+    return EnrollmentToken(
+        id=secrets.token_hex(8),
+        study_id=study_id,
+        participant_id=f"P{index + 1:02d}",
+        participant_index=index,
+        condition=condition,
+        grain=grain,
+        capture_overrides=capture_overrides,
+        protocol_snapshot=protocol,
+        token=secrets.token_urlsafe(32),
+        expires_at=expires.isoformat(timespec="milliseconds"),
+        created_at=now,
+    )
 
 
 def connection_string(base_url: str, token: str) -> str:
@@ -23,7 +59,7 @@ def connection_string(base_url: str, token: str) -> str:
 
 
 def capture_config_version(protocol: dict) -> str:
-    """A 12-char hash shared by TERN and every external producer."""
+    """A 12-char hash shared by StudyCode and every external producer."""
     return _manifest_capture_config_version(protocol)
 
 
@@ -42,10 +78,13 @@ def build_capture_config(
     """The versioned, protocol-derived capture config for one producer."""
     if producer != "overlay":
         raise ValueError(f"unknown capture-config producer {producer!r}")
+    # A block is the session this config prepares, so its condition is the one the
+    # settings, tool versions and manifest all state.
+    condition = (block or {}).get("condition") or condition
     effective = apply_capture_overrides(protocol, overrides)
     settings = derive_overlay_settings(effective, participant_id, condition, task)
     settings["tern.protocolVersion"] = protocol.get("protocolVersion", 1)
-    # TERN prints a survey's validation note under its title, so researcher-only
+    # StudyCode prints a survey's validation note under its title, so researcher-only
     # notes stay in the protocol; the recorded instrument hash still covers them.
     settings["tern.surveys"] = [
         {k: v for k, v in survey.items() if k not in _RESEARCHER_NOTES}
@@ -59,7 +98,7 @@ def build_capture_config(
         effective,
         study_id=study_id,
         participant_id=participant_id,
-        condition=(block or {}).get("condition") or condition,
+        condition=condition,
         session_id=session_id,
         task=task,
         task_id=(block or {}).get("taskId"),
@@ -79,12 +118,12 @@ def build_capture_config(
 
 
 def apply_capture_overrides(protocol: dict, overrides: dict | None) -> dict:
-    """Derive a link's effective capture without changing its approved protocol."""
+    """What a link records: its protocol, and any settings an older link has."""
     effective = copy.deepcopy(protocol)
     allowed = {
         (row["instrument"], tuple(row["path"])) for row in toggle_catalog(protocol)
     }
-    for toggle in (clean_capture_overrides(overrides) or {}).get("toggles", []):
+    for toggle in (overrides or {}).get("toggles", []):
         instrument, path, value = toggle["instrument"], toggle["path"], toggle["value"]
         if (instrument, tuple(path)) not in allowed:
             continue
@@ -99,34 +138,6 @@ def apply_capture_overrides(protocol: dict, overrides: dict | None) -> dict:
                 "agentContentPolicy"
             ] = value
     return effective
-
-
-def clean_capture_overrides(overrides: dict | None) -> dict | None:
-    """
-    Reduce a client-supplied overrides blob to the well-formed toggles only, so a stray
-    key or a non-list path can never be persisted and later read back as a toggle.
-    Returns ``None`` for an empty or malformed override set.
-    """
-    if not isinstance(overrides, dict):
-        return None
-    toggles = []
-    for entry in overrides.get("toggles") or []:
-        if not isinstance(entry, dict):
-            continue
-        instrument = entry.get("instrument")
-        path = entry.get("path")
-        if (
-            isinstance(instrument, str)
-            and instrument
-            and isinstance(path, list)
-            and path
-            and all(isinstance(p, str) and p for p in path)
-            and "value" in entry
-        ):
-            toggles.append(
-                {"instrument": instrument, "path": list(path), "value": entry["value"]}
-            )
-    return {"toggles": toggles} if toggles else None
 
 
 def enabled_instruments(settings: dict) -> list[dict]:
@@ -159,10 +170,10 @@ _TOGGLE_CATALOG: list[dict] = [
         "instrument": "tern",
         "leg": LEG_COGNITIVE,
         "path": ["stuck", "enabled"],
-        "label": "Stuck detection",
+        "label": "Questions when stuck",
         "description": (
-            "Detects when a participant dwells on code without editing or "
-            "scroll-thrashes, and prompts with an inline reflection question."
+            "A short question after a while without edits, or much scrolling "
+            "back and forth."
         ),
         "grounding": {"ref": "FR-INST-2", "source": "srs"},
     },
@@ -170,9 +181,9 @@ _TOGGLE_CATALOG: list[dict] = [
         "instrument": "tern",
         "leg": LEG_COGNITIVE,
         "path": ["fatigue", "intervalMinutes"],
-        "label": "Fatigue probe cadence",
+        "label": "Fatigue questions",
         "description": (
-            "How often the Likert-scale fatigue micro-probes appear during pauses."
+            "Minutes between short questions about fatigue. They come during pauses."
         ),
         "grounding": {"ref": "FR-INST-1", "source": "srs"},
     },
@@ -180,60 +191,49 @@ _TOGGLE_CATALOG: list[dict] = [
         "instrument": "tern",
         "leg": LEG_COGNITIVE,
         "path": ["stuck", "thresholdSeconds"],
-        "label": "Stuck detection threshold",
-        "description": "Seconds of unedited dwell before the stuck heuristic fires.",
+        "label": "Time before a question",
+        "description": "Seconds without an edit.",
         "grounding": {"ref": "FR-INST-2", "source": "srs"},
     },
     {
         "instrument": "tern",
         "leg": LEG_BEHAVIORAL,
         "path": ["ideHealth", "enabled"],
-        "label": "IDE health stream",
-        "description": (
-            "Captures aggregate diagnostic counts (errors, warnings) and "
-            "build/test invocations  -  a content-free struggle proxy."
-        ),
+        "label": "Errors, builds and tests",
+        "description": "How many there were. No code.",
         "grounding": {"ref": "FR-INST-18", "source": "srs"},
     },
     {
         "instrument": "tern",
         "leg": LEG_BEHAVIORAL,
         "path": ["ideHealth", "debounceSeconds"],
-        "label": "IDE health debounce window",
-        "description": (
-            "Debounce window in seconds before flushing diagnostic counts as an event."
-        ),
+        "label": "Error counts grouped",
+        "description": "Seconds of error and warning counts in one record.",
         "grounding": {"unsourced": True},
     },
     {
         "instrument": "agentCapture",
         "leg": LEG_AGENT,
         "path": ["contentPolicy"],
-        "label": "Agent conversation content policy",
-        "description": (
-            "Level of agent-conversation text capture: metadata-only, "
-            "redacted, or full."
-        ),
+        "label": "Assistant conversations",
+        "description": "How much of the text is kept.",
         "grounding": {"ref": "FR-AGENT-5", "source": "srs"},
     },
     {
         "instrument": "tern",
         "leg": LEG_COGNITIVE,
         "path": ["session", "durationMinutes"],
-        "label": "Session duration",
-        "description": (
-            "Maximum session length in minutes. Affects scheduling, not capture scope."
-        ),
+        "label": "Visit length",
+        "description": "The longest a visit lasts, in minutes.",
         "grounding": {"unsourced": True},
     },
     {
         "instrument": "tern",
         "leg": LEG_BEHAVIORAL,
         "path": ["behavior", "enabled"],
-        "label": "Behavioral telemetry",
+        "label": "Editing activity",
         "description": (
-            "Records what you did, never what you wrote: file focus switches, "
-            "edit bursts as sizes and timings, saves, and scroll position."
+            "What is done, never what is typed: file switches, edit sizes, saves."
         ),
         "grounding": {"ref": "FR-INST-5", "source": "srs"},
     },
@@ -241,11 +241,10 @@ _TOGGLE_CATALOG: list[dict] = [
         "instrument": "tern",
         "leg": LEG_BEHAVIORAL,
         "path": ["behavior", "captureAiLifecycle"],
-        "label": "Inline suggestion actions",
+        "label": "Inline suggestions",
         "description": (
-            "Records accepted and dismissed inline-suggestion keybindings. "
-            "Suggestion visibility and review latency are not available "
-            "through the public API."
+            "Accepted or dismissed by keyboard. Whether one was shown can’t be "
+            "recorded."
         ),
         "grounding": {"ref": "FR-INST-8", "source": "srs"},
     },
@@ -253,33 +252,24 @@ _TOGGLE_CATALOG: list[dict] = [
         "instrument": "tern",
         "leg": LEG_BEHAVIORAL,
         "path": ["behavior", "captureVisibleRanges"],
-        "label": "Scroll coverage",
-        "description": (
-            "Records which line ranges were on screen, so analysis can tell "
-            "read code from unread code. Line numbers only, never their text."
-        ),
+        "label": "Lines on screen",
+        "description": "Line numbers only, never their text.",
         "grounding": {"ref": "FR-INST-9", "source": "srs"},
     },
     {
         "instrument": "tern",
         "leg": LEG_BEHAVIORAL,
         "path": ["behavior", "captureClipboard"],
-        "label": "Paste shapes",
-        "description": (
-            "Records the size and timing of pastes so agent-origin code can be "
-            "attributed. Clipboard text is never read or stored."
-        ),
+        "label": "Pastes",
+        "description": "Size and time of each, never the text.",
         "grounding": {"ref": "FR-INST-10", "source": "srs"},
     },
     {
         "instrument": "metrics",
         "leg": LEG_METRICS,
         "path": ["enabled"],
-        "label": "Static code metrics",
-        "description": (
-            "Computes the nine complexity and readability measures over your "
-            "workspace. Produces numbers about the code, not copies of it."
-        ),
+        "label": "Code metrics",
+        "description": "Nine complexity and readability numbers, never the code.",
         "grounding": {"ref": "FR-INST-4", "source": "srs"},
     },
     {
@@ -288,9 +278,8 @@ _TOGGLE_CATALOG: list[dict] = [
         "path": ["snapshot", "enabled"],
         "label": "Workspace snapshots",
         "description": (
-            "Keeps a private snapshot history of the task workspace so the "
-            "metrics can be computed over time rather than only at the end. "
-            "This stores your code, and is governed by the study's consent."
+            "Copies of the task folder over time. This stores the code, as the "
+            "consent statement says."
         ),
         "grounding": {"ref": "FR-INST-15", "source": "srs"},
     },
@@ -299,10 +288,7 @@ _TOGGLE_CATALOG: list[dict] = [
         "leg": LEG_METRICS,
         "path": ["snapshot", "intervalMinutes"],
         "label": "Snapshot interval",
-        "description": (
-            "Minutes between workspace snapshots, in addition to a snapshot "
-            "on every save."
-        ),
+        "description": "Minutes between snapshots. There is one at every save too.",
         "grounding": {"unsourced": True},
     },
     {
@@ -310,20 +296,16 @@ _TOGGLE_CATALOG: list[dict] = [
         "leg": LEG_METRICS,
         "path": ["sonar", "enabled"],
         "label": "Cognitive complexity (SonarQube)",
-        "description": (
-            "Adds the SonarQube cognitive-complexity measure. Needs a reachable "
-            "SonarQube instance; the other eight metrics run without it."
-        ),
+        "description": "Needs a SonarQube server. The other numbers don’t.",
         "grounding": {"ref": "FR-INST-4", "source": "srs"},
     },
     {
         "instrument": "metrics",
         "leg": LEG_METRICS,
         "path": ["captureVcsActivity"],
-        "label": "Commit activity",
+        "label": "Commits",
         "description": (
-            "Records your commits in the task repo as counts and timings  -  "
-            "files changed, insertions, deletions. Never the message text."
+            "In the task folder, as counts and timings. Never the messages."
         ),
         "grounding": {"ref": "FR-INST-17", "source": "srs"},
     },
@@ -331,21 +313,18 @@ _TOGGLE_CATALOG: list[dict] = [
         "instrument": "agentCapture",
         "leg": LEG_AGENT,
         "path": ["enabled"],
-        "label": "Agent interaction capture",
-        "description": (
-            "Records your coding-agent turns on the shared timeline: prompts "
-            "and responses as counts, sizes, and timings."
-        ),
+        "label": "AI assistant use",
+        "description": "Prompts and answers as counts, sizes and timings.",
         "grounding": {"ref": "FR-AGENT-1", "source": "srs"},
     },
     {
         "instrument": "agentCapture",
         "leg": LEG_AGENT,
         "path": ["correlateWithEditor"],
-        "label": "Agent-to-edit correlation",
+        "label": "Pastes from the assistant",
         "description": (
-            "Links an agent code block to the matching paste that follows it, "
-            "so code can be attributed to the agent or to you."
+            "Links code in an answer to a matching paste after it. That doesn’t "
+            "prove where the code came from."
         ),
         "grounding": {"ref": "FR-AGENT-3", "source": "srs"},
     },
@@ -353,10 +332,10 @@ _TOGGLE_CATALOG: list[dict] = [
         "instrument": "agentCapture",
         "leg": LEG_AGENT,
         "path": ["captureWorkspaceSnapshots"],
-        "label": "Agent workspace snapshots",
+        "label": "Snapshots around assistant use",
         "description": (
-            "Snapshots the workspace around agent turns. Like the metrics "
-            "leg's snapshots, this stores code and is consent-governed."
+            "Copies of the task folder. This stores the code, as the consent "
+            "statement says."
         ),
         "grounding": {"ref": "FR-ETH-2", "source": "srs"},
     },
@@ -364,7 +343,10 @@ _TOGGLE_CATALOG: list[dict] = [
 
 
 def toggle_catalog(protocol: dict, settings: dict | None = None) -> list[dict]:
-    """Return the list of togglable metrics for a protocol's instrument shape."""
+    """The capture settings of a protocol's instruments.
+
+    Researchers read the texts in Run, participants in StudyCode, so they name
+    neither."""
     instruments = protocol.get("instruments") or {}
     out = []
     for entry in _TOGGLE_CATALOG:
@@ -402,22 +384,10 @@ def toggle_catalog(protocol: dict, settings: dict | None = None) -> list[dict]:
 # Written once here so the extension never grows a second, divergent account of what a
 # leg does.
 _LEG_SUMMARIES = {
-    LEG_METRICS: (
-        "Static metrics",
-        "Measures the shape of the code you produce.",
-    ),
-    LEG_BEHAVIORAL: (
-        "Behavioral",
-        "Records what you did in the editor  -  never what you wrote.",
-    ),
-    LEG_COGNITIVE: (
-        "Cognitive",
-        "Asks how you're finding the work, in short probes timed into pauses.",
-    ),
-    LEG_AGENT: (
-        "Agent interaction",
-        "Records your coding-agent turns on the same timeline.",
-    ),
+    LEG_METRICS: ("Code", "Numbers about the code you write."),
+    LEG_BEHAVIORAL: ("Editor", "What you do in the editor, never what you type."),
+    LEG_COGNITIVE: ("Questions", "Short questions about how the work is going."),
+    LEG_AGENT: ("AI assistant", "When you use it, on the same timeline."),
 }
 
 LEG_ORDER = (LEG_METRICS, LEG_BEHAVIORAL, LEG_COGNITIVE, LEG_AGENT)
@@ -452,24 +422,44 @@ def leg_summary(protocol: dict, settings: dict | None = None) -> list[dict]:
 def consent_statement(protocol: dict) -> str:
     """A deterministic, protocol-derived consent paragraph (wall #1, FR-AGENT-5).
 
-    It never names the assigned condition: participants stay blind to their arm.
+    It never names the assigned condition. That does not blind participants: they
+    have to be told, outside this text, whether they may use AI.
+    It describes only what the protocol records: editor telemetry when StudyCode is on,
+    the workspace when something can capture it, and agent conversations when
+    agent capture is configured.
     """
     title = protocol.get("study", {}).get("title", "this study")
     policy = content_policy(protocol)
     policy_desc = _POLICY_DESCRIPTIONS.get(policy, policy).rstrip(".")
-    instruments = ", ".join(sorted(protocol.get("instruments", {}).keys())) or "none"
-    workspace_content = (
-        "Workspace content capture is enabled: raw code may be stored."
-        if privacy_policy(protocol)["rawCode"]
-        else "Workspace content capture is not enabled in this protocol."
+    producers = producer_capabilities(protocol)
+    on = {"enabled", "external-required"}
+    raw_code = privacy_policy(protocol)["rawCode"]
+    parts = [f'You are joining "{title}".']
+    if producers["tern"]["state"] in on:
+        parts.append(
+            "Editor activity telemetry records sizes, shapes and timings of edits, "
+            "file paths relative to the workspace, and the workspace folder name; "
+            "it does not record keystrokes or clipboard text."
+        )
+    workspace = {producers["tern"]["state"], producers["metrics"]["state"]} & on
+    if raw_code or workspace:
+        parts.append(
+            "Workspace content capture is enabled: raw code may be stored."
+            if raw_code
+            else "Workspace content capture is not enabled in this protocol."
+        )
+    if producers.get("agent-capture", {}).get("state") in on:
+        parts.append(f'Agent-conversation capture is set to "{policy}": {policy_desc}.')
+    for name in study_recorders(protocol):
+        parts.append(
+            RECORDERS[name][1]
+            if name in RECORDERS
+            else f'The recorder "{name}" also runs. Ask the researcher what it records.'
+        )
+    if (protocol.get("instruments") or {}).get("surveys"):
+        parts.append("Your answers to the study's questionnaires are recorded.")
+    parts.append(
+        "Session records use an assigned participant ID. "
+        "You can stop the session at any time."
     )
-    return (
-        f'You are joining "{title}". '
-        f"This study uses these instruments: {instruments}. Editor activity "
-        "telemetry records sizes, shapes and timings of edits, "
-        "file paths relative to the workspace, and the workspace folder name; "
-        "it does not record keystrokes or clipboard text. "
-        f'{workspace_content} Agent-conversation capture is set to "{policy}": '
-        f"{policy_desc}. Session records use an assigned participant ID. "
-        f"You can stop the session at any time."
-    )
+    return " ".join(parts)

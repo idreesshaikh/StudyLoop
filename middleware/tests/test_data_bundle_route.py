@@ -50,8 +50,8 @@ def _event(seq, payload, session="S1", type_="fatigue_response"):
     }
 
 
-def _open(client, **params) -> zipfile.ZipFile:
-    res = client.get(f"/studies/{STUDY}/data-bundle", params=params)
+def _open(client) -> zipfile.ZipFile:
+    res = client.get(f"/studies/{STUDY}/data-bundle")
     assert res.status_code == 200, res.text
     assert res.headers["content-type"] == "application/zip"
     assert f'filename="{STUDY}-data.zip"' in res.headers["content-disposition"]
@@ -93,15 +93,11 @@ def test_bundle_has_one_tidy_csv_per_event_type_with_join_keys_first(client):
     assert all(r["participantId"] == "P01" and r["condition"] for r in rows)
 
 
-def test_synthetic_rows_are_excluded_unless_requested(client):
+def test_a_real_study_never_exports_simulated_rows(client):
     _seed(client)
     default = json.loads(_open(client).read("events/all.json"))["rows"]
     assert len(default) == 3
     assert not any(r["payload"].get("synthetic") for r in default)
-    everything = json.loads(
-        _open(client, includeSynthetic="true").read("events/all.json")
-    )["rows"]
-    assert len(everything) == 4
 
 
 def test_manifest_hashes_match_members(client):
@@ -119,18 +115,6 @@ def test_export_is_byte_identical_across_calls(client):
     _seed(client)
     url = f"/studies/{STUDY}/data-bundle"
     assert client.get(url).content == client.get(url).content
-
-
-def test_uploaded_files_are_included_and_study_scoped(client):
-    client.post(
-        "/ingest/files",
-        data={"studyId": STUDY},
-        files={"file": ("notes.txt", b"hello", "text/plain")},
-    )
-    zf = _open(client)
-    assert [n for n in zf.namelist() if n.startswith("files/")] != []
-    member = next(n for n in zf.namelist() if n.startswith("files/"))
-    assert zf.read(member) == b"hello"
 
 
 def test_unknown_study_is_refused(client):
@@ -180,9 +164,8 @@ def test_dataset_csv_retains_exclusion_decision_for_flagged_session(client):
 
 
 def test_manifest_records_provenance_metadata(client):
-    import hashlib
-
     import yaml
+    from protocol.versioning import content_hash
 
     _seed(client)
     zf = _open(client)
@@ -201,14 +184,9 @@ def test_manifest_records_provenance_metadata(client):
         protocol["version"]
         == yaml.safe_load(zf.read("protocol.yaml"))["protocolVersion"]
     )
-    canonical = json.dumps(yaml.safe_load(zf.read("protocol.yaml")), sort_keys=True)
-    assert protocol["sha256"] == hashlib.sha256(canonical.encode()).hexdigest()
-
-
-def test_manifest_says_when_synthetic_rows_are_included(client):
-    _seed(client)
-    zf = _open(client, includeSynthetic="true")
-    assert json.loads(zf.read("manifest.json"))["includesSynthetic"] is True
+    card = json.loads(zf.read("design-card.json"))
+    assert protocol["sha256"] == card["provenance"]["protocolHash"]
+    assert protocol["sha256"] == content_hash(yaml.safe_load(zf.read("protocol.yaml")))
 
 
 def test_readme_documents_every_member_and_the_conventions(client):

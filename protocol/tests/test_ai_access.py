@@ -133,13 +133,22 @@ def test_undeclared_warns_when_control_conditions_exist(protocol):
     assert [w["code"] for w in warnings] == ["ai-access-undeclared"]
     assert warnings[0]["condition"] is None
     assert warnings[0]["message"]
-    assert warnings[0]["suggestions"]
+    assert warnings[0]["suggestions"] == ["Fill in the AI rules before recruiting."]
     assert warnings[0]["unverifiableRoutes"] == []
+
+
+def test_the_screen_video_shows_whether_someone_used_an_ai(protocol):
+    protocol.setdefault("instruments", {})["recorders"] = ["screen", "browser"]
+    protocol["controlConditions"] = [protocol["conditions"][0]]
+    protocol.pop("aiAccess", None)
+    assert ai_access_warnings(protocol) == []
+    protocol["aiAccess"] = _ai_access(protocol)
+    assert ai_access_warnings(protocol) == []
 
 
 _SUGGESTIONS = [
     "Lock the environment or record the screen for this condition.",
-    "Analyse by assigned condition (ITT) and add a contamination sensitivity analysis.",
+    "Analyse everyone in the condition they were given.",
 ]
 
 
@@ -163,9 +172,9 @@ def test_unverifiable_message_states_design_scope_until_measured(protocol, monke
     monkeypatch.setattr(ai_access_module, "UNVERIFIED_ROUTES_SOURCE", "design")
     control, warning = _unverifiable_control(protocol)
     assert warning["message"] == (
-        f"Condition '{control}' disallows AI but relies only on channels that "
-        "cannot confirm non-use. StudyLoop's IDE telemetry is not designed to "
-        f"observe: {', '.join(UNVERIFIED_ROUTES)}."
+        f"Nothing planned for “{control}” can show that nobody used AI. "
+        "StudyLoop’s editor recording isn’t made to see: "
+        f"{', '.join(UNVERIFIED_ROUTES)}."
     )
     assert "calibration" not in warning["message"]
     assert warning["suggestions"] == _SUGGESTIONS
@@ -175,9 +184,9 @@ def test_unverifiable_message_cites_calibration_once_measured(protocol, monkeypa
     monkeypatch.setattr(ai_access_module, "UNVERIFIED_ROUTES_SOURCE", "calibration")
     control, warning = _unverifiable_control(protocol)
     assert warning["message"] == (
-        f"Condition '{control}' disallows AI but relies only on channels that "
-        "cannot confirm non-use. In StudyLoop's calibration, IDE telemetry did "
-        f"not register: {', '.join(UNVERIFIED_ROUTES)}."
+        f"Nothing planned for “{control}” can show that nobody used AI. "
+        "In StudyLoop’s calibration, the editor recording missed: "
+        f"{', '.join(UNVERIFIED_ROUTES)}."
     )
     assert warning["suggestions"] == _SUGGESTIONS
 
@@ -186,7 +195,7 @@ def test_unrecognised_routes_source_never_claims_a_calibration(protocol, monkeyp
     monkeypatch.setattr(ai_access_module, "UNVERIFIED_ROUTES_SOURCE", "measured?")
     _, warning = _unverifiable_control(protocol)
     assert "calibration" not in warning["message"]
-    assert "not designed to observe" in warning["message"]
+    assert "isn’t made to see" in warning["message"]
 
 
 def test_unverifiable_message_uses_the_routes_constant(protocol, monkeypatch):
@@ -255,7 +264,6 @@ def test_exclusion_without_sensitivity_warns(protocol, strategy):
     warnings = ai_access_warnings(protocol)
     assert [w["code"] for w in warnings] == ["deviation-without-sensitivity"]
     assert warnings[0]["condition"] is None
-    assert strategy in warnings[0]["message"]
     assert warnings[0]["suggestions"]
 
 

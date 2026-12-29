@@ -1,7 +1,7 @@
 from copy import deepcopy
 
 import pytest
-from analysis.outcome_checks import check_outcome_capture
+from analysis.outcome_checks import check_outcome_capture, without_value
 from protocol.measures import shipped_instruments
 from protocol.versioning import version_record
 
@@ -61,15 +61,15 @@ def event(
     }
 
 
-def outcome(protocol, rows, **kwargs):
-    return check_outcome_capture(protocol, rows, **kwargs)["outcomes"][0]
+def outcome(protocol, rows):
+    return check_outcome_capture(protocol, rows)["outcomes"][0]
 
 
 def codes(result):
     return {issue["code"] for issue in result["issues"]}
 
 
-def test_observed_pairs_and_traceability_do_not_change_records(protocol):
+def test_observed_pairs_are_counted_without_changing_records(protocol):
     rows = [event(), event("assisted")]
     rows[0]["pilot"] = True
     before = deepcopy((protocol, rows))
@@ -77,19 +77,8 @@ def test_observed_pairs_and_traceability_do_not_change_records(protocol):
     result = report["outcomes"][0]
     assert result["status"] == "observed"
     assert result["pairedParticipants"] == 1
-    assert result["participantsByCondition"] == {"control": 1, "assisted": 1}
-    assert result["evidence"][0] == {
-        "sessionId": "P1-assisted",
-        "source": "task-harness",
-        "seq": 0,
-        "schemaVersion": 4,
-    }
     assert (protocol, rows) == before
     assert report == check_outcome_capture(protocol, rows)
-    assert len(report["protocolHash"]) == len(report["dataHash"]) == 64
-    assert "payload" not in str(result["evidence"])
-    rows[0]["payload"]["firstGreenMs"] += 1
-    assert report["dataHash"] != check_outcome_capture(protocol, rows)["dataHash"]
 
 
 @pytest.mark.parametrize(
@@ -140,16 +129,16 @@ def test_failure_is_noncompletion_not_zero_or_a_fake_passing_test(protocol):
     protocol["measures"][0].update(
         fields=["task_outcome.passed"], analysisRecipe="two-proportion"
     )
-    assert outcome(protocol, [failed])["status"] == "unverified"
-    protocol["participants"]["design"] = "between-subjects"
-    assert outcome(protocol, [failed])["observedUnits"] == 1
+    for design in ("within-subjects", "between-subjects"):
+        protocol["participants"]["design"] = design
+        assert outcome(protocol, [failed])["observedUnits"] == 1
 
 
 @pytest.mark.parametrize(
     "mutate,code",
     [
         (lambda r: r.update(seq=10**12), "sequence"),
-        (lambda r: r.update(seq=True), "sequence"),
+        (lambda r: r.update(seq=True), "duplicate"),
         (lambda r: r.update(taskId="other"), "identity"),
         (lambda r: r.update(condition="unknown"), "identity"),
         (lambda r: r.update(sessionId=""), "identity"),
@@ -170,26 +159,13 @@ def test_conflicting_identity_duplicates_and_incomplete_pairs(protocol):
     row = event()
     conflicting = {**event(seq=1), "participantId": "P2"}
     assert "identity" in codes(outcome(protocol, [row, conflicting]))
-    assert "sequence" in codes(outcome(protocol, [row, row]))
+    assert codes(outcome(protocol, [row, row])) >= {"duplicate"}
     result = outcome(protocol, [row, event("assisted", participant="P2")])
     assert result["observedUnits"] == 2 and result["pairedParticipants"] == 0
     assert result["status"] == "review" and "pair-coverage" in codes(result)
     protocol["participants"]["design"] = "between-subjects"
     protocol["measures"][0]["analysisRecipe"] = "two-group-nonparametric"
     assert "independence" in codes(outcome(protocol, [row, event("assisted")]))
-
-
-def test_synthetic_session_is_excluded_wholly_and_only_opted_in_explicitly(protocol):
-    rows = [
-        event(),
-        event("assisted", synthetic=True),
-        event("assisted", seq=1, kind="session_end"),
-    ]
-    report = check_outcome_capture(protocol, rows)
-    assert report["sessionUnits"] == 1 and report["synthetic"] is False
-    example = check_outcome_capture(protocol, rows, include_synthetic=True)
-    assert example["sessionUnits"] == 2 and example["synthetic"] is True
-    assert example["outcomes"][0]["pairedParticipants"] == 1
 
 
 def survey_event(protocol, **payload):
@@ -221,7 +197,7 @@ def test_survey_scores_are_recomputed_and_versioned(protocol):
     for key, value, expected in [
         ("instrumentVersion", "wrong", "survey-version"),
         ("instrumentHash", "wrong", "survey-version"),
-        ("responses", {}, "survey-response"),
+        ("responses", {}, "survey-score"),
         ("responses", {i["id"]: True for i in survey["items"]}, "survey-response"),
         ("responses", {i["id"]: 51 for i in survey["items"]}, "survey-response"),
         ("responses", {i["id"]: 10**1000 for i in survey["items"]}, "survey-response"),
@@ -232,6 +208,49 @@ def test_survey_scores_are_recomputed_and_versioned(protocol):
         assert result["observedUnits"] == 0 and expected in codes(result)
     survey["scoring"] = "none"
     assert outcome(protocol, [row])["status"] == "unverified"
+
+
+def test_answers_studygaze_asked_are_looked_for_in_its_sessions(protocol):
+    survey = protocol["instruments"]["surveys"][0]
+    protocol["instruments"] = {"surveys": [survey], "recorders": ["gaze"]}
+    protocol["measures"] = [
+        {
+            "id": "workload",
+            "construct": "Workload",
+            "instrument": survey["id"],
+            "fields": ["survey_response.score"],
+            "analysisRecipe": "typed-measures",
+        }
+    ]
+    answered = {**survey_event(protocol), "source": "studytrace-questionnaires"}
+    summary = event(source="metrics", kind="session", seq=None)
+    result = outcome(protocol, [answered, summary])
+    assert result["observedUnits"] == 1 and result["producer"] == "studygaze"
+    result = outcome(protocol, [summary])
+    assert result["observedUnits"] == 0 and "missing-input" in codes(result)
+
+
+def test_answers_are_missing_only_where_they_were_asked_for(protocol):
+    protocol["tasks"] = [{"id": "bug"}, {"id": "feature"}]
+    survey = protocol["instruments"]["surveys"][0]
+    survey["tasks"] = ["bug"]
+    protocol["measures"] = [
+        {
+            "id": "workload",
+            "construct": "Workload",
+            "instrument": survey["id"],
+            "fields": ["survey_response.score"],
+            "analysisRecipe": "typed-measures",
+        }
+    ]
+    other = event(source="tern", kind="session_end")
+    other = {**other, "sessionId": "other", "taskId": "feature"}
+    result = outcome(protocol, [survey_event(protocol), other])
+    assert (result["observedUnits"], result["checkedUnits"]) == (1, 1)
+    assert "missing-input" not in codes(result)
+    result = outcome(protocol, [survey_event(protocol), {**other, "taskId": "bug"}])
+    assert (result["observedUnits"], result["checkedUnits"]) == (1, 2)
+    assert "missing-input" in codes(result)
 
 
 def test_issue_samples_are_bounded_and_recipe_checks_abstain(protocol):
@@ -261,10 +280,71 @@ def test_baseline_covariates_do_not_get_repeated_outcome_warnings(protocol):
     assert codes(result) == {"unverified-contract"}
     assert "Baseline" in result["issues"][0]["message"]
 
+    # With one condition what is asked beforehand is a measure like any other.
+    protocol["conditions"] = protocol["conditions"][:1]
+    protocol["controlConditions"] = []
+    row["condition"] = protocol["conditions"][0]
+    result = outcome(protocol, [row])
+    assert result["observedUnits"] == 1 and "unverified-contract" not in codes(result)
 
-def test_editing_a_report_does_not_change_inputs_or_later_reports(protocol):
-    report = check_outcome_capture(protocol, [event()])
-    original = deepcopy(report)
-    report["outcomes"][0]["fields"].append("changed")
-    report["limitations"].clear()
-    assert check_outcome_capture(protocol, [event()]) == original
+
+def test_missing_and_repeated_events_promise_nothing_that_does_not_exist(protocol):
+    """Only StudyCode's recording can be imported, and a repeated event is not a
+    missing one."""
+
+    def problem(result, code):
+        issue = next(i for i in result["issues"] if i["code"] == code)
+        return f"{issue['message']} {issue['action']}"
+
+    late = problem(outcome(protocol, [event(seq=0), event(seq=2)]), "sequence")
+    assert "never arrived" in late
+    assert "computer" not in late, "only StudyCode keeps a recording on the computer"
+    twice = problem(outcome(protocol, [event(), event()]), "duplicate")
+    assert "never arrived" not in twice
+    survey = protocol["instruments"]["surveys"][0]
+    protocol["measures"][0].update(
+        instrument=survey["id"],
+        fields=["survey_response.score"],
+        analysisRecipe="typed-measures",
+    )
+    gap = event(source="tern", kind="survey_response", seq=3)
+    editor = problem(outcome(protocol, [gap]), "sequence")
+    assert "computer" in editor and "import in Run" in editor
+    assert "import" not in late + twice
+
+
+def test_issues_speak_to_the_researcher_not_in_field_names(protocol):
+    """A failed run is explained in the measure's own name, with what to do."""
+    from analysis.outcome_checks import _ACTIONS
+
+    failed = event(passed=False, failed=1)
+    failed["payload"].pop("firstGreenMs")
+    issue = next(
+        i
+        for i in outcome(protocol, [failed])["issues"]
+        if i["code"] == "no-passing-run"
+    )
+    assert "time to first passing test" in issue["message"]
+    assert "zero" in issue["action"]
+    jargon = ("first-green", "firstGreen", "producer", "censoring", "declared")
+    for text in [issue["message"], *_ACTIONS.values()]:
+        assert not any(word in text for word in jargon), text
+
+
+def test_what_a_studygaze_session_has_nothing_for():
+    def planned(construct, *fields):
+        return {
+            "construct": construct,
+            "fields": [f"session.{field}" for field in fields],
+            "analysisRecipe": "gaze-by-condition",
+        }
+
+    measures = [
+        planned("time on task", "durationMinutes"),
+        planned("page parts looked at", "pagePartsLookedAtPct"),
+        planned("suggestions looked at", "suggestionsLookedAtPct"),
+        {"construct": "usability", "fields": ["survey_response.score"]},
+    ]
+    seen = {"durationMinutes": 12.0, "fixationMedianMs": 210.0}
+    assert without_value(seen, measures) == ["page parts looked at"]
+    assert without_value({**seen, "pagePartsLookedAtPct": 0.0}, measures) == []

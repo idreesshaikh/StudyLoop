@@ -1,0 +1,606 @@
+[
+ {
+  "schema": "study-event",
+  "valid": true,
+  "why": "a complete version 6 event",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": true,
+  "why": "mono, taskId and source are optional",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   }
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": true,
+  "why": "an empty condition is a recording made without StudyLoop",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": true,
+  "why": "other top-level fields are allowed",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode",
+   "clockOrigin": 8812
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": true,
+  "why": "a time zone offset",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T15:05:09.120+01:00",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "participantId is required",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "seq is required",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "an unknown version",
+  "value": {
+   "v": 7,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "seq must be a whole number",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 1.5,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "seq cannot be negative",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": -1,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "a timestamp needs a time zone",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "a timestamp must be a date",
+  "value": {
+   "v": 6,
+   "ts": "yesterday",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "types are lower snake case",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "Editor-Focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "payload is an object",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": [
+    1,
+    2
+   ],
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "mono cannot be negative",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": -3,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "an empty session id",
+  "value": {
+   "v": 6,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "study-event",
+  "valid": false,
+  "why": "true is not a version",
+  "value": {
+   "v": true,
+   "ts": "2026-12-23T14:05:09.120Z",
+   "mono": 1520,
+   "sessionId": "P001-S01",
+   "participantId": "P001",
+   "condition": "assisted",
+   "taskId": "t1",
+   "seq": 0,
+   "type": "editor_focus",
+   "payload": {
+    "state": "focused"
+   },
+   "source": "studycode"
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": true,
+  "why": "a complete manifest",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": true,
+  "why": "events and files are optional",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted"
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "contract 1 only",
+  "value": {
+   "contract": 2,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "names are lower case",
+  "value": {
+   "contract": 1,
+   "recorder": "StudyBrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "names cannot hold a path",
+  "value": {
+   "contract": 1,
+   "recorder": "../agent",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "captures cannot be empty",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [],
+   "content": "redacted",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "content uses StudyLoop's terms",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "none",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "events files end in .jsonl",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "events.csv"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "events files stay in the folder",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "../gaze/events.jsonl"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "file names stay in the folder",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "../metadata.json": "Metadata"
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "file labels are text",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "transcript.md": 3
+   }
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "unknown fields are refused",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "title": "StudyBrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   },
+   "streams": [
+    "browser"
+   ]
+  }
+ },
+ {
+  "schema": "recorder",
+  "valid": false,
+  "why": "title is required",
+  "value": {
+   "contract": 1,
+   "recorder": "studybrowser",
+   "version": "0.4.0",
+   "captures": [
+    "Pages opened on the allowed study sites, with clicks, scrolling and typing events."
+   ],
+   "content": "redacted",
+   "events": [
+    "events.jsonl"
+   ],
+   "files": {
+    "transcript.md": "Readable transcript"
+   }
+  }
+ }
+]

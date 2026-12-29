@@ -36,10 +36,7 @@ def validate_path(raw: str) -> str:
             "a repository URL or archive file is not a folder path; upload a zip "
             "of the folder instead"
         )
-    if not (
-        value.startswith(("file://", "/", "~/"))
-        or _WINDOWS_ABSOLUTE.match(value)
-    ):
+    if not (value.startswith(("file://", "/", "~/")) or _WINDOWS_ABSOLUTE.match(value)):
         raise WorkspaceError(
             "use an absolute path (/home/..., C:\\...), ~/..., or a file:// URI"
         )

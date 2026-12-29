@@ -2,17 +2,18 @@
 ``seed-example``: one labelled synthetic study, written through the real routes.
 
 The contract under test is the honesty one: every seeded row carries the
-service's existing synthetic marker, default reads and exports leave the rows
-out, and only an explicit ``includeSynthetic`` read (which the Data tab makes
-for this study alone) returns them.
+service's synthetic marker, what the example exports says so, and no other
+study can hold such a row.
 """
 
 import io
 import json
 import zipfile
 from collections import Counter
+from datetime import timedelta
 
 import pytest
+from analysis.dataset import Dataset
 from analysis.outcomes import participant_outcomes
 from fastapi.testclient import TestClient
 from middleware.app import create_app
@@ -30,16 +31,22 @@ from middleware.db import (
 from middleware.example_study import (
     COMPLETED_PARTICIPANTS,
     CONDITIONS,
+    CONTROL,
     EXAMPLE_STUDY_ID,
     EXAMPLE_TITLE,
+    FIRST_DAY,
     PLANNED_PARTICIPANTS,
     seed_example,
 )
 from middleware.settings import Settings
+from model_double import Model
+from protocol.conduct import EXAMPLE_NOTE
 from protocol.loader import validate_protocol
-from protocol.measures import validated_responses
+from protocol.measures import answered
 from sqlalchemy import func, select
 from study_helpers import apply_draft
+
+from middleware import assistant
 
 BASE = f"/studies/{EXAMPLE_STUDY_ID}"
 SESSIONS = COMPLETED_PARTICIPANTS * 2 + 1
@@ -105,33 +112,22 @@ def seeded(tmp_path):
 
 @pytest.fixture()
 def client(seeded):
-    with TestClient(create_app(seeded)) as tc:
+    later = FIRST_DAY + timedelta(days=60)
+    with TestClient(create_app(seeded, clock=lambda: later)) as tc:
         yield tc
 
 
 def test_outcome_checks_inspect_synthetic_example_without_changing_data(client, seeded):
     before = _events(seeded)
-    default = client.get(f"{BASE}/outcome-checks")
-    assert default.status_code == 200
-    assert default.json()["sessionUnits"] == 0
-    assert default.json()["synthetic"] is False
-    response = client.get(f"{BASE}/outcome-checks?includeSynthetic=true")
+    response = client.get(f"{BASE}/outcome-checks")
     assert response.status_code == 200
-    report = response.json()
-    assert report["sessionUnits"] == SESSIONS and report["synthetic"] is True
-    timing = next(o for o in report["outcomes"] if o["measureId"] == "first-green-time")
-    assert timing["status"] == "incomplete"
+    timing = next(o for o in response.json()["outcomes"] if "first" in o["outcome"])
+    assert timing["status"] == "incomplete" and timing["checkedUnits"] == SESSIONS
     assert 0 < timing["observedUnits"] < SESSIONS
     assert timing["pairedParticipants"] > 0
     assert timing["issues"]
     assert _events(seeded) == before
-    assert client.get(f"{BASE}/dataset").json()["rows"] == []
-    assert (
-        client.get(f"{BASE}/outcome-checks?includeSynthetic=invalid").status_code == 422
-    )
-    blank = client.post(
-        "/projects/implicit/studies", json={"name": "No capture protocol"}
-    ).json()["id"]
+    blank = client.post("/studies", json={"name": "No capture protocol"}).json()["id"]
     assert client.get(f"/studies/{blank}/outcome-checks").status_code == 409
 
 
@@ -174,19 +170,23 @@ def test_every_seeded_row_carries_the_synthetic_marker(seeded):
     assert sessions == mapped and len(sessions) == SESSIONS
 
 
-def test_example_exposes_a_valid_v6_protocol_plan_links_and_conversation(client):
+def test_example_exposes_a_sound_protocol_plan_links_and_conversation(client):
     protocol = client.get(f"{BASE}/protocol").json()["document"]
     assert validate_protocol(protocol) == []
-    assert protocol["protocolVersion"] == 6
+    assert protocol["protocolVersion"] == 7
     assert protocol["study"]["title"] == EXAMPLE_TITLE
     assert "synthetic" in EXAMPLE_TITLE and EXAMPLE_TITLE.startswith("Example")
     assert protocol["conditions"] == CONDITIONS
     assert protocol["participants"]["planned"] == PLANNED_PARTICIPANTS
 
-    plan = client.get(f"{BASE}/plan").json()["plan"]
-    assert plan["measureId"] == "first-green-time"
+    planned = client.get(f"{BASE}/plan").json()
+    assert planned["aiAccessWarnings"] == [], "the example shows how to state AI rules"
+    [plan] = planned["plans"]
+    assert plan["measureId"] == "E1"
     assert plan["stale"] is False
-    assert plan["required"]["totalN"] > 0
+    assert plan["required"]["totalN"] == PLANNED_PARTICIPANTS
+    draft = client.post(f"{BASE}/conversation/compile", json={}).json()
+    assert draft["threats"] == [], "Protocol and Plan agree that this is enough"
 
     links = client.get(f"{BASE}/enrollment/tokens").json()
     assert len(links) == PLANNED_PARTICIPANTS
@@ -199,59 +199,72 @@ def test_example_exposes_a_valid_v6_protocol_plan_links_and_conversation(client)
     assert conversation.status_code == 200, conversation.text
     turns = conversation.json()["turns"]
     assert [turn["role"] for turn in turns] == ["researcher", "platform"] * 2
-    assert turns[1]["questions"][0]["options"]
-    pending = turns[-1]["moves"]
-    assert len(pending) == 1 and pending[0]["status"] == "proposed"
+    assert turns[1]["questions"][0]["ask"]
 
-    home = client.get("/projects/implicit").json()
-    assert {"id": EXAMPLE_STUDY_ID, "hasProtocol": True} in home["studies"]
+    listed = client.get("/studies").json()
+    assert (EXAMPLE_STUDY_ID, True) in [(s["id"], s["hasProtocol"]) for s in listed]
 
 
-def test_default_reads_and_exports_leave_the_synthetic_rows_out(client):
-    status = client.get(f"{BASE}/status").json()
-    assert status["sessions"] == []
-    assert status["syntheticExample"] is True
-    assert client.get(f"{BASE}/dataset").json()["rows"] == []
-    assert client.get(f"{BASE}/sessions").json() == []
-    assert client.get(f"{BASE}/control-arm-audit").json()["sessions"] == []
-
-    res = client.get(f"{BASE}/data-bundle")
-    assert res.status_code == 200, res.text
-    bundle = zipfile.ZipFile(io.BytesIO(res.content))
-    manifest = json.loads(bundle.read("manifest.json"))
-    assert manifest["includesSynthetic"] is False
-    assert manifest["rows"] == 0 and manifest["tables"] == {}
-    assert json.loads(bundle.read("events/all.json"))["rows"] == []
-    assert not [n for n in bundle.namelist() if n.endswith(".csv")]
-    card = json.loads(bundle.read("design-card.json"))
-    assert card["sessionVersions"] == [] and card["audit"]["sessions"] == []
-
-
-def test_pilot_estimates_and_analysis_never_use_the_synthetic_rows(client):
-    rows = client.get(f"{BASE}/dataset?includeSynthetic=true").json()["rows"]
+def test_the_example_rests_on_papers_and_shows_the_work_around_them(client):
     protocol = client.get(f"{BASE}/protocol").json()["document"]
-    assert participant_outcomes(rows, protocol, "task_outcome.firstGreenMs") == {}
+    justifies = {p["paperRef"]: p["justifies"] for p in protocol["literature"]}
+    papers = client.get(f"{BASE}/papers").json()
+    assert {p["paperRef"]: p["links"] for p in papers} == {
+        ref: sorted(targets) for ref, targets in justifies.items()
+    }
+    elements = {q["id"] for q in protocol["researchQuestions"]}
+    elements |= {m["id"] for m in protocol["measures"]}
+    assert {target for targets in justifies.values() for target in targets} <= elements
 
-    sessions = client.get(f"{BASE}/status?includeSynthetic=true").json()["sessions"]
-    tagged = client.post(
-        f"{BASE}/sessions/{sessions[0]['sessionId']}/annotation",
-        json={"pilot": True, "reason": "try to use synthetic data as a pilot"},
+    graph = client.get(f"{BASE}/papers/graph").json()
+    around = [node for node in graph["nodes"] if not node["ingested"]]
+    assert around and all(n["title"] and n["authors"] and n["year"] for n in around)
+    assert {edge["src"] for edge in graph["edges"]} <= justifies.keys()
+
+
+def test_every_export_holds_the_sessions_and_says_they_are_simulated(client):
+    def opened(path: str) -> zipfile.ZipFile:
+        res = client.get(f"{BASE}/{path}")
+        assert res.status_code == 200, res.text
+        return zipfile.ZipFile(io.BytesIO(res.content))
+
+    bundle = opened("data-bundle")
+    manifest = json.loads(bundle.read("manifest.json"))
+    assert manifest["includesSynthetic"] is True and manifest["rows"] > 0
+    assert "events/task_outcome.csv" in bundle.namelist()
+    card = json.loads(bundle.read("design-card.json"))
+    assert {s["condition"] for s in card["audit"]["sessions"]} == {CONTROL}
+
+    cells = json.loads(bundle.read("notebook.ipynb"))["cells"]
+    first = "".join(cells[0]["source"])
+    assert EXAMPLE_NOTE in first
+    assert f"Sessions analysed: {SESSIONS} of {SESSIONS}" in first
+    assert Dataset(json.loads(bundle.read("events/all.json"))["rows"]).simulated
+
+
+def test_a_session_can_be_left_out_as_in_any_study(client):
+    protocol = client.get(f"{BASE}/protocol").json()["document"]
+
+    def measured() -> dict:
+        rows = Dataset(client.get(f"{BASE}/dataset").json()["rows"]).analysis_rows
+        return participant_outcomes(rows, protocol, "task_outcome.firstGreenMs")
+
+    assert ("P01", CONTROL) in measured()
+    session = next(
+        s["sessionId"]
+        for s in client.get(f"{BASE}/status").json()["sessions"]
+        if (s["participantId"], s["condition"]) == ("P01", CONTROL)
     )
-    assert tagged.status_code == 404
-    pilot = client.post(
-        f"{BASE}/pilot-variance",
-        json={
-            "design": "within-subjects",
-            "test": "paired-t",
-            "counterbalanced": True,
-            "measure_id": "first-green-time",
-        },
+    left_out = client.post(
+        f"{BASE}/sessions/{session}/annotation",
+        json={"decision": "exclude", "reason": "Trying it out"},
     )
-    assert pilot.status_code == 422
+    assert left_out.status_code == 200, left_out.text
+    assert ("P01", CONTROL) not in measured()
 
 
 def test_data_tab_reads_return_the_labelled_example_sessions(client):
-    status = client.get(f"{BASE}/status?includeSynthetic=true").json()
+    status = client.get(f"{BASE}/status").json()
     assert status["syntheticExample"] is True
     sessions = status["sessions"]
     assert len(sessions) == SESSIONS
@@ -260,7 +273,7 @@ def test_data_tab_reads_return_the_labelled_example_sessions(client):
     assert min(by_condition.values()) >= COMPLETED_PARTICIPANTS
 
     # The imperfect sessions the integrity UI exists for.
-    incomplete = [s for s in sessions if not s["complete"]]
+    incomplete = [s for s in sessions if s["missingEvents"]]
     assert {s["sessionId"] for s in incomplete} == {
         "example-synthetic-P07-2",
         f"example-synthetic-P{COMPLETED_PARTICIPANTS + 1:02d}-1",
@@ -269,7 +282,7 @@ def test_data_tab_reads_return_the_labelled_example_sessions(client):
     flagged = [s for s in sessions if s["flaggedEvents"]]
     assert [s["flagKinds"] for s in flagged] == [["task-mismatch"]]
 
-    rows = client.get(f"{BASE}/dataset?includeSynthetic=true").json()["rows"]
+    rows = client.get(f"{BASE}/dataset").json()["rows"]
     assert all(r["payload"]["synthetic"] is True for r in rows)
     green: dict[tuple, int] = {}
     for r in rows:
@@ -290,10 +303,7 @@ def test_data_tab_reads_return_the_labelled_example_sessions(client):
     answers = [r for r in rows if r["type"] == "survey_response"]
     assert len(answers) == COMPLETED_PARTICIPANTS * 2 * len(surveys)
     assert all(
-        validated_responses(
-            surveys[r["payload"]["instrumentId"]], r["payload"]["responses"]
-        )
-        for r in answers
+        answered(surveys[r["payload"]["instrumentId"]], r["payload"]) for r in answers
     )
     assert {r["type"] for r in rows} >= {
         "session_start",
@@ -304,7 +314,7 @@ def test_data_tab_reads_return_the_labelled_example_sessions(client):
         "session_end",
     }
 
-    audit = client.get(f"{BASE}/control-arm-audit?includeSynthetic=true").json()
+    audit = client.get(f"{BASE}/control-arm-audit").json()
     assert {s["condition"] for s in audit["sessions"]} == {CONDITIONS[0]}
     statuses = Counter(s["status"] for s in audit["sessions"])
     assert statuses["evidence-of-ai-use"] == 1
@@ -318,7 +328,7 @@ def test_data_tab_reads_return_the_labelled_example_sessions(client):
 def test_no_other_study_is_marked_as_the_synthetic_example(client):
     document = client.get(f"{BASE}/protocol").json()["document"]
     other = client.post(
-        "/projects/implicit/studies",
+        "/studies",
         json={"name": "A real study", "protocol": document},
     ).json()["id"]
     apply_draft(client, other)
@@ -326,16 +336,11 @@ def test_no_other_study_is_marked_as_the_synthetic_example(client):
     status = client.get(f"/studies/{other}/status").json()
     assert status["syntheticExample"] is False
     assert status["sessions"] == []
-    assert (
-        client.get(f"/studies/{other}/status?includeSynthetic=true").json()["sessions"]
-        == []
-    )
 
 
 def test_example_links_are_illustrative_and_do_not_expose_connection_strings(client):
     links = client.get(f"{BASE}/enrollment/tokens").json()
     assert len(links) == PLANNED_PARTICIPANTS
-    assert all(link["illustrative"] is True for link in links)
     assert all(link["connectionString"] is None for link in links)
     assert all(link["captureConfig"] for link in links)
 
@@ -382,7 +387,7 @@ def test_example_tokens_refuse_live_pairing_before_expiry_checks(
 def test_a_separate_study_still_mints_and_redeems_live_links(client):
     document = client.get(f"{BASE}/protocol").json()["document"]
     study = client.post(
-        "/projects/implicit/studies",
+        "/studies",
         json={"name": "A live capture rehearsal", "protocol": document},
     ).json()["id"]
     apply_draft(client, study)
@@ -391,7 +396,6 @@ def test_a_separate_study_still_mints_and_redeems_live_links(client):
     link = response.json()[0]
     assert isinstance(link["connectionString"], str)
     listed = client.get(f"/studies/{study}/enrollment/tokens").json()[0]
-    assert "illustrative" not in listed
     assert listed["connectionString"] == link["connectionString"]
     response = client.post(
         "/pair/redeem",
@@ -402,29 +406,24 @@ def test_a_separate_study_still_mints_and_redeems_live_links(client):
 
 
 def test_the_recorded_analysis_plan_matches_the_protocols_test(client):
-    """The example records mean-comparison for a within-subjects design; the Data
-    tab must show the paired t-test, not the non-parametric catalogue row."""
-    rows = client.get(
-        "/analysis/prescriptions", params={"study_id": EXAMPLE_STUDY_ID}
-    ).json()["prescriptions"]
-    assert [row["test"] for row in rows] == ["Paired t-test (two-sided)"]
+    rows = client.get(f"{BASE}/analysis-plan").json()
+    assert [row["test"].split(" (")[0] for row in rows] == [
+        "Wilcoxon signed-rank test"
+    ] * 2
+    assert all(row["question"].endswith("?") for row in rows)
 
 
-def test_the_example_conversation_ends_on_a_revision_that_compiles(client):
+def test_the_example_can_be_planned_further_in_its_conversation(client, monkeypatch):
     turns = client.get(f"{BASE}/conversation").json()["turns"]
-    assert [t["role"] for t in turns] == ["researcher", "platform"] * 2
-    assert turns[1]["questions"][0]["options"]
-    (card,) = turns[-1]["moves"]
-    assert card["kind"] == "set-plan" and card["status"] == "proposed"
-    r = client.post(
-        f"{BASE}/conversation/moves/{card['moveId']}/decision",
-        json={"status": "accepted", "decidedBy": "Researcher"},
-    )
+    [(offer,)] = [q["options"] for q in turns[-1]["questions"]]
+    model = Model({"people": 34})
+    monkeypatch.setattr(assistant, "make_client", lambda *a, **k: model)
+    r = client.post(f"{BASE}/conversation/turns", json={"text": offer})
     assert r.status_code == 200, r.text
     compiled = client.post(f"{BASE}/conversation/compile", json={}).json()
     assert compiled["valid"], (compiled["errors"], compiled["unresolved"])
-    assert compiled["protocol"]["participants"]["planned"] == 30
-    assert compiled["protocol"]["conditions"] == ["without AI", "with Copilot"]
+    assert compiled["protocol"]["participants"]["planned"] == 34
+    assert compiled["protocol"]["conditions"] == CONDITIONS
 
 
 def test_the_example_is_listed_under_its_title(client):

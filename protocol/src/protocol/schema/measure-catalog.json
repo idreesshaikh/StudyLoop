@@ -573,7 +573,7 @@
       "task_outcome.passed"
     ],
     "recipeByDesign": {
-      "within-subjects": null,
+      "within-subjects": "two-proportion",
       "between-subjects": "two-proportion"
     },
     "aliases": [
@@ -587,7 +587,7 @@
     "description": "Periodic self-reported fatigue probe; not a workload aggregate.",
     "instrument": "tern",
     "fields": [
-      "fatigue_response.score"
+      "fatigue_response.value"
     ],
     "recipeByDesign": {
       "within-subjects": "fatigue-by-condition",
@@ -604,7 +604,7 @@
     "description": "Detector-supported struggle episodes; inactivity alone does not establish being stuck.",
     "instrument": "tern",
     "fields": [
-      "stuck_response.evidenceMs"
+      "stuck_response.region.evidenceMs"
     ],
     "recipeByDesign": {
       "within-subjects": "stuck-episodes",
@@ -669,7 +669,7 @@
   {
     "id": "E8",
     "construct": "captured inline suggestion accepts",
-    "description": "Count of captured accept keybindings; TERN cannot observe a reliable denominator of all displayed suggestions.",
+    "description": "Count of captured accept keybindings; StudyCode cannot observe a reliable denominator of all displayed suggestions.",
     "instrument": "tern",
     "fields": [
       "ai_suggestion.action"
@@ -963,6 +963,209 @@
       "self-reported AI use",
       "reported AI use",
       "manipulation check"
+    ]
+  },
+  {
+    "id": "E11",
+    "construct": "fixation duration",
+    "description": "Median length of a participant’s fixations, from StudyGaze’s eye tracker. What a longer fixation means depends on the task; it isn’t a measure of workload.",
+    "instrument": "gaze",
+    "recorders": [
+      "gaze"
+    ],
+    "fields": [
+      "session.fixationMedianMs"
+    ],
+    "recipeByDesign": {
+      "within-subjects": "gaze-by-condition",
+      "between-subjects": "gaze-by-condition"
+    },
+    "aliases": [
+      "fixation time",
+      "fixation length",
+      "eye tracking",
+      "eye movements",
+      "gaze"
+    ]
+  },
+  {
+    "id": "E12",
+    "construct": "gaze on code",
+    "description": "Share of fixations that land on a line of code in the JetBrains IDE, from StudyGaze’s eye tracker.",
+    "instrument": "gaze",
+    "recorders": [
+      "gaze",
+      "intellij"
+    ],
+    "fields": [
+      "session.codeLineFixationPct"
+    ],
+    "recipeByDesign": {
+      "within-subjects": "gaze-by-condition",
+      "between-subjects": "gaze-by-condition"
+    },
+    "aliases": [
+      "fixations on code",
+      "visual attention to code",
+      "visual attention"
+    ]
+  },
+  {
+    "id": "E13",
+    "construct": "suggestions looked at",
+    "description": "Share of the inline AI suggestions shown in the JetBrains IDE that the participant looked at. A condition without suggestions has no value to compare.",
+    "instrument": "gaze",
+    "recorders": [
+      "gaze",
+      "intellij"
+    ],
+    "fields": [
+      "session.suggestionsLookedAtPct"
+    ],
+    "recipeByDesign": {
+      "within-subjects": "gaze-by-condition",
+      "between-subjects": "gaze-by-condition"
+    },
+    "aliases": [
+      "gaze on suggestions",
+      "attention to suggestions",
+      "suggestions viewed"
+    ]
+  },
+  {
+    "id": "E14",
+    "construct": "time on task",
+    "description": "Minutes from the start to the end of a StudyGaze recording. Start it when the participant starts the task, and stop it when they finish.",
+    "instrument": "screen",
+    "recorders": [
+      "screen"
+    ],
+    "fields": [
+      "session.durationMinutes"
+    ],
+    "recipeByDesign": {
+      "within-subjects": "gaze-by-condition",
+      "between-subjects": "gaze-by-condition"
+    },
+    "aliases": [
+      "completion time",
+      "task duration",
+      "task time",
+      "recording length"
+    ]
+  },
+  {
+    "id": "E15",
+    "construct": "page parts looked at",
+    "description": "Share of the headings, paragraphs, code blocks and pictures of the study’s web pages that the participant looked at, of all on the pages they opened. The rest was missed: shown but not looked at, or never scrolled to.",
+    "instrument": "gaze",
+    "recorders": [
+      "gaze",
+      "browser"
+    ],
+    "fields": [
+      "session.pagePartsLookedAtPct"
+    ],
+    "recipeByDesign": {
+      "within-subjects": "gaze-by-condition",
+      "between-subjects": "gaze-by-condition"
+    },
+    "aliases": [
+      "share of the page looked at",
+      "information seen",
+      "information missed",
+      "parts read",
+      "gaze on a web page",
+      "attention to documentation"
+    ]
+  },
+  {
+    "id": "E16",
+    "construct": "time on web pages",
+    "description": "Minutes a participant’s eyes rested on the study’s web pages, such as a guide or an article. An open page nobody looks at doesn’t count.",
+    "instrument": "gaze",
+    "recorders": [
+      "gaze",
+      "browser"
+    ],
+    "fields": [
+      "session.pageMinutes"
+    ],
+    "recipeByDesign": {
+      "within-subjects": "gaze-by-condition",
+      "between-subjects": "gaze-by-condition"
+    },
+    "aliases": [
+      "time on the page",
+      "reading time",
+      "time on the guide",
+      "time on documentation"
+    ]
+  },
+  {
+    "id": "E17",
+    "construct": "prompts to the AI",
+    "description": "How many prompts a participant sent to ChatGPT, Claude or the study’s own prototype in the browser, or to coding agents such as Claude Code, each counted once. In a condition without AI it shows whether somebody used one anyway.",
+    "instrument": "browser",
+    "recorders": [
+      "browser"
+    ],
+    "orRecorders": [
+      "agents"
+    ],
+    "fields": [
+      "session.aiPrompts"
+    ],
+    "recipeByDesign": {
+      "within-subjects": "gaze-by-condition",
+      "between-subjects": "gaze-by-condition"
+    },
+    "aliases": [
+      "number of prompts",
+      "prompt count",
+      "how often they ask the ai",
+      "use of the ai",
+      "ai use"
+    ]
+  },
+  {
+    "id": "E18",
+    "construct": "time with the AI",
+    "description": "Minutes with a page with an AI chat on the screen while its browser was the app in front. It says how long the AI was there, not how much of it was read.",
+    "instrument": "browser",
+    "recorders": [
+      "browser"
+    ],
+    "fields": [
+      "session.aiMinutes"
+    ],
+    "recipeByDesign": {
+      "within-subjects": "gaze-by-condition",
+      "between-subjects": "gaze-by-condition"
+    },
+    "aliases": [
+      "time in the ai chat",
+      "time spent with chatgpt",
+      "minutes with the ai"
+    ]
+  },
+  {
+    "id": "S46",
+    "construct": "trust in the AI",
+    "description": "Mean of the three statements of the S-TIAS, from 1 to 7. What people say they trust isn’t what they do: whether they follow wrong advice needs a result of its own.",
+    "instrument": "s-tias",
+    "fields": [
+      "survey_response.score"
+    ],
+    "recipeByDesign": {
+      "within-subjects": "typed-measures",
+      "between-subjects": "typed-measures"
+    },
+    "aliases": [
+      "trust in ai",
+      "trust in automation",
+      "trust",
+      "s-tias"
     ]
   }
 ]

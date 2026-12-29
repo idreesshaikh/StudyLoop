@@ -1,8 +1,11 @@
 """
-meyer-fragmentation on a constructed dataset with known answers (FR-ANA-5 second
-replication): switch counts are hand-countable, same-file repeats must collapse,
-window-focus events (no `file` payload) must be ignored.
+meyer-fragmentation on a constructed dataset with known answers: switch counts are
+hand-countable, same-file repeats must collapse, window-focus events (no `file`
+payload) must be ignored.
 """
+
+import re
+from pathlib import Path
 
 import analysis.recipes  # noqa: F401 - populate the registry
 import pytest
@@ -121,7 +124,7 @@ def test_segments_and_honest_reporting(dataset):
     assert s1 == pytest.approx([9.0, 10.0, 10.0])
     line = result.tables["rate_test"].iloc[0]
     assert "Mann-Whitney" in line["test"]
-    assert "hypothesis-generating" in result.summary
+    assert "Small sample: the estimate is imprecise." in result.summary
     assert "Meyer" in result.methods
     assert "10.1109/TSE.2017.2656886" in result.methods
 
@@ -132,3 +135,9 @@ def test_degrades_honestly_without_file_switches():
     per = result.tables["per_session"]
     assert (per["switches"] == 0).all()
     assert "no file-bearing editor_focus switches" in result.summary
+
+
+def test_the_web_app_names_every_recipe():
+    labels = Path(__file__).parents[2] / "platform/src/lib/recipeLabels.ts"
+    named = set(re.findall(r'^  "?([a-z_-]+)"?:', labels.read_text("utf-8"), re.M))
+    assert {recipe.id for recipe in REGISTRY.values()} <= named

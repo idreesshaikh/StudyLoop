@@ -1,7 +1,8 @@
-"""Replication-kit export (FR-PROT-7, NFR-6)."""
+"""Replication-kit export."""
 
 from __future__ import annotations
 
+import functools
 import gzip
 import io
 import json
@@ -14,43 +15,69 @@ import urllib.request
 from importlib import metadata, resources
 from pathlib import Path
 
+from protocol.conduct import protocol_files
 from protocol.design_card import design_card, design_card_markdown
 from protocol.errors import ProtocolError
 from protocol.loader import load_protocol
+from protocol.versioning import RECOMPUTE_HASH, content_hash, studyloop_version
 
-KIT_FORMAT_VERSION = 1
+KIT_FORMAT_VERSION = 2
 
-README_TEMPLATE = """\
-# Replication kit - {study_id}
+README_TEMPLATE = (
+    """\
+# Replication kit: {title}
 
-Produced by `protocol export replication-kit` (FR-PROT-7). Reproduces the
-study's per-RQ analysis report from the frozen protocol and the anonymized
-dataset alone.
+Rebuilds the study's analysis report, one section per research question, from
+the protocol applied when this kit was made and the recorded data.
 
-## Reproduce
+Participant IDs replace names, but file paths, code, conversation text and what people
+wrote in a questionnaire may still identify someone. So may a few answers together,
+such as age, job and place. Review the data before you share this kit.
 
-From a fresh checkout of the framework repository (the pinned environment
-is this kit's `uv.lock` + `.python-version`; see `versions.json` for the
-package and recipe versions in force):
+## Reproduce the results
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run this in
+the kit's folder. It uses the versions that made this kit, in an environment of its own:
 
 ```bash
-uv sync --all-packages
-SOURCE_DATE_EPOCH=0 uv run analysis run <kit>/protocol.yaml \\
-  --dataset <kit>/dataset.json --out <fresh-dir>
-diff <fresh-dir>/{study_id}/report.md <kit>/report/{study_id}/report.md
+SOURCE_DATE_EPOCH=0 uvx --python {python} --from studyloop=={version} \\
+  --with-requirements requirements.txt \\
+  python -m analysis.cli run protocol.yaml --dataset dataset.json --out again
+diff -r again report
 ```
 
-The diff is empty: `report.md` regenerates byte-for-byte (NFR-6).
-`SOURCE_DATE_EPOCH=0` keeps figure files date-free so they too are
-byte-stable. An `analysis run` exit code of 2 means the report was written
-but some plan entries failed requirements validation - those failures are
-part of the study record and appear in the report's validation section.
+`diff` prints nothing when every file is the same. Figures drawn on another kind of
+computer can differ in detail, `report.md` and the tables can't. An exit code of 2 means
+that some planned analyses could not run; the report lists them.
+
+## Run the study again
+
+In StudyLoop, choose **New study**, then **Start from a study file…** and open
+`protocol.yaml`. The new study has the same design, tasks, measures, analysis plan and
+questionnaires, in all their languages. Change what you need and apply it.
 
 ## Contents
 
-See the module docstring of `protocol/src/protocol/export.py` (this kit's
-generator) for the full layout, and `versions.json` for provenance.
+- `protocol.yaml`: the protocol applied when this kit was made. It can differ
+  from the one a session ran under.
+- `protocols/`: each protocol version sessions ran under, named by its SHA-256,
+  when links recorded one.
+- `dataset.json`: every recorded row, and for each session its start, decisions
+  and `protocolHash`.
+- `report/`: the analysis report, its tables and figures.
+- `design-card.md` and `design-card.json`: the design for a reader, and in full.
+- `design-evidence.json`: the conversation and evidence behind the design, if any.
+- `literature.json`: the papers behind the design and what each supports.
+- `schema/`: the protocol schema.
+- `versions.json`, `requirements.txt`: software versions.
+
+Not included: the task materials. Add them if you share this kit.
+
+## Check a protocol's SHA-256
+
 """
+    + RECOMPUTE_HASH
+)
 
 
 def fetch_dataset(server: str, study_id: str) -> dict:
@@ -75,10 +102,11 @@ def _canonical(doc: object) -> bytes:
     return (text + "\n").encode()
 
 
+@functools.cache
 def _recipe_registry() -> list[dict]:
     """
     The recipe registry, from the analysis CLI (subprocess, see module docstring for why
-    not an import).
+    not an import). It is fixed for the life of the process, so it is read once.
     """
     proc = subprocess.run(
         [sys.executable, "-m", "analysis.cli", "list", "--json"],
@@ -94,8 +122,8 @@ def _recipe_registry() -> list[dict]:
     return json.loads(proc.stdout)
 
 
-def _regenerate_report(protocol_path: Path, dataset_path: Path, out_dir: Path) -> None:
-    """Run the plan from the packaged dataset; the kit ships this output."""
+def run_analysis(protocol_path: Path, dataset_path: Path, out_dir: Path) -> None:
+    """Run the plan on a dataset file; the kit ships this output."""
     env = {**os.environ, "SOURCE_DATE_EPOCH": "0"}
     proc = subprocess.run(
         [
@@ -121,21 +149,40 @@ def _regenerate_report(protocol_path: Path, dataset_path: Path, out_dir: Path) -
         )
 
 
+_CALCULATES = ("pandas", "scipy", "matplotlib")
+
+
 def _package_versions() -> dict[str, str]:
-    out = {}
-    for pkg in ("protocol", "analysis", "pandas", "scipy", "matplotlib"):
-        try:
-            out[pkg] = metadata.version(pkg)
-        except metadata.PackageNotFoundError:  # pragma: no cover
-            out[pkg] = "unknown"
-    return out
+    used = {name: metadata.version(name) for name in _CALCULATES}
+    return {"studyloop": studyloop_version(), **used}
+
+
+def _requirements() -> str:
+    """The packages behind the report's numbers and figures, and all they rest on, in
+    the versions at work here."""
+    from packaging.requirements import Requirement
+
+    found: dict[str, str] = {}
+    waiting = list(_CALCULATES)
+    while waiting:
+        package = metadata.distribution(waiting.pop())
+        name = package.metadata["Name"].lower()
+        if name in found:
+            continue
+        found[name] = package.version
+        needs = [Requirement(line) for line in package.requires or []]
+        waiting += [
+            need.name
+            for need in needs
+            if need.marker is None or need.marker.evaluate({"extra": ""})
+        ]
+    return "".join(f"{name}=={found[name]}\n" for name in sorted(found))
 
 
 def build_kit(
     protocol_path: Path,
     dataset: dict,
     out_path: Path,
-    repo_root: Path,
     *,
     evidence_record: dict | None = None,
     design_card_record: dict | None = None,
@@ -144,20 +191,38 @@ def build_kit(
     protocol = load_protocol(protocol_path)
     study_id = protocol["study"]["id"]
     root = f"{study_id}-replication-kit"
+    python = f"{sys.version_info.major}.{sys.version_info.minor}"
 
     with tempfile.TemporaryDirectory() as td:
         staging = Path(td)
         (staging / "protocol.yaml").write_bytes(Path(protocol_path).read_bytes())
         (staging / "dataset.json").write_bytes(_canonical(dataset))
-        card = design_card_record or design_card(protocol, rows=dataset.get("rows", []))
+        conduct = dataset.get("conduct")
+        for name, text in protocol_files(conduct).items():
+            (staging / name).parent.mkdir(exist_ok=True)
+            (staging / name).write_bytes(text)
+        card = design_card_record
+        if card is None:
+            # Imported here: only a kit needs the analysis package, which depends on
+            # this one.
+            from analysis.planned import planned_analyses
+
+            card = design_card(
+                protocol,
+                analysis=planned_analyses(protocol),
+                rows=dataset.get("rows", []),
+                conduct=conduct,
+            )
         (staging / "design-card.json").write_bytes(_canonical(card))
         (staging / "design-card.md").write_text(design_card_markdown(card))
         if evidence_record is not None:
             (staging / "design-evidence.json").write_bytes(_canonical(evidence_record))
-        (staging / "README.md").write_text(README_TEMPLATE.format(study_id=study_id))
-        (staging / "literature.json").write_bytes(
-            _canonical(protocol.get("literature", []))
+        (staging / "README.md").write_text(
+            README_TEMPLATE.replace("{title}", protocol["study"]["title"])
+            .replace("{python}", python)
+            .replace("{version}", studyloop_version())
         )
+        (staging / "literature.json").write_bytes(_canonical(card["literature"]))
 
         schema_dir = staging / "schema"
         schema_dir.mkdir()
@@ -168,13 +233,9 @@ def build_kit(
         )
         (schema_dir / "study-protocol.schema.json").write_text(schema_text)
 
-        for pin in ("uv.lock", ".python-version"):
-            src = repo_root / pin
-            if not src.is_file():
-                raise ProtocolError(f"pinned environment file missing: {src}")
-            (staging / pin).write_bytes(src.read_bytes())
+        (staging / "requirements.txt").write_text(_requirements())
 
-        _regenerate_report(
+        run_analysis(
             staging / "protocol.yaml", staging / "dataset.json", staging / "report"
         )
 
@@ -185,9 +246,8 @@ def build_kit(
                     "kitFormatVersion": KIT_FORMAT_VERSION,
                     "studyId": study_id,
                     "protocolVersion": protocol["protocolVersion"],
-                    "pythonVersion": (repo_root / ".python-version")
-                    .read_text()
-                    .strip(),
+                    "protocolHash": content_hash(protocol),
+                    "pythonVersion": python,
                     "packages": _package_versions(),
                     "recipes": _recipe_registry(),
                     "eventSchemaVersions": sorted(

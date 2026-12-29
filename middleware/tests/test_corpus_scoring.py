@@ -1,6 +1,11 @@
 """Literature screening and relevance ranking protect usable, verifiable evidence."""
 
-from middleware.corpus_scoring import candidate_score, quality_gate, score
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from corpus_scoring import candidate_score, quality_gate, score
 
 
 def test_screening_requires_identifiable_recent_or_cited_literature():

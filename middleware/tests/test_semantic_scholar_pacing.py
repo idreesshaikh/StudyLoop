@@ -84,12 +84,12 @@ def _transport(monkeypatch, clock, script, headers=None):
 def test_one_clock_paces_every_endpoint(monkeypatch, clock):
     t = _transport(monkeypatch, clock, [{"a": 1}, {"b": 2}, {"c": 3}])
     s2.get_json(f"{s2.GRAPH_API}/paper/x")
-    s2.post_json(f"{s2.REC_API}/papers/", {"positivePaperIds": ["x"]})
+    s2.get_json(f"{s2.REC_API}/papers/forpaper/x")
     clock.t += 0.4
     s2.get_json(f"{s2.GRAPH_API}/paper/y")
     # Second call waits a full second; the third only what is left of its second.
     assert clock.slept == [1.0, 0.6]
-    assert [m for m, _, _ in t.calls] == ["GET", "POST", "GET"]
+    assert len(t.calls) == 3
 
 
 def test_429_is_retried_honouring_retry_after(monkeypatch, clock):
@@ -182,7 +182,7 @@ def test_adding_a_paper_while_s2_hangs_fails_within_the_interactive_budget(
             )
         )
     )
-    study = client.post("/projects/implicit/studies", json={"name": "Hang"}).json()
+    study = client.post("/studies", json={"name": "Hang"}).json()
     started = clock.t
     res = client.post(f"/studies/{study['id']}/papers", json={"doi": "10.1/x"})
     assert res.status_code == 502

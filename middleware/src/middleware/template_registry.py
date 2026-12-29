@@ -1,10 +1,12 @@
-"""The template registry."""
+"""The skeletons a plan is compiled onto, and the check for mined candidates.
+
+The designs researchers start from are in :mod:`middleware.designs`.
+"""
 
 from __future__ import annotations
 
 import copy
 import json
-import logging
 import re
 from pathlib import Path
 from typing import Any
@@ -12,12 +14,10 @@ from typing import Any
 import jsonschema
 import yaml
 
-log = logging.getLogger(__name__)
+from middleware.settings import ROOT
 
-REPO = Path(__file__).resolve().parent.parent.parent.parent
-REGISTRY_DIR = REPO / "templates" / "registry"
-SCHEMA_FILE = REPO / "templates" / "schemas" / "template.schema.json"
-FEATURED_FILE = REPO / "templates" / "featured.json"
+REGISTRY_DIR = ROOT / "templates" / "registry"
+SCHEMA_FILE = ROOT / "templates" / "schemas" / "template.schema.json"
 
 _EXACT_PLACEHOLDER = re.compile(r"^\{\{\s*(\w+)\s*\}\}$")
 _EMBEDDED_PLACEHOLDER = re.compile(r"\{\{\s*(\w+)\s*\}\}")
@@ -34,16 +34,34 @@ def _load_schema() -> dict:
     return json.loads(SCHEMA_FILE.read_text("utf-8"))
 
 
+# Each parsed file with the change time and size it was read at. Parsing the whole
+# registry takes a few hundred milliseconds and one compile needs it several times.
+_parsed: dict[Path, tuple[tuple[int, int], Any]] = {}
+
+
+def read_document(path: Path) -> Any:
+    """One parsed registry file, parsed again only when the file has changed."""
+    stat = path.stat()
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    held = _parsed.get(path)
+    if held is None or held[0] != stamp:
+        try:
+            held = (stamp, yaml.safe_load(path.read_text("utf-8")))
+        except yaml.YAMLError as exc:
+            raise TemplateError(f"invalid YAML in {path.name}: {exc}") from exc
+        _parsed[path] = held
+    return held[1]
+
+
 def _read_all() -> list[tuple[Path, dict]]:
     """
     Every registry document, unvalidated, sorted by filename for deterministic listings.
+
+    The documents are shared between calls: copy one before handing it to a caller.
     """
     docs = []
     for path in sorted(REGISTRY_DIR.glob("*.yaml")):
-        try:
-            doc = yaml.safe_load(path.read_text("utf-8"))
-        except yaml.YAMLError as exc:
-            raise TemplateError(f"invalid YAML in {path.name}: {exc}") from exc
+        doc = read_document(path)
         if isinstance(doc, dict):
             docs.append((path, doc))
     return docs
@@ -62,7 +80,7 @@ def load_template(template_id: str, version: int | None = None) -> dict:
         raise TemplateError(
             f"template {template_id!r}{pin} not found in {REGISTRY_DIR}"
         )
-    return max(candidates, key=lambda d: d.get("templateVersion", 1))
+    return copy.deepcopy(max(candidates, key=lambda d: d.get("templateVersion", 1)))
 
 
 def validate_template(doc: dict) -> list[str]:
@@ -117,7 +135,7 @@ def _skeleton_placeholders(node: Any) -> set[str]:
 
 
 def _recipe_catalogue() -> frozenset[str]:
-    """Recipe ids the platform can actually run (FR-ANA-2)."""
+    """Recipe ids the platform can actually run."""
     try:
         import analysis.recipes  # noqa: F401 - registers recipes on import
         from analysis.core import REGISTRY
@@ -140,61 +158,6 @@ def validate_registry() -> list[str]:
             problems.append(f"{path.name}: duplicate templateId@templateVersion {key}")
         seen.add(key)
     return problems
-
-
-def list_templates() -> list[dict]:
-    """
-    Latest version of every template, with the metadata both surfaces (conversation
-    cards and the FR-TPL-3 form) render.
-    """
-    latest: dict[str, dict] = {}
-    for _, doc in _read_all():
-        tid = doc.get("templateId", "")
-        if not tid:
-            continue
-        if tid not in latest or doc.get("templateVersion", 1) > latest[tid].get(
-            "templateVersion", 1
-        ):
-            latest[tid] = doc
-    return [
-        {
-            "templateId": doc["templateId"],
-            "templateVersion": doc.get("templateVersion", 1),
-            "title": doc.get("title", ""),
-            "description": doc.get("description", ""),
-            "designType": doc.get("designType", ""),
-            "designSignature": doc.get("designSignature", []),
-            "dataPath": doc.get("dataPath", ""),
-            "source": doc.get("source", []),
-            "parameters": doc.get("parameters", {}),
-            "measures": doc.get("measures", []),
-            "statisticalPlan": doc.get("statisticalPlan", {}),
-            "threats": doc.get("threats", []),
-        }
-        for _, doc in sorted(
-            ((tid, d) for tid, d in latest.items()), key=lambda x: x[0]
-        )
-    ]
-
-
-def featured_templates() -> list[dict]:
-    """A small starting list; the rest of the registry remains browsable."""
-    result = []
-    for template_id in json.loads(FEATURED_FILE.read_text()):
-        try:
-            document = load_template(template_id)
-        except TemplateError:
-            log.warning("featured template %s is unknown; skipped", template_id)
-            continue
-        result.append(
-            {
-                "id": document["templateId"],
-                "title": document["title"],
-                "description": document.get("description", ""),
-                "designType": document["designType"],
-            }
-        )
-    return result
 
 
 def _coerce(name: str, definition: dict, value: Any) -> Any:
@@ -294,7 +257,7 @@ def _plain_fields(errors: list[str]) -> str:
 def instantiate_template(
     template_id: str, parameters: dict, *, version: int | None = None
 ) -> dict:
-    """Template + parameters → validated protocol dict (FR-TPL-1.4)."""
+    """Template + parameters → validated protocol dict."""
     return instantiate_doc(load_template(template_id, version), parameters)
 
 
@@ -324,101 +287,3 @@ def instantiate_doc(template: dict, parameters: dict) -> dict:
         "templateVersion": template.get("templateVersion", 1),
         "parameters": values,
     }
-
-
-def _merge_protocols(protocols: list[dict], template_ids: list[str]) -> dict:
-    """Merge instantiated protocols into one novel-but-grounded protocol."""
-    merged = copy.deepcopy(protocols[0])
-    merged_rqs: list[dict] = []
-    merged_plan: list[dict] = []
-    instruments: dict = dict(merged.get("instruments", {}) or {})
-    lit_by_ref: dict[str, set] = {}
-
-    n = 0
-    for proto in protocols:
-        remap: dict[str, str] = {}
-        for rq in proto.get("researchQuestions", []):
-            n += 1
-            new_id = f"RQ-{n}"
-            remap[rq["id"]] = new_id
-            merged_rqs.append({**rq, "id": new_id})
-        for entry in proto.get("analysisPlan", []):
-            merged_plan.append({**entry, "rq": remap.get(entry["rq"], entry["rq"])})
-        for leg, cfg in (proto.get("instruments", {}) or {}).items():
-            instruments.setdefault(leg, cfg)
-        for lit in proto.get("literature", []):
-            ref = lit.get("paperRef")
-            if not ref:
-                continue
-            justifies = lit_by_ref.setdefault(ref, set())
-            for rq_id in lit.get("justifies", []):
-                justifies.add(remap.get(rq_id, rq_id))
-
-    merged["researchQuestions"] = merged_rqs
-    merged["analysisPlan"] = merged_plan
-    merged["instruments"] = instruments
-    merged["literature"] = [
-        {"paperRef": ref, "justifies": sorted(rqs)}
-        for ref, rqs in sorted(lit_by_ref.items())
-    ]
-    ids = ", ".join(template_ids)
-    merged.setdefault("study", {})["title"] = f"Merged design ({ids})"
-    return merged
-
-
-def merge_templates(template_ids: list[str], parameters: dict) -> dict:
-    """
-    Compose several templates into one protocol at runtime (FR-TPL)  -  the "borrow a
-    measure from here, an analysis from there" move that lets a researcher build
-    something novel that's still grounded in every source paper it draws from.
-    """
-    from protocol.loader import validate_protocol
-
-    if len(template_ids) < 2:
-        raise TemplateError("merging needs at least two templates")
-    templates = [load_template(t) for t in template_ids]
-    protocols = []
-    for t in templates:
-        own = {k: v for k, v in parameters.items() if k in t.get("parameters", {})}
-        protocols.append(instantiate_template(t["templateId"], own)["protocol"])
-    merged = _merge_protocols(protocols, template_ids)
-    errors = validate_protocol(merged)
-    if errors:
-        raise TemplateError("merged protocol is not valid: " + "; ".join(errors))
-    sources = [
-        {
-            "templateId": t["templateId"],
-            "papers": [src["paperRef"] for src in t.get("source", [])],
-        }
-        for t in templates
-    ]
-    return {"protocol": merged, "templateIds": template_ids, "sources": sources}
-
-
-def explain_plan(template: dict) -> list[str]:
-    """
-    The FR-TPL-2.3 plan explainer: each statistical choice in plain language with its
-    why - never a bare test name (NFR-11 tone).
-    """
-    plan = template.get("statisticalPlan", {})
-    lines = [
-        f"Analysis is per-{plan.get('unit', 'participant')} first - "
-        "aggregating within the unit before comparing guards against "
-        "pseudo-replication."
-    ]
-    for entry in plan.get("perRQ", []):
-        framing = entry.get("smallN", "hypothesis-generating")
-        lines.append(
-            f"{entry.get('rq', '?')}: the outcome is {entry.get('outcome')}, "
-            f"so the prescribed test is {entry.get('test')} with "
-            f"{entry.get('effectSize')} as its effect size; at small n the "
-            f"result is framed as {framing}, and never reported as a bare "
-            "p-value."
-        )
-    for threat in template.get("threats", []):
-        cite = f" (see {threat['cite']})" if threat.get("cite") else ""
-        lines.append(
-            f"Known threat - {threat.get('threat')}: mitigated by "
-            f"{threat.get('mitigation')}{cite}."
-        )
-    return lines

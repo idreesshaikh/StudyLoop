@@ -2,17 +2,18 @@
 ``python -m middleware seed-example``: one clearly labelled SYNTHETIC study.
 
 A fresh install has nothing in Run or Data. This seeds a single example study
-so the whole loop is visible: a v6 protocol from the featured crossover
-template, a saved recruitment plan, participant links, and simulated sessions.
+so the whole loop is visible: a protocol, the papers it rests on, a saved
+recruitment plan, participant links, and simulated sessions.
 
-Nothing here is a finding. Every event carries ``payload.synthetic = true``,
-the marker the service already uses for simulated rows, so the sessions stay
-out of data bundles, pilot estimates, analysis recipes and every default read.
-The Data tab shows them only for this study, under a "synthetic example" notice
-(``/studies/{id}/status`` reports ``syntheticExample``).
+The papers are real; nothing else here is a finding. Every event carries
+``payload.synthetic = true``.
+Only this study can hold such rows, and its pages, notebook, report and data
+bundle all say what they are (``/studies/{id}/status`` reports
+``syntheticExample``).
 
-Apart from the study row and its protocol draft (written exactly as
-``POST /projects/{slug}/studies`` writes them, but under a fixed id), all rows
+Apart from the study row, its protocol draft (written exactly as
+``POST /studies`` writes them, but under a fixed id) and its papers, whose
+lookup would need the network, all rows
 are created by calling the real HTTP routes in-process: plan, mint, redeem,
 capture-config and ingest. The stored rows are therefore shaped, stamped and
 flagged exactly like captured data.
@@ -33,12 +34,11 @@ from middleware.settings import Settings
 
 EXAMPLE_STUDY_ID = "example-copilot-and-bug-fixing-synthetic-data"
 EXAMPLE_TITLE = "Example: Copilot and bug fixing (synthetic data)"
-TEMPLATE_ID = "within-subjects-crossover-v2"
 CONDITIONS = ["without AI", "with Copilot"]
 CONTROL, TREATMENT = CONDITIONS
 
 SEED = 20261110
-PLANNED_PARTICIPANTS = 24
+PLANNED_PARTICIPANTS = 26
 # Participants with two finished sessions each; one more has an interrupted one.
 COMPLETED_PARTICIPANTS = 12
 INTERRUPTED_PARTICIPANT = COMPLETED_PARTICIPANTS + 1
@@ -50,59 +50,227 @@ EVENT_SCHEMA_VERSION = 6
 FIRST_DAY = datetime(2026, 10, 5, tzinfo=UTC)  # a Monday
 HARNESS_TESTS = 6
 
+METR = "arxiv:2507.09089"
+PENG = "arxiv:2302.06590"
+ZIEGLER = "arxiv:2205.06537"
+HART = "doi:10.1177/154193120605000909"
+#: The real papers the design rests on, and what each one supports in the protocol.
+SOURCES = {
+    METR: (
+        "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer "
+        "Productivity",
+        ["Joel Becker", "Nate Rush", "Elizabeth Barnes", "David Rein"],
+        2025,
+        "arXiv",
+        ["RQ-1"],
+    ),
+    PENG: (
+        "The Impact of AI on Developer Productivity: Evidence from GitHub Copilot",
+        ["Sida Peng", "Eirini Kalliamvakou", "Peter Cihon", "Mert Demirer"],
+        2023,
+        "arXiv",
+        ["RQ-1", "E1"],
+    ),
+    ZIEGLER: (
+        "Productivity Assessment of Neural Code Completion",
+        [
+            "Albert Ziegler",
+            "Eirini Kalliamvakou",
+            "X. Alice Li",
+            "Andrew Rice",
+            "Devon Rifkin",
+            "Shawn Simister",
+            "Ganesh Sittampalam",
+            "Edward Aftandilian",
+        ],
+        2022,
+        "MAPS",
+        ["S32"],
+    ),
+    HART: (
+        "NASA-Task Load Index (NASA-TLX); 20 Years Later",
+        ["Sandra G. Hart"],
+        2006,
+        "Proceedings of the Human Factors and Ergonomics Society Annual Meeting",
+        ["S39"],
+    ),
+}
+#: Work around them, as Semantic Scholar has it: which of the sources each paper
+#: cites, and which of them cite it.
+RELATED = [
+    (
+        "arxiv:2410.12944",
+        "How Much Does AI Impact Development Speed? An Enterprise-Based Randomized "
+        "Controlled Trial",
+        [
+            "Elise Paradis",
+            "Kate Grey",
+            "Quinn Madison",
+            "Daye Nam",
+            "Andrew Macvean",
+            "Vahid Meimand",
+            "Nan Zhang",
+            "Ben Ferrari-Church",
+            "Satish Chandra",
+        ],
+        2024,
+        [PENG, ZIEGLER],
+        [METR],
+    ),
+    (
+        "doi:10.1145/3661145",
+        "Significant Productivity Gains through Programming with Large Language Models",
+        [
+            "Thomas Weber",
+            "Maximiliane Brandmaier",
+            "Albrecht Schmidt",
+            "Sven Mayer",
+        ],
+        2024,
+        [PENG, ZIEGLER],
+        [METR],
+    ),
+    (
+        "arxiv:2304.11771",
+        "Generative AI at Work",
+        ["Erik Brynjolfsson", "Danielle Li", "Lindsey Raymond"],
+        2023,
+        [PENG],
+        [METR],
+    ),
+    (
+        "arxiv:2206.15000",
+        "Grounded Copilot: How Programmers Interact with Code-Generating Models",
+        ["Shraddha Barke", "Michael B. James", "Nadia Polikarpova"],
+        2022,
+        [],
+        [PENG],
+    ),
+    (
+        "arxiv:2404.02806",
+        "The RealHumanEval: Evaluating Large Language Models' Abilities to Support "
+        "Programmers",
+        [
+            "Hussein Mozannar",
+            "Valerie Chen",
+            "Mohammed Alsobay",
+            "Subhro Das",
+            "Sebastian Zhao",
+            "Dennis Wei",
+            "Manish Nagireddy",
+            "Prasanna Sattigeri",
+            "Ameet Talwalkar",
+            "David Sontag",
+        ],
+        2024,
+        [PENG, ZIEGLER, HART],
+        [],
+    ),
+]
+
 
 def is_example_study(study_id: str) -> bool:
     return study_id == EXAMPLE_STUDY_ID
 
 
 def example_protocol() -> dict:
-    """The featured crossover template, renamed for this example and validated."""
-    from protocol.loader import validate_protocol
+    """A protocol like the one any plan makes, with the papers it rests on."""
+    from middleware import designs
 
-    from middleware import template_registry
-
-    protocol = template_registry.instantiate_template(
-        TEMPLATE_ID,
+    task = "Synthetic example task; no materials exist."
+    protocol = designs.protocol(
         {
-            "studyId": EXAMPLE_STUDY_ID,
+            "id": EXAMPLE_STUDY_ID,
             "title": EXAMPLE_TITLE,
-            "participantPlan": PLANNED_PARTICIPANTS,
-            "researchQuestion": (
-                "Does GitHub Copilot change the time developers take to reach a "
-                "first passing test on a bug-fixing task?"
-            ),
-            "taskDescription": (
-                "SYNTHETIC EXAMPLE. Two matched bug-fixing tasks, one without AI "
-                "and one with Copilot, order counterbalanced. No participant "
-                "took part; all sessions in this study are simulated."
-            ),
-            "researchers": ["StudyLoop example (synthetic data)"],
-            "ethicsRef": "not applicable: synthetic example, no participants",
-        },
-    )["protocol"]
-    renamed = dict(zip(protocol["conditions"], CONDITIONS, strict=True))
-    protocol["conditions"] = list(CONDITIONS)
-    protocol["participants"]["description"] = (
-        "Simulated professional developers (synthetic example)"
+            "plan": {
+                "question": "Does GitHub Copilot change the time developers take to "
+                "reach a first passing test on a bug-fixing task?",
+                "conditions": CONDITIONS,
+                "controlConditions": [CONTROL],
+                "participantDescription": "Simulated professional developers "
+                "(synthetic example)",
+                "plannedParticipants": PLANNED_PARTICIPANTS,
+                "tasks": [
+                    {"title": f"Bug-fixing task {letter}", "description": task}
+                    for letter in "AB"
+                ],
+                "sessionMinutes": 45,
+                "measureIds": ["E1", "S39", "S32"],
+            },
+        }
     )
-    protocol["controlConditions"] = [
-        renamed[c] for c in protocol.get("controlConditions", [])
+    protocol["study"].update(
+        researchers=["StudyLoop example (synthetic data)"],
+        ethicsRef="Not applicable: synthetic example, no participants",
+    )
+    protocol["aiAccess"] = {
+        "conditions": {
+            CONTROL: {
+                "aiAllowed": False,
+                "allowedTools": [],
+                "enforcement": ["instruction"],
+                "verification": ["ide-telemetry", "screen-recording"],
+            },
+            TREATMENT: {
+                "aiAllowed": True,
+                "allowedTools": ["GitHub Copilot"],
+                "enforcement": ["instruction"],
+                "verification": ["ide-telemetry"],
+            },
+        },
+        "deviationStrategy": "itt",
+    }
+    protocol["literature"] = [
+        {"paperRef": ref, "justifies": supports}
+        for ref, (*_, supports) in SOURCES.items()
     ]
-    for task, title in zip(
-        protocol["tasks"], ("Bug-fixing task A", "Bug-fixing task B"), strict=True
-    ):
-        task["title"] = title
-        task["description"] = "Synthetic example task; no materials exist."
-    errors = validate_protocol(protocol)
-    if errors:
-        raise RuntimeError("example protocol is invalid: " + "; ".join(errors))
     return protocol
 
 
+def _example_literature(added_at: str) -> list:
+    """The sources, what each supports in the protocol, and the work around them."""
+    from middleware.db import Paper, PaperEdge, PaperLink
+
+    rows: list = []
+    for ref, (title, authors, year, venue, supports) in SOURCES.items():
+        scheme, _, identifier = ref.partition(":")
+        rows.append(
+            Paper(
+                study_id=EXAMPLE_STUDY_ID,
+                paper_ref=ref,
+                title=title,
+                authors=authors,
+                year=year,
+                venue=venue,
+                added_at=added_at,
+                **{"arxiv_id" if scheme == "arxiv" else "doi": identifier},
+            )
+        )
+        rows += [
+            PaperLink(study_id=EXAMPLE_STUDY_ID, paper_ref=ref, target=target)
+            for target in supports
+        ]
+    for ref, title, authors, year, cites, cited_by in RELATED:
+        rows += [
+            PaperEdge(
+                study_id=EXAMPLE_STUDY_ID,
+                src_ref=source,
+                dst_ref=ref,
+                kind=kind,
+                dst_title=title,
+                dst_authors=authors,
+                dst_year=year,
+            )
+            for kind, sources in (("citations", cites), ("references", cited_by))
+            for source in sources
+        ]
+    return rows
+
+
 def _example_conversation(created_at: str) -> list:
-    """A short design conversation for the example: the assistant asks before
-    it proposes, and its latest turn waits on one revision card."""
-    from middleware.db import ConversationTurn, DesignMoveRow
+    """The conversation the example was planned in: one question, then the plan and
+    what it can and can't show."""
+    from middleware.db import ConversationTurn
 
     said = [
         (
@@ -113,33 +281,31 @@ def _example_conversation(created_at: str) -> list:
         ),
         (
             "platform",
-            "That fits a crossover: each developer fixes one bug without AI and "
-            "one with Copilot, so you compare people with themselves and need "
-            "fewer of them. Two choices shape the rest.",
+            "Each developer can fix one bug without AI and one with Copilot. You then "
+            "compare people with themselves and need far fewer of them.",
             [
                 {
-                    "ask": "Who can you recruit?",
-                    "options": ["Professional developers", "CS students", "Both"],
-                },
-                {
-                    "ask": "What should participants work on?",
-                    "options": ["Seeded bugs in code you control", "Real issues"],
-                },
+                    "topic": "people",
+                    "ask": "Who can take part, how many can you get, and how long can "
+                    "each stay?",
+                    "options": [],
+                }
             ],
         ),
         (
             "researcher",
-            "Professional developers, and seeded bugs in a small service. Could we "
-            "run 30 people instead of 24, in case some sessions fail?",
+            f"{PLANNED_PARTICIPANTS} professional developers. They fix seeded bugs in "
+            "a small service.",
             [],
         ),
         (
             "platform",
-            "Yes. Thirty leaves room for a few lost sessions without weakening the "
-            "comparison, as long as you keep the number in each condition order "
-            "even. The Plan tab shows what the change does to the precision you "
-            "can expect.",
-            [],
+            "Everyone fixes two bugs, one with each, and never the same bug twice. "
+            "Half of them start with Copilot, so practice falls on both equally. With "
+            f"{PLANNED_PARTICIPANTS} people this study reliably shows only fairly "
+            "large differences (d = 0.6 or more); a medium one needs 34. If you can’t "
+            "get more, enter the difference you expect under Plan.",
+            [{"topic": "next", "ask": "", "options": ["Plan 34 people"]}],
         ),
     ]
     rows: list = []
@@ -159,34 +325,13 @@ def _example_conversation(created_at: str) -> list:
                 source="llm" if role == "platform" else "",
             )
         )
-    rows.append(
-        DesignMoveRow(
-            id="example-turn-4:t4-m1",
-            study_id=EXAMPLE_STUDY_ID,
-            turn_id="example-turn-4",
-            seq=1,
-            kind="set-plan",
-            target="plan.participants",
-            proposal="Number of participants: 30 participants "
-            f"(was {PLANNED_PARTICIPANTS} participants).",
-            patch={
-                "part": "participants",
-                "plan": {"plannedParticipants": 30},
-                "before": {"plannedParticipants": PLANNED_PARTICIPANTS},
-                "suggested": [],
-                "studyId": EXAMPLE_STUDY_ID,
-            },
-            grounding=[],
-            status="proposed",
-        )
-    )
     return rows
 
 
 @contextmanager
 def _quiet_app_env():
-    """Building the app must not start the corpus import or refresh threads."""
-    patch = {"MIDDLEWARE_CORPUS_BOOTSTRAP": "0", "MIDDLEWARE_REFRESH_INTERVAL_H": ""}
+    """Building the app must not start filling the literature library."""
+    patch = {"MIDDLEWARE_LITERATURE": "0"}
     before = {k: os.environ.get(k) for k in patch}
     os.environ.update(patch)
     try:
@@ -267,7 +412,7 @@ def _session_events(
     interrupted: bool,
 ) -> tuple[list[dict], list[dict], datetime]:
     """One session as (editor payloads, harness payloads, end time)."""
-    from protocol.measures import score_survey
+    from protocol.questionnaires import score_survey
     from protocol.versioning import version_record
 
     minutes = traits["baselineMin"] + rng.gauss(0, 2.5) - 1.0 * block
@@ -463,7 +608,6 @@ def _ok(response):
 def seed_example(settings: Settings | None = None) -> dict:
     """Create the example study once; a second call changes nothing."""
     from middleware.db import (
-        IMPLICIT_PROJECT_ID,
         ProtocolDraftRow,
         Study,
         make_session_factory,
@@ -491,11 +635,7 @@ def seed_example(settings: Settings | None = None) -> dict:
     protocol = example_protocol()
     clock = _Clock()
     with factory() as s:
-        s.add(
-            Study(
-                id=EXAMPLE_STUDY_ID, project_id=IMPLICIT_PROJECT_ID, name=EXAMPLE_TITLE
-            )
-        )
+        s.add(Study(id=EXAMPLE_STUDY_ID, name=EXAMPLE_TITLE))
         s.add(
             ProtocolDraftRow(
                 study_id=EXAMPLE_STUDY_ID,
@@ -507,6 +647,7 @@ def seed_example(settings: Settings | None = None) -> dict:
             )
         )
         s.add_all(_example_conversation(_iso(clock())))
+        s.add_all(_example_literature(_iso(clock())))
         s.commit()
 
     # Local single-user access: the seed is an operator command with the database
@@ -530,16 +671,16 @@ def seed_example(settings: Settings | None = None) -> dict:
                     f"{base}/plan",
                     json={
                         "design": "within-subjects",
-                        "test": "paired-t",
+                        "test": "wilcoxon",
                         "distribution": "normal",
-                        "effect": 0.6,
-                        "sd": 1.0,
+                        "effect": 3.0,  # minutes
+                        "sd": 5.0,
                         "alpha": 0.05,
                         "target_power": 0.8,
                         "dropout": 0.0,
                         "counterbalanced": True,
                         "planned_n": PLANNED_PARTICIPANTS,
-                        "measure_id": "first-green-time",
+                        "measure_id": "E1",
                     },
                 )
             )

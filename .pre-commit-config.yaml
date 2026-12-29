@@ -5,12 +5,9 @@
 # tools run through uv so the versions are the workspace-pinned ones -
 # hooks and CI can never disagree.
 
-# Preserve the deliberately imperfect metric specimens used by tests.
-exclude: ^metrics/corpus/
-
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]

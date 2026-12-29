@@ -1,4 +1,4 @@
-"""Project payloads distinguish a saved or boot protocol from an empty study."""
+"""The study list tells a saved or boot protocol from an empty study."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from threading import Barrier
 
 from fastapi.testclient import TestClient
 from middleware.app import create_app
-from middleware.auth import Identity
 from middleware.settings import Settings
 from pytest import fixture
 
@@ -20,11 +19,9 @@ FROZEN_NOW = datetime(2026, 8, 19, 10, 0, tzinfo=UTC)
 def client(tmp_path, monkeypatch) -> TestClient:
     import middleware.auth as auth_mod
 
-    def _fake_verifier(authorization: str) -> Identity:
+    def _fake_verifier(authorization: str) -> None:
         if not authorization.startswith("Bearer "):
             raise auth_mod.HTTPException(401, "missing bearer token")
-        sub = authorization.removeprefix("Bearer ")
-        return Identity(sub=sub, display_name=sub, mode="token")
 
     monkeypatch.setattr(auth_mod, "verifier_from_settings", lambda _s: _fake_verifier)
     settings = Settings(
@@ -52,23 +49,20 @@ MINIMAL_PROTOCOL = {
 }
 
 
-def test_project_payload_flags_studies_with_a_protocol(client):
-    slug = client.post(
-        "/projects", json={"name": "Lab"}, headers=bearer("alice")
-    ).json()["slug"]
+def test_the_list_flags_studies_with_a_protocol(client):
     bare = client.post(
-        f"/projects/{slug}/studies", json={"name": "Bare"}, headers=bearer("alice")
+        "/studies", json={"name": "Bare"}, headers=bearer("alice")
     ).json()["id"]
     full = client.post(
-        f"/projects/{slug}/studies",
+        "/studies",
         json={"name": "Full", "protocol": MINIMAL_PROTOCOL},
         headers=bearer("alice"),
     ).json()["id"]
 
     def flags() -> dict[str, bool]:
-        res = client.get(f"/projects/{slug}", headers=bearer("alice"))
+        res = client.get("/studies", headers=bearer("alice"))
         assert res.status_code == 200, res.text
-        return {s["id"]: s["hasProtocol"] for s in res.json()["studies"]}
+        return {s["id"]: s["hasProtocol"] for s in res.json()}
 
     # A starting protocol is a draft until it is applied.
     assert flags() == {bare: False, full: False}
@@ -104,20 +98,17 @@ def test_boot_protocol_is_reported_without_a_saved_draft(tmp_path):
         auth="none",
     )
     with TestClient(create_app(settings)) as boot_client:
-        response = boot_client.get("/projects/implicit")
+        response = boot_client.get("/studies")
     assert response.status_code == 200
-    studies = {study["id"]: study for study in response.json()["studies"]}
+    studies = {study["id"]: study for study in response.json()}
     assert studies[study_id]["hasProtocol"] is True
     with make_session_factory(settings.db_url)() as session:
         assert session.get(ProtocolDraftRow, study_id) is None
 
 
 def test_a_study_keeps_the_name_it_was_given(client):
-    slug = client.post(
-        "/projects", json={"name": "Lab"}, headers=bearer("alice")
-    ).json()["slug"]
     made = client.post(
-        f"/projects/{slug}/studies",
+        "/studies",
         json={"name": "ZZ Audit: Copilot (pilot)"},
         headers=bearer("alice"),
     ).json()["id"]
@@ -131,18 +122,15 @@ def test_a_study_keeps_the_name_it_was_given(client):
 
 def test_concurrent_study_names_with_the_same_slug_each_get_a_draft(client):
     headers = bearer("alice")
-    slug = client.post("/projects", json={"name": "Lab"}, headers=headers).json()[
-        "slug"
-    ]
     names = [
         f"Python debugging with the same long starting phrase {i}" for i in range(6)
     ]
     start = Barrier(len(names))
 
     def create(name):
-        start.wait(timeout=5)
+        start.wait(timeout=60)  # deadlock guard; all six threads start at once
         response = client.post(
-            f"/projects/{slug}/studies",
+            "/studies",
             json={"name": name, "protocol": MINIMAL_PROTOCOL},
             headers=headers,
         )

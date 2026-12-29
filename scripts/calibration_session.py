@@ -57,7 +57,7 @@ LABELS = EXPERIMENT / "labels.csv"
 TASK = EXPERIMENT / "task"
 MANIFEST = ROOT / "docs" / "calibration-freeze.json"
 HOOKS_PROTOCOL = ROOT / "protocol" / "examples" / "pilot-study.yaml"
-VSIX = ROOT / "extension" / "tern-1.0.1.vsix"
+VSIX = ROOT / "extension" / "studycode-1.0.0.vsix"
 EXTENSIONS_ROOT = Path.home() / ".vscode" / "extensions"
 
 PROFILE = "ai-use-calibration"
@@ -263,11 +263,11 @@ def transcript_dir(work: Path) -> Path:
 
 
 def installed_instrument(extensions_root: Path | None = None) -> dict[str, str]:
-    """Hash the installed TERN files, including paths, and the source VSIX."""
+    """Hash the installed StudyCode files, including paths, and the source VSIX."""
     root = extensions_root if extensions_root is not None else EXTENSIONS_ROOT
-    folders = sorted(p for p in root.glob("idreesrazak.tern-1.0.1*") if p.is_dir())
+    folders = sorted(p for p in root.glob("idreesrazak.studycode-1.0.0*") if p.is_dir())
     if not folders:
-        raise Refused(f"no installed TERN 1.0.1 in {root}; run setup first")
+        raise Refused(f"no installed StudyCode 1.0.0 in {root}; run setup first")
     digest = hashlib.sha256()
     files = sorted(
         (p for folder in folders for p in folder.rglob("*") if p.is_file()),

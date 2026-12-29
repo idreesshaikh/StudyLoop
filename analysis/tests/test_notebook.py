@@ -154,7 +154,7 @@ def test_notebook_states_how_many_sessions_were_excluded_and_never_opens_one():
     text = "\n".join(c["source"] for c in nb["cells"])
     total = len({r["sessionId"] for r in rows})
     assert f"Sessions analysed: {total - 1} of {total}" in text
-    assert "excluded from confirmatory analysis: 1" in text
+    assert "left out of the analysis: 1" in text
     # The timeline example must start from an analysed session, not the pilot.
     assert "dataset.analysis_rows[0]" in text
     assert 'dataset.rows[0]["sessionId"]' not in text

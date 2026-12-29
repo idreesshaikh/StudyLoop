@@ -1,142 +1,127 @@
-"""A test double for the language model the design chat needs.
+"""A test double for the language model behind the design conversation.
 
-It answers in the JSON shape :mod:`middleware.study_plan` asks for. ``plausible``
-behaves like a competent, compliant model: while any part of the plan is open it
-drafts the whole plan, and otherwise it answers without proposing anything.
+The conversation asks a model for three things: to note what a message says, to fill in
+the parts the researcher left open, and to word the reply
+(:mod:`middleware.design_dialogue`). :class:`Model` answers each from a script.
+:func:`plausible` hears a whole plan while there is none, and nothing new after that.
 """
 
 from __future__ import annotations
 
 import json
 import urllib.error
-from collections.abc import Callable, Iterable
 
-from middleware import assistant
+from middleware import assistant, design_dialogue
 
-Reply = dict
-
-PLAN = {
-    "title": "AI assistance on maintenance tasks",
-    "researchQuestions": [
-        "Does an AI assistant change how long developers take to finish "
-        "maintenance tasks?",
-        "Does an AI assistant change developers' perceived workload?",
-    ],
-    "design": "within-subjects",
+#: What a message can say, in the form :func:`design_dialogue.understand` returns.
+HEARD = {
+    "goal": "Does an AI assistant change how long developers take to finish "
+    "maintenance tasks?",
     "conditions": ["ai-assisted", "unassisted"],
-    "participantDescription": "Professional developers",
-    "plannedParticipants": 12,
-    "taskDescription": "Complete maintenance tasks in a small Python service.",
-    "sessionMinutes": 45,
-    "measureIds": ["E1", "S8"],
+    "comparison": "same people",
+    "who": "Professional developers",
+    "people": 12,
+    "minutes": 60,
+    "tasks": [
+        {
+            "title": "Billing module",
+            "description": "Fix two reported bugs in the billing module of a service.",
+            "minutes": 20,
+        },
+        {
+            "title": "Booking module",
+            "description": "Fix two reported bugs in the booking module of a service.",
+            "minutes": 20,
+        },
+    ],
+    "measures": ["E1", "S8"],
+    "title": "AI assistance on maintenance tasks",
+    "search": "developers trust AI code assistants",
 }
 
-_NOT_A_CHAT_TURN = {"text": "", "moves": []}
+#: What the model fills in where nobody decided.
+SUGGESTED = {
+    "title": "AI assistance on maintenance tasks",
+    "researchQuestions": [
+        "Do developers finish maintenance tasks faster with an AI assistant than "
+        "without one?"
+    ],
+    "conditions": ["ai-assisted", "unassisted"],
+    "participantDescription": "Professional developers",
+    "tasks": HEARD["tasks"],
+    "measures": {"ids": ["E1"], "questions": []},
+}
 
 
-def _is_chat_turn(body: dict) -> bool:
-    return "<researcher_message>" in body["messages"][-1]["content"]
+def job(body: dict) -> str:
+    """Which of the three things a request asks for."""
+    system = body["messages"][0]["content"]
+    if system == design_dialogue._UNDERSTAND:
+        return "understand"
+    return "suggest" if system == design_dialogue._SUGGEST else "say"
 
 
-def _provider(handler: Callable[[dict], Reply], captured: list | None = None):
-    def post(url, body, headers):
-        if captured is not None:
-            captured.append(body)
-        reply = handler(body) if _is_chat_turn(body) else _NOT_A_CHAT_TURN
-        return {"choices": [{"message": {"content": json.dumps(reply)}}]}
+class Model(assistant.ChatProvider):
+    """Answers in order from ``hears`` and ``says``, repeating the last of each. An
+    exception in either is raised, a function gets the prompt, and a text is sent as
+    it is."""
 
-    return assistant.MistralProvider("test-key", post=post)
+    def __init__(self, hears=(), says=("Noted.",), suggests=None):
+        super().__init__("test-key", post=self._post, stream=self._stream)
+        self.hears = [hears] if isinstance(hears, dict) else list(hears) or [{}]
+        self.says = [says] if isinstance(says, str) else list(says)
+        self.suggests = SUGGESTED if suggests is None else suggests
+        self.bodies: list[dict] = []
 
+    def asked(self, name: str) -> list[str]:
+        """The prompts of one job, in order."""
+        return [
+            body["messages"][-1]["content"] for body in self.bodies if job(body) == name
+        ]
 
-def draft(
-    reply: str = "Here is a plan to react to.",
-    *,
-    sources: dict | None = None,
-    **overrides,
-) -> Reply:
-    """A reply that proposes the whole plan, with ``overrides`` applied and
-    ``sources`` citing retrieved papers by id."""
-    return {
-        "reply": reply,
-        "questions": [],
-        "changes": {**PLAN, **overrides},
-        "why": {"plannedParticipants": "A crossover needs fewer people."},
-        "caution": "Order effects can remain after counterbalancing.",
-        "sources": sources or {},
-    }
+    def _answer(self, body: dict) -> str:
+        self.bodies.append(body)
+        name = job(body)
+        if name == "suggest":
+            return json.dumps(
+                {
+                    part: {"value": value, "why": "It fits what you said."}
+                    for part, value in self.suggests.items()
+                }
+            )
+        script = self.hears if name == "understand" else self.says
+        reply = script[min(len(self.asked(name)), len(script)) - 1]
+        if isinstance(reply, Exception):
+            raise reply
+        if callable(reply):
+            reply = reply(body["messages"][-1]["content"])
+        return reply if isinstance(reply, str) else json.dumps(reply)
 
+    def _post(self, url, body, headers):
+        return {"choices": [{"message": {"content": self._answer(body)}}]}
 
-def talk(reply: str, *questions: str, **changes) -> Reply:
-    """A reply that talks, asks and proposes only ``changes``."""
-    return {
-        "reply": reply,
-        "questions": [{"ask": q, "options": []} for q in questions],
-        "changes": changes,
-    }
-
-
-def always(reply: Reply, captured: list | None = None):
-    """A model that gives the same reply to every chat turn."""
-    return _provider(lambda _body: reply, captured)
-
-
-def in_turn(replies: Iterable[Reply], captured: list | None = None):
-    """A model that gives each reply once, in order, then repeats the last."""
-    queue = list(replies)
-    assert queue, "in_turn needs at least one reply"
-    state = {"i": 0}
-
-    def handler(_body: dict) -> Reply:
-        reply = queue[min(state["i"], len(queue) - 1)]
-        state["i"] += 1
-        return reply
-
-    return _provider(handler, captured)
+    def _stream(self, url, body, headers):
+        text = self._answer(body)
+        yield from (text[i : i + 7] for i in range(0, len(text), 7))
 
 
-def silent(captured: list | None = None):
-    """A model that replies with prose and proposes nothing."""
-    return always(talk("Noted."), captured)
+def plausible(**changes) -> Model:
+    """Hears a whole plan, with ``changes``, in a study that has none yet."""
+
+    def hears(prompt: str) -> dict:
+        return {**HEARD, **changes} if "Still open: goal" in prompt else {}
+
+    return Model([hears], "Here is a plan to react to.")
 
 
-def plausible(captured: list | None = None, plan: dict | None = None):
-    """Drafts the plan while any part of it is open; otherwise just answers."""
-
-    def handler(body: dict) -> Reply:
-        prompt = body["messages"][-1]["content"]
-        state = prompt.split("</study_state>", 1)[0]
-        if "[open]" in state and "chose answers only" not in prompt:
-            return draft(**(plan or {}))
-        return talk("The plan already covers that.")
-
-    return _provider(handler, captured)
-
-
-def outage():
+def outage() -> Model:
     """A configured provider that fails on every call."""
-
-    class _Raises:
-        model = "test"
-        api_key = "k"
-        base_url = "https://example.invalid/chat/completions"
-
-        def post(self, *a, **k):
-            raise TimeoutError("simulated provider outage")
-
-    return _Raises()
+    return Model([TimeoutError("simulated provider outage")])
 
 
-def rejected_key():
-    """A configured provider that refuses the credential, counting its calls."""
-
-    class _Rejects:
-        model = "test"
-        api_key = "k"
-        base_url = "https://example.invalid/chat/completions"
-        calls = 0
-
-        def post(self, *a, **k):
-            self.calls += 1
-            raise urllib.error.HTTPError(self.base_url, 401, "Unauthorized", {}, None)
-
-    return _Rejects()
+def rejected_key() -> Model:
+    """A configured provider that refuses the credential."""
+    refused = urllib.error.HTTPError(
+        "https://example.invalid", 401, "Unauthorized", {}, None
+    )
+    return Model([refused])

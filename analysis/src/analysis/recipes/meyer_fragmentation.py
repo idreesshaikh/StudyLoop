@@ -1,20 +1,26 @@
 """
 meyer-fragmentation (RQ-P3): work fragmentation as a recipe - the second published-paper
-replication (FR-ANA-5).
+replication.
 """
 
 from __future__ import annotations
 
 import pandas as pd
 
-from analysis import figures, stats
+from analysis import figures
 from analysis.core import RecipeResult, recipe
 from analysis.dataset import Dataset
-from analysis.recipes._common import compare_or_describe
+from analysis.recipes._common import (
+    UNIT_METHODS,
+    compare_or_describe,
+    correlate_people,
+    more_methods,
+    per_hour,
+)
 
 METHODS = (
-    "Small untied samples use exact tests; ties/large samples use "
-    "the asymptotic approximation with tie correction. "
+    "Small samples use exact tests, with ties too; larger ones the "
+    "asymptotic approximation with tie correction. "
     "Replication of Meyer et al. (IEEE TSE 43(12), 2017, DOI "
     "10.1109/TSE.2017.2656886) at session scale. A switch is a change of "
     "file in consecutive file-bearing `editor_focus` events (instrument- "
@@ -22,13 +28,13 @@ METHODS = (
     "switches per hour over the session event span (an upper bound on "
     "active time - the paper's active-window denominators arrive with "
     "idle-corrected denominators) and focus-segment durations (minutes "
-    "between consecutive switches). Conditions compared with the "
-    "Wilcoxon signed-rank on per-participant means (paired) or exact "
-    "Mann-Whitney U with Cliff's delta (unpaired). Where the paper "
-    "correlates switching with experience-sampled perceived productivity, "
-    "the pilot correlates switch rate with the session's mean fatigue "
-    "response (Spearman) - an explicit stand-in, reported as such. "
-    "Per-cell n everywhere; pilot n is hypothesis-generating."
+    "between consecutive switches). Conditions are compared with the "
+    "two-sided Wilcoxon signed-rank test (rank-biserial correlation) for the "
+    "same people or the Mann-Whitney U test (Cliff's delta) for separate "
+    "groups. Where the paper correlates switching with experience-sampled "
+    "perceived productivity, this recipe correlates switch rate with fatigue "
+    "(Spearman, over people: each person's mean over the sessions that have "
+    "both, pooled over conditions), an explicit stand-in." + UNIT_METHODS
 )
 
 
@@ -82,9 +88,9 @@ def run(dataset: Dataset) -> RecipeResult:
         on="sessionId",
         how="left",
     ).fillna({"switches": 0})
-    per_session["switchesPerHour"] = per_session["switches"] / (
-        per_session["durationMinutes"] / 60
-    ).clip(lower=1e-9)
+    per_session["switchesPerHour"] = per_hour(
+        per_session["switches"], per_session["durationMinutes"]
+    )
 
     rate_test, rate_cells, rate_sentence = compare_or_describe(
         per_session, "switchesPerHour", dataset
@@ -96,12 +102,13 @@ def run(dataset: Dataset) -> RecipeResult:
         "rate_per_condition": rate_cells,
     }
     if rate_test:
-        tables["rate_test"] = pd.DataFrame([rate_test.row()])
+        tables["rate_test"] = pd.DataFrame(rate_test.rows())
 
     segments = pd.DataFrame(
         segment_rows,
         columns=["sessionId", "participantId", "condition", "segmentMinutes"],
     )
+    seg_test = None
     if len(segments):
         seg_test, seg_cells, seg_sentence = compare_or_describe(
             segments, "segmentMinutes", dataset
@@ -109,7 +116,7 @@ def run(dataset: Dataset) -> RecipeResult:
         tables["segments"] = segments
         tables["segment_per_condition"] = seg_cells
         if seg_test:
-            tables["segment_test"] = pd.DataFrame([seg_test.row()])
+            tables["segment_test"] = pd.DataFrame(seg_test.rows())
         sentences.append(f"Focus segments: {seg_sentence}")
     else:
         sentences.append(
@@ -120,14 +127,10 @@ def run(dataset: Dataset) -> RecipeResult:
 
     fatigue = dataset.of_type("fatigue_response")
     if not fatigue.empty:
-        f_mean = fatigue.groupby("sessionId")["score"].mean().rename("fatigueMean")
-        joined = per_session.join(f_mean, on="sessionId").dropna(subset=["fatigueMean"])
-        if len(joined) >= 3:
-            t = stats.spearman(
-                joined["switchesPerHour"].tolist(),
-                joined["fatigueMean"].tolist(),
-                "sessions",
-            )
+        t, pairs = correlate_people(
+            pd.concat([per_session, fatigue]), "switchesPerHour", "value"
+        )
+        if t:
             tables["rate_vs_fatigue_test"] = pd.DataFrame([t.row()])
             sentences.append(
                 "Switch rate vs mean fatigue (paper's perceived-productivity "
@@ -135,8 +138,8 @@ def run(dataset: Dataset) -> RecipeResult:
             )
         else:
             sentences.append(
-                "Switch-rate-vs-fatigue correlation needs >= 3 sessions with "
-                f"both measures (have {len(joined)})."
+                "Switch rate vs fatigue: no correlation, it needs at least 3 people "
+                f"with both measures in the same session (there are {len(pairs)})."
             )
 
     figs = {
@@ -162,7 +165,6 @@ def run(dataset: Dataset) -> RecipeResult:
     return RecipeResult(
         tables=tables,
         figures=figs,
-        summary="Work fragmentation. "
-        + " ".join(sentences),
-        methods=METHODS,
+        summary="Work fragmentation. " + " ".join(sentences),
+        methods=METHODS + more_methods(rate_test, seg_test),
     )

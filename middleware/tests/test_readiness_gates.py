@@ -13,9 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 def verifier(monkeypatch):
-    spec = importlib.util.spec_from_file_location(
-        "check_demo", ROOT / "scripts/check_demo.py"
-    )
+    spec = importlib.util.spec_from_file_location("verify", ROOT / "scripts/verify.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "_output", lambda _args: "test-version")
@@ -28,7 +26,7 @@ def test_interrupted_first_check_invalidates_an_old_success(
 ):
     report = tmp_path / "report.json"
     report.write_text(json.dumps({"complete": True, "passed": True}))
-    monkeypatch.setattr(sys, "argv", ["check_demo", "--artifacts", str(tmp_path)])
+    monkeypatch.setattr(sys, "argv", ["verify", "--artifacts", str(tmp_path)])
 
     def interrupted(*_args, **_kwargs):
         raise KeyboardInterrupt
@@ -45,7 +43,7 @@ def test_interrupted_first_check_invalidates_an_old_success(
 def test_failed_gate_cannot_be_hidden_by_later_successes(
     verifier, tmp_path, monkeypatch, missing_executable
 ):
-    monkeypatch.setattr(sys, "argv", ["check_demo", "--artifacts", str(tmp_path)])
+    monkeypatch.setattr(sys, "argv", ["verify", "--artifacts", str(tmp_path)])
     calls = []
 
     def run(command, **kwargs):
@@ -62,3 +60,15 @@ def test_failed_gate_cannot_be_hidden_by_later_successes(
     assert len(saved["checks"]) == 7
     assert saved["checks"][0]["returncode"] == (127 if missing_executable else 1)
     assert all(row["returncode"] == 0 for row in saved["checks"][1:])
+
+
+def test_a_missing_tool_is_recorded_as_unavailable(monkeypatch):
+    spec = importlib.util.spec_from_file_location("verify", ROOT / "scripts/verify.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def run(*_args, **_kwargs):
+        raise FileNotFoundError("synthetic missing node")
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    assert module._output(["node", "--version"]) == "unavailable"

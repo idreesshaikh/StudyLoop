@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import os
+import textwrap
+
 import matplotlib
 
-matplotlib.use("Agg")
+if "MPLBACKEND" not in os.environ:  # a notebook sets its own, which shows the figures
+    matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
+from matplotlib.ticker import PercentFormatter
 
 from analysis.dataset import Dataset
 
@@ -60,6 +65,19 @@ def new_axes(
     return fig, ax
 
 
+def with_room(low: float, high: float) -> tuple[float, float]:
+    """The ends of an axis, so that a dot at either is drawn whole."""
+    room = 0.03 * (high - low)
+    return low - room, high + room
+
+
+def from_zero(ax: plt.Axes) -> None:
+    """Zero on the value axis, for an honest scale, and room for the highest dot."""
+    lo, hi = ax.get_ylim()
+    lo = min(0, lo)
+    ax.set_ylim(lo, hi + 0.04 * (hi - lo))
+
+
 def strip_by_condition(
     df: pd.DataFrame,
     value: str,
@@ -107,8 +125,7 @@ def strip_by_condition(
             for c in conditions
         ]
     )
-    lo, hi = ax.get_ylim()
-    ax.set_ylim(min(0, lo), hi)
+    from_zero(ax)
     fig.tight_layout()
     return fig
 
@@ -182,71 +199,6 @@ def session_timeline(
     return fig
 
 
-def box_by_condition(
-    df: pd.DataFrame,
-    value: str,
-    conditions: list[str],
-    title: str,
-    ylabel: str,
-    xlabel: str = "condition",
-) -> Figure:
-    """
-    Box-and-whisker per condition, every observation overlaid as jittered points (the
-    strip + box hybrid).
-    """
-    colors = condition_colors(conditions)
-    fig, ax = new_axes(title, xlabel, ylabel)
-    rng = np.random.default_rng(1)
-    positions = list(range(len(conditions)))
-    for i, cond in enumerate(conditions):
-        vals = pd.to_numeric(
-            df.loc[df["condition"] == cond, value], errors="coerce"
-        ).dropna()
-        ax.boxplot(
-            vals,
-            positions=[i],
-            widths=0.4,
-            patch_artist=True,
-            boxprops={
-                "facecolor": colors[cond],
-                "alpha": 0.25,
-                "edgecolor": colors[cond],
-                "linewidth": 0.8,
-            },
-            medianprops={"color": colors[cond], "linewidth": 1.5},
-            whiskerprops={"color": colors[cond], "linewidth": 0.8},
-            capprops={"color": colors[cond], "linewidth": 0.8},
-            flierprops={
-                "marker": "o",
-                "markersize": 4,
-                "markerfacecolor": colors[cond],
-                "markeredgecolor": colors[cond],
-                "alpha": 0.5,
-            },
-            showfliers=False,
-            zorder=2,
-        )
-        x = i + rng.uniform(-0.14, 0.14, size=len(vals))
-        ax.scatter(
-            x,
-            vals,
-            s=22,
-            color=colors[cond],
-            edgecolors=SURFACE,
-            linewidths=0.8,
-            zorder=3,
-            alpha=0.7,
-        )
-    ax.set_xticks(positions)
-    ax.set_xticklabels(
-        [f"{c}\nn={int((df['condition'] == c).sum())}" for c in conditions]
-    )
-    lo, hi = ax.get_ylim()
-    ax.set_ylim(min(0, lo), hi)
-    fig.tight_layout()
-    return fig
-
-
 def grouped_bar_proportion(
     df: pd.DataFrame,
     outcome_col: str,
@@ -257,14 +209,14 @@ def grouped_bar_proportion(
 ) -> Figure:
     """Grouped bar chart for binary outcome proportions per condition."""
     colors = condition_colors(conditions)
-    fig, ax = new_axes(title, xlabel, ylabel, figsize=(4.2, 4.2))
+    width = 2.6 + 1.3 * len(conditions)
+    fig, ax = new_axes(title, xlabel, ylabel, figsize=(width, 4.2))
     props = {}
     for i, cond in enumerate(conditions):
         subset = df[df["condition"] == cond]
         n = len(subset)
-        passed = int(subset[outcome_col].sum()) if outcome_col in subset.columns else 0
-        p = passed / n if n > 0 else 0.0
-        props[cond] = (p, n, passed)
+        p = float(subset[outcome_col].mean()) if n else 0.0
+        props[cond] = (p, n)
         ax.bar(
             i,
             p,
@@ -275,8 +227,9 @@ def grouped_bar_proportion(
             zorder=3,
         )
     ax.set_xticks(range(len(conditions)))
-    ax.set_xticklabels([f"{c}\nn={props[c][1]}" for c in conditions])
+    ax.set_xticklabels([f"{textwrap.fill(c, 18)}\nn={props[c][1]}" for c in conditions])
     ax.set_ylim(0, 1)
+    ax.yaxis.set_major_formatter(PercentFormatter(1))
     fig.tight_layout()
     return fig
 
@@ -286,15 +239,18 @@ def scatter_fit(
     x_col: str,
     y_col: str,
     label: str,
-    title: str,
+    title: str = "",
     xlabel: str = "",
     ylabel: str = "",
+    x_ends: tuple[float, float] | None = None,
+    y_ends: tuple[float, float] | None = None,
 ) -> Figure:
     """
     Scatter plot of complete, finite observation pairs with a descriptive OLS line.
-    Non-numeric values are excluded by row; no confidence interval is implied.
+    Non-numeric values are excluded by row; no confidence interval is implied. The ends
+    are the lowest and the highest value there can be.
     """
-    fig, ax = new_axes(title, xlabel or x_col, ylabel or y_col)
+    fig, ax = new_axes(title, "", ylabel or y_col)
     pairs = (
         pd.DataFrame(
             {
@@ -307,6 +263,7 @@ def scatter_fit(
     )
     x, y = pairs["x"].to_numpy(), pairs["y"].to_numpy()
     n = len(pairs)
+    ax.set_xlabel(f"{xlabel or x_col}\nn={n} {label}")
     if n:
         ax.scatter(
             x,
@@ -325,7 +282,7 @@ def scatter_fit(
         x_sorted = np.sort(x)
         y_fit = poly.polyval(x_sorted, coeffs)
         ax.plot(x_sorted, y_fit, color=INK, linewidth=1.5, zorder=4)
-        ax.set_xlim(x.min(), x.max())
+        ax.set_xlim(with_room(x.min(), x.max()))
     else:
         ax.text(
             0.5,
@@ -335,56 +292,71 @@ def scatter_fit(
             ha="center",
             va="center",
         )
-    lo, hi = ax.get_ylim()
-    ax.set_ylim(min(0, lo), hi)
-    n_text = f"n = {n} {label}"
-    ax.text(
-        0.97,
-        0.05,
-        n_text,
-        transform=ax.transAxes,
-        fontsize=7,
-        color=MUTED,
-        ha="right",
-        va="bottom",
-    )
+    if x_ends:
+        ax.set_xlim(with_room(*x_ends))
+    if y_ends:
+        ax.set_ylim(with_room(*y_ends))
+    else:
+        from_zero(ax)
     fig.tight_layout()
     return fig
 
 
-def paired_dots(
-    wide: pd.DataFrame, conditions: tuple[str, str], title: str, ylabel: str
+def by_person(
+    wide: pd.DataFrame,
+    ylabel: str,
+    joined: bool,
+    factors: list[list[str]] | None = None,
+    ends: tuple[float, float] | None = None,
 ) -> Figure:
     """
-    Within-subjects paired plot: one line per participant across the two condition
-    columns of ``wide`` (index = participantId).
+    A dot per person in each condition, the columns of ``wide``, and a bar at the
+    median. ``joined`` draws a line through each person's dots. With two factors the
+    levels of the first stand side by side, once for each level of the second. ``ends``
+    are the lowest and the highest value there can be.
     """
-    colors = condition_colors(list(conditions))
-    fig, ax = new_axes(title, "condition", ylabel, figsize=(4.6, 4.2))
-    for pid, row in wide.iterrows():
-        ys = [row.get(conditions[0]), row.get(conditions[1])]
-        ax.plot([0, 1], ys, color=BASELINE, linewidth=1, zorder=2)
-        ax.annotate(
-            str(pid),
-            (1.02, ys[1]) if pd.notna(ys[1]) else (0.02, ys[0]),
-            fontsize=7,
-            color=MUTED,
-        )
+    groups, colors = [list(wide.columns)], condition_colors(list(wide.columns))
+    if factors:
+        first, second = factors
+        groups = [[f"{a} + {b}" for a in first] for b in second]
+        level = condition_colors(first)
+        colors = {f"{a} + {b}": level[a] for a in first for b in second}
+    conditions = [c for group in groups for c in group]
+    fig, ax = new_axes("", "", ylabel, figsize=(2.6 + 1.3 * len(conditions), 4.2))
+    rng = np.random.default_rng(0)
+    for group in groups if joined else []:
+        places = [conditions.index(c) for c in group]
+        for row in wide[group].itertuples(index=False):
+            ax.plot(places, row, color=BASELINE, linewidth=0.8, zorder=2)
     for i, cond in enumerate(conditions):
-        vals = wide[cond].dropna()
+        values = wide[cond].dropna()
+        spread = 0 if joined else 0.12
         ax.scatter(
-            [i] * len(vals),
-            vals,
-            s=30,
+            i + rng.uniform(-spread, spread, size=len(values)),
+            values,
+            s=26,
             color=colors[cond],
             edgecolors=SURFACE,
             linewidths=1.2,
             zorder=3,
         )
-    ax.set_xticks([0, 1])
-    ax.set_xticklabels([f"{c}\nn={wide[c].notna().sum()}" for c in conditions])
-    ax.set_xlim(-0.35, 1.45)
-    lo, hi = ax.get_ylim()
-    ax.set_ylim(min(0, lo), hi)
+        if len(values):
+            ax.hlines(
+                values.median(),
+                i - 0.2,
+                i + 0.2,
+                color=colors[cond],
+                linewidth=2,
+                zorder=4,
+            )
+    ax.set_xticks(range(len(conditions)))
+    ax.set_xticklabels(
+        [f"{textwrap.fill(c, 18)}\nn={wide[c].count()}" for c in conditions]
+    )
+    ax.set_xlim(-0.5, len(conditions) - 0.5)
+    if ends:
+        ax.set_ylim(with_room(*ends))
+    else:
+        from_zero(ax)
     fig.tight_layout()
     return fig

@@ -8,9 +8,9 @@ import json
 import re
 from importlib import resources
 
-from protocol.measures import shipped_instruments
+from protocol.measures import BEFORE, shipped_instruments
 
-CATALOG_VERSION = "1.0"
+CATALOG_VERSION = "1.3"
 
 
 def measure_catalog() -> list[dict]:
@@ -31,22 +31,46 @@ def catalog_entry(ident: str) -> dict | None:
     return next((row for row in measure_catalog() if row["id"] == ident), None)
 
 
+def recorders_for(measure_ids, declared=()) -> list[str]:
+    """The StudyGaze recorders these catalog measures are computed from, besides those
+    ``declared``. One of a measure's ``orRecorders`` does instead of its own."""
+    chosen, declared = set(measure_ids), set(declared)
+    return list(
+        dict.fromkeys(
+            name
+            for row in measure_catalog()
+            if row["id"] in chosen and not declared & set(row.get("orRecorders", []))
+            for name in row.get("recorders", [])
+            if name not in declared
+        )
+    )
+
+
 def _words(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def suggest_measures(text: str, design: str, *, top_k: int = 3) -> dict:
+def suggest_measures(
+    text: str, design: str, *, top_k: int = 3, typed: bool = False
+) -> dict:
+    """Measures named in ``text``; ``typed`` also finds names it starts a word of."""
     phrase = _words(text)
+    typed = typed and len(phrase) > 2
     suggestions = []
     for row in measure_catalog():
-        if row["id"] == "E1" and any(
+        if row["id"] in ("E1", "E14") and any(
             f" {cue} " in f" {phrase} "
             for cue in ("perceived", "perception", "felt", "self reported")
         ):
             continue
         aliases = [_words(alias) for alias in [row["construct"], *row["aliases"]]]
         matches = [
-            alias for alias in aliases if alias and f" {alias} " in f" {phrase} "
+            alias
+            for alias in aliases
+            if alias
+            and (
+                f" {alias} " in f" {phrase} " or (typed and f" {phrase}" in f" {alias}")
+            )
         ]
         if not matches:
             continue
@@ -78,6 +102,7 @@ def apply_catalog_measures(protocol: dict) -> list[str]:
     ):
         return []
     draft = copy.deepcopy(protocol)
+    questions = [row.get("id") for row in draft.get("researchQuestions", [])]
     design = draft.get("participants", {}).get("design")
     catalog = measure_catalog()
     by_id = {row["id"]: row for row in catalog}
@@ -115,12 +140,16 @@ def apply_catalog_measures(protocol: dict) -> list[str]:
             )
             continue
         instrument = entry["instrument"]
-        if instruments.get(instrument, {}).get("enabled") is False:
+        recorders = entry.get("recorders", [])
+        if not recorders and instruments.get(instrument, {}).get("enabled") is False:
             problems.append(
                 f"{entry['construct']} requires {instrument}, which is disabled."
             )
             continue
-        if instrument in surveys:
+        if recorders:
+            declared = instruments.setdefault("recorders", [])
+            declared.extend(recorders_for([entry["id"]], declared))
+        elif instrument in surveys:
             declared = instruments.setdefault("surveys", [])
             if not any(row["id"] == instrument for row in declared):
                 declared.append(copy.deepcopy(surveys[instrument]))
@@ -146,7 +175,7 @@ def apply_catalog_measures(protocol: dict) -> list[str]:
             )
         elif instrument == "tern" and "tern" not in instruments:
             problems.append(
-                "Editor outcomes require a declared TERN capture configuration."
+                "Editor outcomes require a declared StudyCode capture configuration."
             )
             continue
         if entry["id"] == "S10":
@@ -157,7 +186,8 @@ def apply_catalog_measures(protocol: dict) -> list[str]:
             }
             continue
         fields = entry["fields"]
-        if instrument in surveys and surveys[instrument].get("timing") == "pre-task":
+        asked = instruments.get("surveys") or []
+        if any(s["id"] == instrument and s["timing"] in BEFORE for s in asked):
             fields = [
                 field.replace("survey_response.", "pre_task_covariate.", 1)
                 if field.startswith("survey_response.")
@@ -172,10 +202,14 @@ def apply_catalog_measures(protocol: dict) -> list[str]:
             "analysisRecipe": recipe,
             "version": CATALOG_VERSION,
         }
+        rq = value.get("rq") if isinstance(value, dict) else None
+        if rq in questions:
+            measure["rq"] = rq
+        else:
+            rq = next(iter(questions), "RQ-1")
         if not any(row.get("id") == measure["id"] for row in outcomes):
             outcomes.append(measure)
         plan = draft.setdefault("analysisPlan", [])
-        rq = next(iter(draft.get("researchQuestions", [])), {}).get("id", "RQ-1")
         entry_plan = next((row for row in plan if row["rq"] == rq), None)
         if entry_plan is None:
             entry_plan = {"rq": rq, "recipes": []}
@@ -184,8 +218,14 @@ def apply_catalog_measures(protocol: dict) -> list[str]:
             entry_plan["recipes"].append(recipe)
     if problems:
         return list(dict.fromkeys(problems))
+    draft.get("analysisPlan", []).sort(
+        key=lambda row: questions.index(row["rq"]) if row["rq"] in questions else 99
+    )
+    needed = 7 if instruments.get("recorders") else 6
     draft.update(
-        protocolVersion=6, measureSetVersion=CATALOG_VERSION, measures=outcomes
+        protocolVersion=max(needed, int(draft.get("protocolVersion") or 0)),
+        measureSetVersion=CATALOG_VERSION,
+        measures=outcomes,
     )
     protocol.clear()
     protocol.update(draft)

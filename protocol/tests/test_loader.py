@@ -65,7 +65,7 @@ def test_uncovered_rq_is_reported(pilot_doc, write_protocol):
 
 def test_a_protocol_declaring_tern_behavior_validates(pilot_doc, write_protocol):
     """
-    The TERN extension documents a ``tern.behavior.*`` block, but the schema's
+    The StudyCode extension documents a ``tern.behavior.*`` block, but the schema's
     ``instruments.tern`` used to declare ``additionalProperties: false`` without
     listing ``behavior``, so a protocol that set it failed validation. It must now
     validate.
@@ -79,3 +79,34 @@ def test_a_protocol_declaring_tern_behavior_validates(pilot_doc, write_protocol)
     }
     protocol = load_protocol(write_protocol(pilot_doc))
     assert protocol["instruments"]["tern"]["behavior"]["captureAiLifecycle"] is True
+
+
+@pytest.mark.parametrize("minutes", [1, 240, 1440])
+def test_protocol_accepts_long_sessions_up_to_a_day(pilot_doc, write_protocol, minutes):
+    pilot_doc["session"]["durationMinutes"] = minutes
+    pilot_doc["instruments"]["tern"]["session"]["durationMinutes"] = minutes
+    protocol = load_protocol(write_protocol(pilot_doc))
+    assert protocol["session"]["durationMinutes"] == minutes
+
+
+@pytest.mark.parametrize("minutes", [0, 1441])
+def test_protocol_rejects_out_of_range_session_lengths(
+    pilot_doc, write_protocol, minutes
+):
+    pilot_doc["session"]["durationMinutes"] = minutes
+    pilot_doc["instruments"]["tern"]["session"]["durationMinutes"] = minutes
+    with pytest.raises(ProtocolError, match="durationMinutes"):
+        load_protocol(write_protocol(pilot_doc))
+
+
+@pytest.mark.parametrize("minutes,valid", [(1440, True), (1441, False)])
+def test_protocol_task_minutes_have_the_same_day_ceiling(
+    pilot_doc, write_protocol, minutes, valid
+):
+    pilot_doc["tasks"] = [{"id": "full-day", "title": "Long task", "minutes": minutes}]
+    if valid:
+        protocol = load_protocol(write_protocol(pilot_doc))
+        assert protocol["tasks"][0]["minutes"] == minutes
+    else:
+        with pytest.raises(ProtocolError, match="minutes"):
+            load_protocol(write_protocol(pilot_doc))

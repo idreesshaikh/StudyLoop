@@ -1,9 +1,12 @@
-"""How ``MIDDLEWARE_DB`` resolves to a database."""
+"""How ``MIDDLEWARE_DB`` resolves to a database, and how that database is written to."""
 
 from __future__ import annotations
 
 import pytest
+from middleware.db import Study, insert
 from middleware.settings import Settings
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 
 @pytest.fixture(autouse=True)
@@ -43,3 +46,18 @@ def test_the_default_is_a_relative_file_under_the_data_directory(monkeypatch):
 def test_the_sample_configuration_binds_to_loopback(monkeypatch):
     monkeypatch.setenv("MIDDLEWARE_HOST", "127.0.0.1")
     assert Settings().host == "127.0.0.1"
+
+
+@pytest.mark.parametrize("url", ["sqlite://", "postgresql+psycopg://nobody@nowhere/x"])
+def test_an_insert_is_written_for_the_database_in_use(url):
+    """Compiled only: nothing connects."""
+    with Session(create_engine(url)) as s:
+        stmt = (
+            insert(s, Study)
+            .values(id="a", updated_at="")
+            .on_conflict_do_nothing(index_elements=["id"])
+            .returning(Study.id)
+        )
+        said = str(stmt.compile(s.get_bind()))
+        assert type(stmt).__module__.split(".")[2] == s.get_bind().dialect.name
+    assert "ON CONFLICT (id) DO NOTHING RETURNING" in said

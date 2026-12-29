@@ -6,23 +6,27 @@ import hashlib
 import json
 from pathlib import Path
 
+from protocol.conduct import EXAMPLE_NOTE
+from protocol.design_card import design_name
+from protocol.versioning import studyloop_version
+
 import analysis.recipes  # noqa: F401 - registers the built-in recipes
 from analysis.core import REGISTRY
 from analysis.dataset import Dataset
-from analysis.prescribe import design_shapes, prescribe, shape_to_recipe_id
+from analysis.planned import planned_analyses
 
 _COLUMN_MEANINGS: dict[str, str] = {
     "sessionId": "the session this row belongs to; joins the timeline",
     "taskId": "the protocol task assigned to this session",
-    "participantId": "anonymized participant id (P01, P02, ...)",
+    "participantId": "participant number (P01, P02, ...) in place of a name",
     "condition": "the condition this session ran under",
-    "pilot": "researcher-tagged pilot session; excluded from confirmatory analysis",
+    "pilot": "researcher-tagged pilot session; left out of the analysis",
     "inclusionDecision": "researcher decision: include, exclude or undecided",
     "schemaVersion": "producer row schema version",
     "ts": "UTC timestamp (ISO-8601, millisecond precision)",
-    "type": "event type  -  what the row records",
+    "type": "event type: what the row records",
     "seq": "per-session sequence number on the producer's stream",
-    "source": "producer stream (tern, agent-capture, task-harness, metrics, ...)",
+    "source": "what sent the row, such as tern (StudyCode) or metrics",
     "metricId": "stable metric-row identity used for idempotent replay",
     "metricRunId": "one end-of-session metrics execution",
     "metricRunStatus": (
@@ -32,9 +36,9 @@ _COLUMN_MEANINGS: dict[str, str] = {
     "metricSet": "protocol-selected static metric set",
     "sonarStatus": "whether the SonarQube-derived metric was available",
     "flags": "integrity flags the middleware stamped on ingest (empty = clean)",
-    "score": "fatigue response on a 1-5 Likert scale",
+    "value": "fatigue answer from 1 (completely fresh) to 7 (exhausted)",
     "latencyMs": "response latency in milliseconds",
-    "evidenceMs": "stuck detector's accumulated evidence before the probe (ms)",
+    "region": "stuck prompt: code region and how long the pattern lasted (evidenceMs)",
     "charCount": "paste size in characters (content is never recorded)",
     "passed": "task-harness verdict: did the acceptance suite pass",
     "firstGreenMs": "milliseconds from session start to the first passing run",
@@ -47,15 +51,48 @@ _COLUMN_MEANINGS: dict[str, str] = {
     "file": "path of the focused file (line numbers only, never text)",
     "role": "agent conversation role (user/assistant)",
     "turnIndex": "agent conversation turn position in the session",
-    "level": "metric level: function_metrics or file_metrics",
+    "level": "metric level: function_metrics, file_metrics or session (StudyGaze)",
+    "durationMinutes": "minutes from the start to the end of the recording",
+    "fixationMedianMs": "median fixation duration in milliseconds (I2MC)",
+    "codeLineFixationPct": "percent of fixations that landed on a line of code",
+    "suggestionsLookedAtPct": "percent of shown inline suggestions looked at",
+    "pagePartsLookedAtPct": "percent of the parts of the opened web pages looked at",
+    "pagePartsShownPct": "percent of these parts that came into view",
+    "pageMinutes": "minutes of fixations on the study's web pages",
+    "aiPrompts": "prompts sent on AI chat pages or to coding agents, each once",
+    "aiMinutes": "minutes with an AI chat page in front",
+    "gazeLossPct": "percent of gaze samples without a usable eye position",
+    "gazeLossAtDeskPct": "the same without the minutes in which nobody was there",
+    "place": "where it took place",
+    "language": "the language of its questionnaires, where the study has several",
+    "calibrationAccuracyDeg": "gaze error after the calibration, in degrees "
+    "(mean of both eyes)",
+    "validationAccuracyDeg": "the same after the recording",
+    "accuracyChecks": "times the gaze error was measured during the recording",
+    "accuracyCheckMaxDeg": "the largest error such a check found, in degrees",
+    "maxAccuracyDeg": "the gaze error the study accepts, in degrees",
+    "maxDataLossPct": "the lost gaze samples the study accepts, in percent",
+    "fixations": "fixations found (I2MC)",
+    "fixationTimePct": "time spent in fixations, in percent of the recording",
+    "agentRows": "messages and tool uses of coding agents that were recorded",
+    "protocolVersion": "format version of the study file StudyGaze was given",
+    "recovered": "true if the recording was interrupted and saved afterwards",
 }
 
-# The reverse of ``prescribe.shape_to_recipe_id``; built from the public API so the two
-# cannot drift apart.
-_SHAPE_BY_RECIPE: dict[str, str] = {
-    rid: shape
-    for shape in design_shapes()
-    if (rid := shape_to_recipe_id(shape)) is not None
+# The payload of a survey_response or pre_task_covariate event.
+_ANSWER_MEANINGS = {
+    "instrumentId": "the questionnaire answered",
+    "instrumentVersion": "its version in the protocol",
+    "instrumentHash": "SHA-256 of its wording and scales",
+    "timing": "when it was asked: before or after a session, once or each time, "
+    "or after each picture",
+    "language": "the language it was asked in",
+    "responses": "the answer to each item, by the item's id",
+    "score": "its score by the rule in the protocol",
+    "scores": "each of its scores by the rules in the protocol",
+    "checksMissed": "attention checks answered wrongly or left out",
+    "order": "its questions in the random order they came in",
+    "msToComplete": "milliseconds taken to answer it",
 }
 
 
@@ -131,7 +168,15 @@ def _dictionary_rows(dataset: Dataset) -> list[tuple[str, str, str]]:
                     )
                 )
             else:
-                rows.append((f"payload.{key}", "any", f"payload key on {type_} events"))
+                asked = type_ in {"survey_response", "pre_task_covariate"}
+                meaning = _ANSWER_MEANINGS.get(key) if asked else None
+                rows.append(
+                    (
+                        f"payload.{key}",
+                        "any",
+                        meaning or f"payload key on {type_} events",
+                    )
+                )
     if any(
         r.get("source") == "metrics" and "synthetic" in (r.get("payload") or {})
         for r in dataset.rows
@@ -141,15 +186,22 @@ def _dictionary_rows(dataset: Dataset) -> list[tuple[str, str, str]]:
     # iteration order is per-process hash-randomized  -  an unsorted pass would make the
     # dictionary (and with it every cell id, which is content-derived) drift between
     # runs of the same pipeline.
+    metrics = dataset.metrics
+    code = metrics[metrics["level"] != "session"]
     for column in sorted(dataset.metric_columns):
+        fallback = (
+            "static code metric over the workspace"
+            if code[column].notna().any()
+            else "one value per session, from StudyGaze"
+        )
         rows.append(
             (
                 column,
                 "numeric",
-                _COLUMN_MEANINGS.get(column, "static code metric over the workspace"),
+                _COLUMN_MEANINGS.get(column, fallback),
             )
         )
-    return rows
+    return list(dict.fromkeys(rows))  # two kinds of event can hold the same key
 
 
 def data_dictionary_markdown(dataset: Dataset) -> str:
@@ -176,61 +228,42 @@ def _provenance_markdown(protocol: dict, dataset: Dataset, study_id: str) -> str
     plan = protocol.get("analysisPlan") or []
     recipe_ids = sorted({rid for entry in plan for rid in entry.get("recipes", [])})
     lines = [
-        f"# {study.get('title', study_id)}  -  starter notebook",
+        f"# {study.get('title', study_id)}: starter notebook",
         "",
-        "Created by `analysis notebook`. The dataset "
-        "is loaded and every column is documented below; each planned recipe "
-        "is imported and its prescribed test stated. **Nothing has been run "
-        "yet**  -  your analysis starts at the last cell.",
+        *([f"**{EXAMPLE_NOTE}**", ""] if dataset.simulated else []),
+        "Run every cell to see the planned results and figures, then add your own "
+        "analysis at the end. To open the notebook, install "
+        "[uv](https://docs.astral.sh/uv/getting-started/installation/) and run this in "
+        "its folder:",
         "",
-        "## Provenance",
+        "```bash",
+        f"uvx --python 3.12 --with studyloop=={studyloop_version()} \\",
+        "  --from jupyterlab jupyter-lab notebook.ipynb",
+        "```",
+        "",
+        "## The study",
         "",
         f"- Study: `{study_id}`  ",
         f"- Protocol version: {protocol.get('protocolVersion', '?')}  ",
         f"- Conditions: {', '.join(protocol.get('conditions') or [])}  ",
-        f"- Participants: {participants.get('planned', '?')} "
-        f"({participants.get('design', '?')}, "
-        f"{_counterbalancing_text(participants)})  ",
+        f"- Design: {design_name(protocol)}  ",
+        f"- Planned participants: {participants.get('planned', '?')}  ",
         f"- Dataset rows: {len(dataset.analysis_rows)} analysed of "
         f"{len(dataset.rows)} exported "
         f"({len(dataset.events)} events, "
         f"{len(dataset.metrics)} metric rows)  ",
         f"- Sessions analysed: {len({r['sessionId'] for r in dataset.analysis_rows})} "
         f"of {len({r['sessionId'] for r in dataset.rows})}; "
-        f"excluded from confirmatory analysis: {len(dataset.exclusions)}  ",
+        f"left out of the analysis: {len(dataset.exclusions)}  ",
         f"- Planned recipes: {', '.join(recipe_ids) or 'none'}",
-        (
-            "- Capture policy: metadata-only by default; raw code, conversation "
-            "content, and clipboard text are not part of the dataset unless the "
-            "approved protocol explicitly changes the policy."
-        ),
         "",
     ]
     return "\n".join(lines)
 
 
-def _counterbalancing_text(participants: dict) -> str:
-    if participants.get("counterbalanced"):
-        return "counterbalanced"
-    return "fixed order"
-
-
-def _prescription_markdown(recipe_id: str) -> str:
-    """The prescription row for a recipe, if its design shape is mapped."""
-    shape = _SHAPE_BY_RECIPE.get(recipe_id)
-    if shape is None:
-        return ""
-    row = prescribe(shape)
-    if row is None:
-        return ""
-    return (
-        f"Prescribed analysis for the **{shape}** shape: **{row.test}** "
-        f"(effect size: {row.effect_size}; correction: {row.correction}; "
-        f"sample guidance: {row.sample_size_guidance})."
-    )
-
-
-def _recipe_cells(dataset: Dataset, entry: dict, cells: list[dict]) -> None:
+def _recipe_cells(
+    dataset: Dataset, entry: dict, planned: list[dict], cells: list[dict]
+) -> None:
     """Append this entry's per-recipe markdown + import cells onto ``cells``."""
     for rid in entry.get("recipes", []):
         rec = REGISTRY.get(rid)
@@ -239,39 +272,44 @@ def _recipe_cells(dataset: Dataset, entry: dict, cells: list[dict]) -> None:
         extra = ""
         if rec is None:
             importable = ""
-            extra = " **not registered**  -  check `analysis list`."
+            extra = "\n\n**Not registered.** Check `analysis list`."
         else:
             missing = rec.requires.missing(dataset)
-            if missing:
+            if not dataset.analysis_rows:
+                extra = "\n\nNo session to analyse yet."
+            elif missing:
                 extra = (
-                    " **Missing from this dataset:** "
+                    "\n\n**Missing from this dataset:** "
                     + ", ".join(missing)
-                    + "  -  the recipe will not run until these arrive."
+                    + ". The recipe will not run until these arrive."
                 )
-            else:
-                extra = " (requirements satisfied by this dataset)"
-        text = f"### `{rid}`{extra}"
+        text = f"### {rec.title if rec else f'`{rid}`'}{extra}"
         if rec is not None:
-            text += f"\n\n{rec.title}."
-            pres = _prescription_markdown(rid)
-            if pres:
-                text += f"\n\n{pres}"
+            rows = [r for r in planned if (r["rq"], r["recipe"]) == (entry["rq"], rid)]
+            for row in rows:
+                of = f" of {', '.join(row['outcomes'])}" if len(rows) > 1 else ""
+                text += f"\n\nTest{of}: {row['test']}. Effect size: {row['effect']}."
         cells.append(_markdown_cell(text + "\n", len(cells)))
         if importable:
             source = (
                 f"from analysis.recipes import {module}\n"
                 f"\n"
                 f"result = {module}.run(dataset)\n"
-                f"result.summary\n"
+                f"print(result.summary)\n"
             )
         else:
             source = f"# {rid} is not registered; see `analysis list`.\n"
         cells.append(_code_cell(source, len(cells)))
 
 
-def build_notebook(protocol: dict, dataset: Dataset, study_id: str) -> dict:
-    """The starter notebook as an ``.ipynb`` document (JSON, nbformat 4)."""
+def build_notebook(
+    protocol: dict, dataset: Dataset, study_id: str, data: str = "dataset.json"
+) -> dict:
+    """The starter notebook as an ``.ipynb`` document (JSON, nbformat 4).
+
+    ``data`` is the file it reads, from the folder it stands in."""
     plan = protocol.get("analysisPlan") or []
+    planned = planned_analyses(protocol)
     rq_text = {
         rq.get("id"): rq.get("text", "")
         for rq in protocol.get("researchQuestions") or []
@@ -286,10 +324,10 @@ def build_notebook(protocol: dict, dataset: Dataset, study_id: str) -> dict:
         _code_cell(
             "from analysis.dataset import Dataset\n"
             "\n"
-            "# dataset.json ships beside this notebook. For newer data, use\n"
+            f"# {data} comes with this notebook. For newer data, use\n"
             '# Dataset.fetch("<your StudyLoop server URL>", "' + study_id + '").\n'
-            'dataset = Dataset.from_json("dataset.json")\n'
-            "# The frozen protocol defines scoring and the planned test.\n"
+            f'dataset = Dataset.from_json("{data}")\n'
+            "# The protocol applied when this notebook was made: scoring and tests.\n"
             f"protocol = {protocol!r}\n"
             "dataset.meta.update(protocol=protocol, "
             'control_conditions=protocol.get("controlConditions", []))\n',
@@ -324,8 +362,8 @@ def build_notebook(protocol: dict, dataset: Dataset, study_id: str) -> dict:
     )
     for entry in plan:
         rq = entry.get("rq", "")
-        cells.append(_markdown_cell(f"## {rq}  -  {rq_text.get(rq, '')}\n", len(cells)))
-        _recipe_cells(dataset, entry, cells)
+        cells.append(_markdown_cell(f"## {rq}: {rq_text.get(rq, '')}\n", len(cells)))
+        _recipe_cells(dataset, entry, planned, cells)
     cells.append(_markdown_cell("## Your analysis starts here\n", len(cells)))
     cells.append(_code_cell("# Your analysis starts here.\n", len(cells)))
     return {
@@ -354,6 +392,6 @@ def write_notebook(
     )
     dd_path = out_dir / "data-dictionary.md"
     dd_path.write_text(
-        "# " + study_id + "  -  data dictionary\n\n" + data_dictionary_markdown(dataset)
+        "# " + study_id + ": data dictionary\n\n" + data_dictionary_markdown(dataset)
     )
     return nb_path, dd_path

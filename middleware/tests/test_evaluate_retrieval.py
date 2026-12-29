@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from middleware.db import CORPUS_STUDY_ID, Paper, make_session_factory
 
-from middleware import paper_index
+from middleware import literature
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
@@ -35,11 +35,10 @@ def benchmark(tmp_path):
                     title=title,
                     year=2026,
                     tier="B",
-                    source="fixture",
+                    source=literature.SOURCE,
                     added_at="2026-10-08T12:00:00Z",
                 )
             )
-            paper_index.index_paper(session, ref, title, title)
         session.commit()
         digest = corpus_digest(session)
     payload = {

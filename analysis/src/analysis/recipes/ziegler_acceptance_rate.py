@@ -8,7 +8,7 @@ from analysis.core import RecipeResult, recipe
 from analysis.dataset import Dataset
 
 METHODS = (
-    "TERN records accepted inline-suggestion keybindings, but the public VS Code "
+    "StudyCode records accepted inline-suggestion keybindings, but the public VS Code "
     "API does not expose a reliable count of displayed suggestions. The legacy "
     "`shown` action records an inline-provider query, not a displayed suggestion. "
     "Therefore this recipe reports captured accept counts only and does not "
@@ -53,7 +53,7 @@ def run(dataset: Dataset) -> RecipeResult:
         tables={"per_session": per_session, "per_condition": per_condition},
         summary=(
             f"Captured {accepted_total} inline-suggestion accept event(s). "
-            "No acceptance rate is reported because TERN cannot reliably "
+            "No acceptance rate is reported because StudyCode cannot reliably "
             "observe the number of suggestions displayed."
         ),
         methods=METHODS,

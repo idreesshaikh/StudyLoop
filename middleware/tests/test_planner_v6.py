@@ -16,7 +16,9 @@ from middleware.app import create_app
 from middleware.db import ProtocolDraftRow, SessionOpen, StudyPlan, make_session_factory
 from middleware.enrollment import build_capture_config
 from middleware.settings import Settings
+from protocol.assignment import cycle_length
 from protocol.loader import load_protocol
+from protocol.measures import own_statements
 from protocol.versioning import content_hash
 
 from analysis import calibration_rates
@@ -78,10 +80,9 @@ def test_saved_plan_pins_protocol_hash_and_stale_state(client):
         )
         s.commit()
     loaded = client.get(f"/studies/{STUDY}/plan").json()
-    assert loaded["plan"]["stale"]
-    assert (
-        loaded["plan"]["protocol"]["protocolHash"] == plan["protocol"]["protocolHash"]
-    )
+    [saved] = loaded["plans"]
+    assert saved["stale"]
+    assert saved["protocol"]["protocolHash"] == plan["protocol"]["protocolHash"]
 
 
 def test_paired_t_accepts_declared_log_scale_measure(client):
@@ -128,7 +129,7 @@ def test_paired_t_accepts_declared_log_scale_measure(client):
 def test_request_must_match_recorded_measure_test_design(client, change):
     response = client.post(f"/studies/{STUDY}/plan", json=assumptions(**change))
     assert response.status_code == 422, response.text
-    assert client.get(f"/studies/{STUDY}/plan").json()["plan"] is None
+    assert client.get(f"/studies/{STUDY}/plan").json()["plans"] == []
 
 
 @pytest.mark.skipif(
@@ -269,9 +270,92 @@ def test_pilot_update_requires_tags_ignores_synthetic_and_excludes_confirmatory_
         io.BytesIO(client.get(f"/studies/{STUDY}/data-bundle").content)
     )
     card = json.loads(archive.read("design-card.json"))
-    assert card["plannedPower"]["basis"] == "pilot-data"
+    assert [p["basis"] for p in card["samplePlans"]] == ["pilot-data"]
     assert len(card["inclusionDecisions"]) == 16
     assert "design-card.md" in archive.namelist()
+
+
+def test_a_pilot_without_an_sd_is_compared_with_no_earlier_plan(client):
+    events = _pilot_events()
+    client.post("/ingest/events", json=events)
+    for event in events:
+        client.post(
+            f"/studies/{STUDY}/sessions/{event['sessionId']}/annotation",
+            json={"pilot": True, "reason": "Pilot"},
+        )
+    asked = assumptions(effect=2)
+    del asked["sd"]
+    plan = client.post(f"/studies/{STUDY}/pilot-variance", json=asked).json()
+    assert plan["inputs"]["sd"] == plan["pilot"]["sd"]
+    assert "before" not in plan
+
+
+@pytest.mark.parametrize(
+    ("field", "unit"),
+    [
+        ("task_outcome.firstGreenMs", "minutes"),
+        ("session.durationMinutes", "minutes"),
+        ("session.fixationMedianMs", "milliseconds"),
+        ("session.codeLineFixationPct", "points"),
+        ("survey_response.score", "points"),
+        ("task_outcome.passed", None),
+        (None, None),
+    ],
+)
+def test_a_plan_is_in_the_unit_data_shows(field, unit):
+    assert planner_routes.outcome_unit(field) == unit
+    assert planner_routes.outcome_unit(field, "log") is None
+
+
+def test_a_yes_or_no_question_is_planned_by_the_share_of_yes(client):
+    import yaml
+
+    protocol = load_protocol(EXAMPLE)
+    protocol["tasks"] = protocol["tasks"][:1]
+    for id, points in (("bought", 2), ("rated", 7)):
+        survey, measure = own_statements(["I like it", "I buy it"], points=points)
+        measure.update(id=id, instrument=id)
+        protocol["instruments"]["surveys"].append({**survey, "id": id})
+        protocol["measures"].append(measure)
+    protocol["analysisPlan"][0]["recipes"].append("typed-measures")
+    with make_session_factory(f"sqlite:///{client.db_path}")() as s:
+        s.add(
+            ProtocolDraftRow(
+                study_id=STUDY,
+                yaml=yaml.safe_dump(protocol),
+                compilation_id="",
+                updated_at="",
+            )
+        )
+        s.commit()
+    url = f"/studies/{STUDY}/plan"
+    assert client.get(url).json()["countedAnswers"] == {"bought": "Yes"}
+    shares = {
+        "test": "mcnemar",
+        "distribution": "binary",
+        "share_a": 0.7,
+        "share_b": 0.4,
+        "measure_id": "bought",
+    }
+    saved = client.post(url, json=assumptions(**shares))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["outcomeUnit"] == "percentage points"
+    assert saved.json()["inputs"]["share_a"] == 0.7
+    assert saved.json()["required"]["recruitTotal"] == 50
+    # Ratings keep the rank test, and neither kind takes the other's.
+    rated = client.post(url, json=assumptions(measure_id="rated"))
+    assert rated.status_code == 200, rated.text
+    for wrong in ({**shares, "measure_id": "rated"}, {"measure_id": "bought"}):
+        refused = client.post(url, json=assumptions(**wrong))
+        assert refused.status_code == 422
+        assert "isn’t analysed with this test" in refused.json()["detail"]
+    same = client.post(url, json=assumptions(**{**shares, "share_b": 0.7}))
+    assert same.status_code == 422
+
+
+def test_the_plan_says_when_the_schedule_repeats(client):
+    doc = client.get(f"/studies/{STUDY}/plan").json()
+    assert doc["cycle"] == cycle_length(doc["protocol"]) > 1
 
 
 def test_session_annotation_cannot_cross_study_scope(client):
@@ -360,11 +444,11 @@ def test_independent_calibration_and_inclusion_history_are_recorded(client):
     )
 
 
-def _study_with_non_control_session(client):
+def _set_control_conditions(client, conditions):
     import yaml
 
     protocol = load_protocol(EXAMPLE)
-    protocol["controlConditions"] = ["tool-version-a"]
+    protocol["controlConditions"] = conditions
     with make_session_factory(f"sqlite:///{client.db_path}")() as s:
         s.add(
             ProtocolDraftRow(
@@ -375,6 +459,10 @@ def _study_with_non_control_session(client):
             )
         )
         s.commit()
+
+
+def _study_with_non_control_session(client):
+    _set_control_conditions(client, ["tool-version-a"])
     template = next(e for e in _pilot_events() if e["condition"] == "tool-version-b")
     capture = {"aiLifecycle": True, "editBursts": True, "clipboard": True}
     # A complete capture: boundaries, full audit coverage and contiguous seq.
@@ -391,6 +479,48 @@ def _study_with_non_control_session(client):
     ]
     assert client.post("/ingest/events", json=events).status_code == 200
     return template["sessionId"]
+
+
+@pytest.mark.parametrize(
+    "capture,seqs,ends,expected",
+    [
+        ({}, [0, 1, 2], True, []),
+        ({"clipboard": False}, [0, 1, 2], True, ["capture-off"]),
+        ({}, [0, 1, 2], False, ["not-ended"]),
+        ({}, [0, 1, 5], True, ["events-missing"]),
+        ({"clipboard": None}, [0, 1, 2], True, ["capture-not-reported"]),
+        (
+            {"clipboard": False},
+            [0, 1, 5],
+            False,
+            ["events-missing", "not-ended", "capture-off"],
+        ),
+    ],
+)
+def test_an_incomplete_recording_says_which_kind(client, capture, seqs, ends, expected):
+    """A switch turned off, a session still running and lost events were all
+    reported as part of the recording being missing."""
+    template = next(e for e in _pilot_events() if e["condition"] == "tool-version-b")
+    on = {"aiLifecycle": True, "editBursts": True, "clipboard": True}
+    kinds = [
+        ("session_start", {}),
+        ("environment_snapshot", {"auditCapture": {**on, **capture}}),
+        ("session_end" if ends else "edit_burst", {}),
+    ]
+    events = [
+        {**template, "seq": seq, "type": kind, "payload": payload}
+        for seq, (kind, payload) in zip(seqs, kinds, strict=True)
+    ]
+    assert client.post("/ingest/events", json=events).status_code == 200
+    _set_control_conditions(client, ["tool-version-b"])
+    (session,) = client.get(f"/studies/{STUDY}/control-arm-audit").json()["sessions"]
+    assert session["captureComplete"] is (not expected)
+    assert [gap["code"] for gap in session["captureGaps"]] == expected
+    details = {k: v for gap in session["captureGaps"] for k, v in gap.items()}
+    if "capture-off" in expected:
+        assert details["settings"] == ["clipboard"]
+    if "events-missing" in expected:
+        assert details["events"] == 3
 
 
 def test_calibration_endpoint_accepts_non_control_session(client):

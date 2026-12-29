@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pandas as pd
 
-from analysis import figures, stats
+from analysis import figures
 from analysis.core import RecipeResult, recipe
 from analysis.dataset import Dataset
 from analysis.figures import condition_colors
-from analysis.recipes._common import two_conditions
+from analysis.recipes._common import UNIT_METHODS, compare_or_describe, more_methods
 
 MATRIX = [
     "nesting_penalty",
@@ -25,16 +25,15 @@ MATRIX = [
 ]
 
 METHODS = (
-    "Small untied samples use exact tests; ties/large samples use "
-    "the asymptotic approximation with tie correction. "
+    "Small samples use exact tests, with ties too; larger ones the "
+    "asymptotic approximation with tie correction. "
     "Static metrics describe code characteristics in workspace snapshots "
-    "(function- and file-level rows), not measured mental workload. For each metric "
-    "present in the dataset, conditions are compared with the "
-    "two-sided Mann-Whitney U at measurement level, and the primary "
-    "reported quantity is Cliff's delta with per-cell n (NFR-8). Caveat "
-    "stated with the results: measurements within one participant's "
-    "workspace are not independent, so measurement-level p-values are "
-    "optimistic; at pilot scale everything is hypothesis-generating."
+    "(function- and file-level rows), not measured mental workload. Each "
+    "session's value is the mean over its rows. For each metric, conditions "
+    "are compared with the two-sided Wilcoxon signed-rank test (rank-biserial "
+    "correlation) for the same people or the Mann-Whitney U test (Cliff's "
+    "delta) for separate groups, with no correction for testing several "
+    "metrics." + UNIT_METHODS
 )
 
 
@@ -47,49 +46,30 @@ METHODS = (
 def run(dataset: Dataset) -> RecipeResult:
     metrics = dataset.metrics
     available = [m for m in MATRIX if m in dataset.metric_columns]
-    conds = two_conditions(metrics, dataset)
 
-    rows = []
+    tests = []
     cells_frames = []
+    lines = {}
     for metric in available:
-        vals = metrics[["condition", metric]].copy()
-        vals[metric] = pd.to_numeric(vals[metric], errors="coerce")
-        vals = vals.dropna(subset=[metric])
-        desc = (
-            vals.groupby("condition")[metric]
-            .agg(n="count", median="median", mean="mean")
-            .reset_index()
-            .assign(metric=metric)
-        )
-        cells_frames.append(desc)
-        if conds:
-            a = vals.loc[vals["condition"] == conds[0], metric].tolist()
-            b = vals.loc[vals["condition"] == conds[1], metric].tolist()
-            if a and b:
-                t = stats.mann_whitney(a, b, labels=conds)
-                rows.append({"metric": metric, **t.row()})
+        vals = metrics[["participantId", "condition", "sessionId", "ts", metric]]
+        test, desc, sentence = compare_or_describe(vals, metric, dataset)
+        cells_frames.append(desc.assign(metric=metric))
+        lines[metric] = sentence
+        if test:
+            tests.append((metric, test))
 
     tables: dict[str, pd.DataFrame] = {
         "per_condition_descriptives": pd.concat(cells_frames, ignore_index=True)
     }
-    if rows:
-        effects = pd.DataFrame(rows).sort_values(
-            "effect", key=lambda s: s.abs(), ascending=False
+    if tests:
+        tests.sort(key=lambda named: -abs(named[1].effect))
+        tables["effects"] = pd.DataFrame(
+            [{"metric": name, **row} for name, test in tests for row in test.rows()]
         )
-        tables["effects"] = effects
-        top = effects.iloc[0]
-        sentence = (
-            f"Largest effect: {top['metric']} (Cliff's delta "
-            f"{top['effect']:+.2f}, p={top['p_value']:.3f}, "
-            f"n {conds[0]}={top[f'n_{conds[0]}']:g} / "
-            f"{conds[1]}={top[f'n_{conds[1]}']:g}). Measurement-level "
-            "comparison - see methods caveat. Small n: hypothesis-generating."
-        )
+        top = tests[0][0]
+        sentence = f"Largest effect of {len(tests)} metrics, {top}: {lines[top]}"
     else:
-        sentence = (
-            "Only one condition present in the metric rows - descriptives "
-            "only, no comparison possible."
-        )
+        sentence = next(iter(lines.values()), "No static metrics in this dataset.")
 
     colors = condition_colors(dataset.conditions)
     ncols = min(3, len(available))
@@ -138,8 +118,7 @@ def run(dataset: Dataset) -> RecipeResult:
         ax.set_xticks(range(len(dataset.conditions)))
         ax.set_xticklabels(dataset.conditions, fontsize=6.5)
         ax.set_title(metric, fontsize=8, color=figures.INK, loc="left")
-        lo, hi = ax.get_ylim()
-        ax.set_ylim(min(0, lo), hi)
+        figures.from_zero(ax)
     for ax in axes_flat[len(available) :]:
         ax.axis("off")
     fig.suptitle(
@@ -155,5 +134,5 @@ def run(dataset: Dataset) -> RecipeResult:
         tables=tables,
         figures={"metrics_by_condition": fig},
         summary=f"Static code quality. {sentence}",
-        methods=METHODS,
+        methods=METHODS + more_methods(*(test for _, test in tests)),
     )

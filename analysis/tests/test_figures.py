@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
-from analysis.figures import scatter_fit
+from analysis.figures import scatter_fit, strip_by_condition
 
 
 def test_scatter_uses_complete_rows_without_repairing_missing_pairs():
@@ -19,7 +19,7 @@ def test_scatter_uses_complete_rows_without_repairing_missing_pairs():
             ax.collections[0].get_offsets(), [[3, 30], [4, 40]]
         )
         np.testing.assert_allclose(ax.lines[0].get_ydata(), [30, 40])
-        assert "n = 2 participants" in [text.get_text() for text in ax.texts]
+        assert ax.get_xlabel() == "x\nn=2 participants"
     finally:
         plt.close(fig)
 
@@ -39,7 +39,7 @@ def test_scatter_with_too_few_complete_observations_does_not_fit(x, y, expected_
         assert not ax.lines
         assert sum(len(c.get_offsets()) for c in ax.collections) == expected_count
         assert "too few points for a fit" in [text.get_text() for text in ax.texts]
-        assert f"n = {expected_count} rows" in [text.get_text() for text in ax.texts]
+        assert ax.get_xlabel() == f"x\nn={expected_count} rows"
     finally:
         plt.close(fig)
 
@@ -59,5 +59,22 @@ def test_scatter_with_constant_predictor_keeps_points_without_an_undefined_fit()
         )
         assert not ax.lines
         assert "constant x; no fit" in [text.get_text() for text in ax.texts]
+    finally:
+        plt.close(fig)
+
+
+def test_the_highest_dot_is_drawn_whole():
+    """Values close together and far from zero left no room above them."""
+    frame = pd.DataFrame(
+        {"condition": ["a", "a", "b", "b"], "ms": [250, 242, 250, 241]}
+    )
+    fig = strip_by_condition(frame, "ms", ["a", "b"], "Fixations", "ms")
+    try:
+        axis = fig.axes[0]
+        low, high = axis.get_ylim()
+        room = (high - 250) / (high - low) * axis.get_window_extent().height
+        radius = (26**0.5 / 2 + 0.6) * fig.dpi / 72
+        assert low == 0
+        assert room > radius
     finally:
         plt.close(fig)

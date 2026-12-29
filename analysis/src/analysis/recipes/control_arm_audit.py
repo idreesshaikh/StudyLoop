@@ -27,15 +27,10 @@ def audit_sessions(
     rows: list[dict],
     control_conditions: list[str],
     decisions: dict | None = None,
-    *,
-    include_synthetic: bool = False,
 ) -> dict:
-    """Synthetic rows are audited only on request, for a labelled example view."""
     sessions = defaultdict(list)
     for row in rows:
-        if row.get("condition") in control_conditions and (
-            include_synthetic or not (row.get("payload") or {}).get("synthetic")
-        ):
+        if row.get("condition") in control_conditions:
             sessions[row["sessionId"]].append(row)
     results = []
     for sid, events in sorted(sessions.items()):
@@ -64,8 +59,7 @@ def audit_sessions(
             if kind == "clipboard_paste":
                 counts["clipboard_paste"] += 1
         evidence = any(
-            counts[k]
-            for k in ("accepted_inline_suggestion", "agent_turn", "tool_call")
+            counts[k] for k in ("accepted_inline_suggestion", "agent_turn", "tool_call")
         )
         if counts["accepted_inline_suggestion"]:
             reasons.append(

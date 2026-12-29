@@ -24,6 +24,18 @@ def test_tern_configuration_carries_identity_and_declared_probes(pilot):
     ]
 
 
+def test_task_expected_minutes_do_not_shorten_the_session_countdown(pilot):
+    """task.minutes is expected working time, not a second session cap."""
+    protocol = json.loads(json.dumps(pilot))
+    protocol["session"]["durationMinutes"] = 180
+    protocol["instruments"]["tern"]["session"]["durationMinutes"] = 180
+    settings = derive_overlay_settings(
+        protocol, "P01", "ai-assisted", task={"id": "maintenance", "minutes": 90}
+    )
+    assert settings["tern.session.taskId"] == "maintenance"
+    assert settings["tern.session.durationMinutes"] == 180
+
+
 def test_every_derived_key_is_a_real_extension_setting(pilot, repo_root):
     """
     Acceptance criterion: the output can be pasted into VS Code settings and accepted by
@@ -39,7 +51,7 @@ def test_every_derived_key_is_a_real_extension_setting(pilot, repo_root):
 
 def test_ide_health_omitted_when_not_declared(pilot_doc, write_protocol):
     """
-    FR-INST-18 safety: ideHealth must not appear in derived settings when the protocol
+    ideHealth must not appear in derived settings when the protocol
     doesn't declare it  -  no default-on surprise.
     """
     from protocol.loader import load_protocol
@@ -60,8 +72,8 @@ def test_unknown_condition_is_rejected(pilot):
 
 def test_agent_hooks_bake_the_protocol_content_policy(pilot):
     """
-    The consent-matched content policy comes from the protocol, not a side channel
-    (FR-AGENT-5): the pilot declares metadata-only.
+    The consent-matched content policy comes from the protocol, not a side channel:
+    the pilot declares metadata-only.
     """
     hooks = derive_agent_hooks(pilot, command="uv run agent-capture-hook")["hooks"]
     assert set(hooks) == {"SessionStart", "PostToolUse", "Stop", "SessionEnd"}
@@ -69,8 +81,7 @@ def test_agent_hooks_bake_the_protocol_content_policy(pilot):
         command = groups[0]["hooks"][0]["command"]
         assert "--content-policy metadata-only" in command
         assert command.startswith("uv run agent-capture-hook")
-        # Fire-and-forget: a short timeout so a down middleware never stalls the agent
-        # (NFR-1).
+        # Fire-and-forget: a short timeout so a down middleware never stalls the agent.
         assert groups[0]["hooks"][0]["timeout"] <= 10
 
 
@@ -79,5 +90,5 @@ def test_agent_hooks_reject_unknown_adapter(pilot_doc, write_protocol):
 
     pilot_doc["instruments"]["agentCapture"]["adapter"] = "copilot-chat"
     proto = load_protocol(write_protocol(pilot_doc))
-    with pytest.raises(ProtocolError, match="FR-AGENT-4"):
+    with pytest.raises(ProtocolError, match="only 'claude-code'"):
         derive_agent_hooks(proto)

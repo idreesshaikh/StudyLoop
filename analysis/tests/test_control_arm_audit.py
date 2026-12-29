@@ -63,9 +63,6 @@ def test_direct_positive_signals_and_heuristics_are_not_conflated():
     assert heuristic["counts"]["possible_bulk_edit"] == 1
     assert heuristic["status"] == "cannot-assess"
     assert not audit_sessions(
-        [event("agent_turn", 0, {"synthetic": True})], ["control"]
-    )["sessions"]
-    assert not audit_sessions(
         [event("agent_turn", 0, condition="treatment")], ["control"]
     )["sessions"]
 

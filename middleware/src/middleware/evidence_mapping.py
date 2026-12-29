@@ -27,7 +27,7 @@ class EvidenceContext(BaseModel):
     confirmedRelationIds: list[str] = Field(default_factory=list, max_length=100)
 
 
-class EvidenceProposal(EvidenceContext):
+class EvidenceChoice(EvidenceContext):
     candidateId: str = Field(max_length=200)
     mapDigest: str = Field(max_length=64)
     requestId: str = Field(min_length=1, max_length=100)
@@ -75,6 +75,10 @@ def _words(text):
     }
 
 
+def _plain(identifier: str) -> str:
+    return re.sub(r"[-_.]+", " ", identifier)
+
+
 def rank_candidates(document: dict, context: EvidenceContext) -> list[dict]:
     import analysis.recipes  # noqa: F401 - registers supported recipes
     from analysis.core import REGISTRY
@@ -97,6 +101,7 @@ def rank_candidates(document: dict, context: EvidenceContext) -> list[dict]:
             and r["applicability"]["status"] in ("compatible", "conditional")
         ]
         reasons, missing, constraints = [], [], []
+        unanswered = []  # what only the researcher can say
         incompatible = any(
             r["review"]["status"] == "reviewed"
             and r["kind"] != "reported-method-use"
@@ -104,53 +109,66 @@ def rank_candidates(document: dict, context: EvidenceContext) -> list[dict]:
             for r in relevant
         )
         if incompatible:
-            reasons.append(
-                "Reviewed evidence includes an incompatibility; "
-                "resolve it before choosing."
-            )
+            reasons.append("A reviewed source advises against this design.")
         if not support:
-            missing.append("Reviewed applicability guidance for this design")
+            missing.append("No reviewed source supports this design.")
         for relation in support:
             applicability = relation["applicability"]
             reasons.extend(applicability["reasons"])
             constraints.extend(applicability["constraints"])
             missing.extend(applicability["missingFacts"])
             if relation["id"] not in context.confirmedRelationIds:
-                missing.append(f"Confirm source context: {relation['id']}")
-        for name, supplied, recorded in (
-            ("population", context.population, study["population"]),
-            ("task", context.task, "; ".join(study["tasks"] or [])),
-            ("construct", context.target_construct, "; ".join(study["constructs"])),
+                unanswered.append("Confirm that the source fits your study.")
+        for name, supplied, recorded, different in (
+            (
+                "participants",
+                context.population,
+                study["population"],
+                "The source studied other participants.",
+            ),
+            (
+                "task",
+                context.task,
+                "; ".join(study["tasks"] or []),
+                "The source used another task.",
+            ),
+            (
+                "measure",
+                context.target_construct,
+                "; ".join(study["constructs"]),
+                "The source measured something else.",
+            ),
         ):
-            if not supplied.strip() or not recorded:
-                missing.append(f"Known {name} and a source-context match")
+            if not recorded:
+                missing.append(f"The source doesn’t name its {name}.")
+            elif not supplied.strip():
+                unanswered.append(f"Choose your {name}.")
             elif supplied.strip().casefold() not in {
                 item.strip().casefold() for item in recorded.split("; ")
             }:
-                missing.append(
-                    f"{name.capitalize()} differs; "
-                    "transferability has not been established"
-                )
+                missing.append(different)
         for capture in study["captureRequirements"]:
             producer = capture["producer"]
+            measured = _plain(capture["measureId"])
             if capture["availability"] == "unavailable":
                 incompatible = True
-                reasons.append(f"Capture unavailable for {capture['measureId']}")
+                reasons.append(f"There is no way to record {measured}.")
             elif capture["availability"] == "unknown" or not producer:
-                missing.append(f"Capture availability for {capture['measureId']}")
+                missing.append(f"The source doesn’t say what records {measured}.")
             elif producer not in known_producers:
                 incompatible = True
-                reasons.append(f"Unsupported producer: {producer}")
+                reasons.append(f"StudyLoop can’t record with {_plain(producer)}.")
             elif producer not in context.producers:
                 incompatible = True
-                reasons.append(f"Missing producer: {producer}")
+                reasons.append(f"Your study has no {_plain(producer)}.")
             elif capture["availability"] == "external":
-                constraints.append(f"Arrange external capture: {producer}")
+                constraints.append(f"Set up the {_plain(producer)} yourself.")
         for measure in study["measures"]:
             if measure["analysisRecipe"] and measure["analysisRecipe"] not in REGISTRY:
                 incompatible = True
                 reasons.append(
-                    f"Unsupported analysis recipe: {measure['analysisRecipe']}"
+                    "StudyLoop has no analysis called "
+                    f"{_plain(measure['analysisRecipe'])}."
                 )
             elif measure["analysisRecipe"]:
                 required = REGISTRY[measure["analysisRecipe"]].requires.events
@@ -160,7 +178,7 @@ def rank_candidates(document: dict, context: EvidenceContext) -> list[dict]:
                     for event in c["eventTypes"] or []
                 }
                 for event in sorted(required - captured):
-                    missing.append(f"Missing recipe input event: {event}")
+                    missing.append(f"The analysis needs {_plain(event)}.")
                 metric_inputs = REGISTRY[measure["analysisRecipe"]].requires.metrics
                 fields = {
                     field
@@ -168,33 +186,38 @@ def rank_candidates(document: dict, context: EvidenceContext) -> list[dict]:
                     for field in m["datasetFields"] or []
                 }
                 for metric in sorted(metric_inputs - fields):
-                    missing.append(f"Missing recipe input metric: {metric}")
+                    missing.append(f"The analysis needs {_plain(metric)}.")
                 recipe_family = {
                     "paired-nonparametric": "within-subjects",
                     "two-group-nonparametric": "between-subjects",
                 }.get(measure["analysisRecipe"])
                 if recipe_family and recipe_family != family:
                     incompatible = True
-                    reasons.append(
-                        "The mapped analysis assumptions conflict "
-                        "with the design family."
-                    )
+                    reasons.append("The analysis doesn’t suit this design.")
             if not any(
                 c["measureId"] == measure["id"] for c in study["captureRequirements"]
             ):
-                missing.append(f"Capture requirements for {measure['id']}")
+                missing.append(
+                    f"The source doesn’t say what records {_plain(measure['id'])}."
+                )
             if not measure["instrument"]:
-                missing.append(f"Instrument for {measure['id']}")
+                missing.append(
+                    "The source doesn’t name an instrument for "
+                    f"{_plain(measure['id'])}."
+                )
             elif measure["instrument"] not in context.instruments:
                 incompatible = True
-                reasons.append(f"Missing instrument: {measure['instrument']}")
+                reasons.append(f"Your study has no {_plain(measure['instrument'])}.")
         if family not in ("within-subjects", "between-subjects"):
-            missing.append("An executable design family supported by this platform")
+            missing.append(
+                "StudyLoop can set up only between-subjects and "
+                "within-subjects designs."
+            )
         status = (
             "incompatible"
             if incompatible
             else "insufficient-evidence"
-            if missing
+            if missing or unanswered
             else "conditional"
             if constraints
             or any(r["applicability"]["status"] == "conditional" for r in support)
@@ -218,6 +241,7 @@ def rank_candidates(document: dict, context: EvidenceContext) -> list[dict]:
                 ),
                 "reasons": list(dict.fromkeys(reasons)),
                 "missingFacts": list(dict.fromkeys(missing)),
+                "unanswered": list(dict.fromkeys(unanswered)),
                 "constraints": list(dict.fromkeys(constraints)),
                 "study": study,
                 "sources": [

@@ -8,9 +8,13 @@ from analysis.core import REGISTRY
 from protocol.measure_catalog import (
     apply_catalog_measures,
     measure_catalog,
+    recorders_for,
     suggest_measures,
 )
 from protocol.measures import shipped_instruments
+from protocol.questionnaires import score_survey
+
+from protocol import measure_catalog as catalog_module
 
 
 def draft(design="within-subjects"):
@@ -30,7 +34,7 @@ def test_catalog_has_unique_concise_measures_with_registered_recipes():
     catalog = measure_catalog()
     ids = {row["id"] for row in catalog}
     assert len(ids) == len(catalog)
-    assert {i for i in ids if i.startswith("S")} == {f"S{n}" for n in range(1, 46)}
+    assert {i for i in ids if i.startswith("S")} == {f"S{n}" for n in range(1, 47)}
     assert {f"E{index}" for index in range(1, 11)} <= ids
     for row in catalog:
         for recipe in row["recipeByDesign"].values():
@@ -95,7 +99,23 @@ def test_catalog_is_returned_as_a_copy_and_does_not_mutate_existing_survey_wordi
     assert len(protocol["instruments"]["surveys"]) == 1
 
 
-def test_unsupported_within_subject_binary_analysis_does_not_silently_upgrade():
+@pytest.fixture()
+def no_paired_pass_rate(monkeypatch):
+    """A catalogue where test success has no within-subjects analysis."""
+    rows = copy.deepcopy(measure_catalog())
+    next(r for r in rows if r["id"] == "E2")["recipeByDesign"]["within-subjects"] = None
+    monkeypatch.setattr(catalog_module, "measure_catalog", lambda: rows)
+
+
+def test_pass_rates_are_analysed_in_both_designs():
+    for design in ("within-subjects", "between-subjects"):
+        protocol = draft(design)
+        protocol["measures"] = [{"catalogId": "E2"}]
+        assert apply_catalog_measures(protocol) == []
+        assert protocol["measures"][0]["analysisRecipe"] == "two-proportion"
+
+
+def test_unsupported_design_analysis_does_not_silently_upgrade(no_paired_pass_rate):
     protocol = draft()
     protocol["measures"] = [{"catalogId": "E2"}]
     before = copy.deepcopy(protocol)
@@ -106,7 +126,7 @@ def test_unsupported_within_subject_binary_analysis_does_not_silently_upgrade():
 
 def test_unknown_free_text_does_not_get_an_invented_measure():
     protocol = draft()
-    protocol["measures"].append("trust in AI")
+    protocol["measures"].append("sense of agency")
     before = copy.deepcopy(protocol)
     assert apply_catalog_measures(protocol)
     assert protocol == before
@@ -126,14 +146,27 @@ def test_suggestions_match_aliases_and_abstain_for_unknown_constructs():
     assert top("reported AI use") == "S32"
     assert top("raw TLX") == "S8"
     assert top("adapted raw TLX") == "S39"
-    assert suggest_measures("trust in AI", "within-subjects")["abstain"] is True
+    assert top("Do people trust the AI?") == "S46"
+    assert suggest_measures("sense of agency", "within-subjects")["abstain"] is True
     assert (
         suggest_measures("productivity perception", "between-subjects")["suggestions"]
         == []
     )
 
 
-def test_unsupported_design_stays_visible_but_is_not_selectable():
+def test_a_name_being_typed_finds_measures_by_the_start_of_a_word():
+    def found(text, **options):
+        matches = suggest_measures(text, "within-subjects", **options)["suggestions"]
+        return {match["id"] for match in matches}
+
+    assert found("workload", typed=True) == {"S8", "S39"}
+    assert found("fixat", typed=True) == {"E11", "E12"}
+    assert found("agency", typed=True) == found("ti", typed=True) == set()
+    # In a sentence only a whole name counts.
+    assert found("workload") == set()
+
+
+def test_unsupported_design_stays_visible_but_is_not_selectable(no_paired_pass_rate):
     result = suggest_measures("test success", "within-subjects")
     assert result["suggestions"][0]["designCompatible"] is False
     assert result["abstain"] is True
@@ -153,6 +186,27 @@ def test_prior_skill_is_a_covariate_and_never_an_outcome_recipe():
     )
 
 
+def test_a_recorder_that_does_instead_brings_no_other_one():
+    def recorded(*declared, ident="E17"):
+        protocol = draft()
+        protocol["measures"] = [{"catalogId": ident}]
+        protocol["instruments"] = {"recorders": list(declared)} if declared else {}
+        assert apply_catalog_measures(protocol) == []
+        return protocol["instruments"]["recorders"]
+
+    assert recorded() == recorded("browser") == ["browser"]
+    assert recorded("agents") == ["agents"]  # their logs hold the prompts
+    assert recorded("agents", ident="E18") == ["agents", "browser"]
+    assert recorders_for(["E17", "E18"], ["agents"]) == ["browser"]
+    assert recorders_for(["E17"], ["agents"]) == []
+
+
+def test_trust_in_the_ai_is_the_mean_of_its_three_statements():
+    survey = next(row for row in shipped_instruments() if row["id"] == "s-tias")
+    assert score_survey(survey, {"confident": 5, "reliable": 6, "trust": 7}) == 6
+    assert score_survey(survey, {"confident": 5, "reliable": 6}) is None
+
+
 def test_malformed_catalog_ids_are_reported_without_a_crash():
     protocol = draft()
     protocol["measures"] = [{"catalogId": []}]
@@ -169,7 +223,36 @@ def test_a_disabled_producer_cannot_be_presented_as_capturing_an_outcome():
     assert protocol == before
 
 
-def test_perceived_duration_is_not_suggested_as_a_first_green_timer():
+def test_time_on_task_needs_only_the_screen_recorded():
+    for text in ("time on task", "completion time", "recording length"):
+        found = suggest_measures(text, "within-subjects")["suggestions"]
+        assert [row["id"] for row in found] == ["E14"], text
+    protocol = {**draft(), "measures": [{"catalogId": "E14"}]}
+    assert apply_catalog_measures(protocol) == []
+    assert protocol["instruments"]["recorders"] == ["screen"]
+    assert protocol["measures"][0]["fields"] == ["session.durationMinutes"]
+
+
+def test_perceived_duration_is_not_suggested_as_a_timer():
     result = suggest_measures("perceived task completion time", "between-subjects")
     assert result["abstain"] is True
     assert result["suggestions"] == []
+
+
+def test_gaze_measures_bring_their_recorders_and_the_format_that_has_them():
+    protocol = {**draft(), "measures": [{"catalogId": "E1"}, {"catalogId": "E12"}]}
+    assert apply_catalog_measures(protocol) == []
+    assert protocol["protocolVersion"] == 7
+    assert protocol["instruments"]["recorders"] == ["gaze", "intellij"]
+    gaze = protocol["measures"][1]
+    assert (gaze["instrument"], gaze["analysisRecipe"]) == ("gaze", "gaze-by-condition")
+    # Asking again adds nothing twice.
+    protocol["measures"].append({"catalogId": "E11"})
+    assert apply_catalog_measures(protocol) == []
+    assert protocol["instruments"]["recorders"] == ["gaze", "intellij"]
+
+
+def test_gaze_measures_are_found_by_the_words_researchers_use():
+    for text in ("eye tracking", "gaze", "visual attention"):
+        found = suggest_measures(text, "within-subjects")["suggestions"]
+        assert found[0]["instrument"] == "gaze", text

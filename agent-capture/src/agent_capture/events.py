@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import math
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -67,13 +69,19 @@ def study_event(
     type: str,
     payload: dict,
     ts: str | None = None,
-    mono: float = -1.0,
+    mono: float | None = None,
 ) -> dict:
-    """One StudyEvent in the middleware wire shape (FR-ING-1)."""
-    return {
+    """One StudyEvent in the middleware wire shape (FR-ING-1).
+
+    ``mono`` is left out when the producer has no monotonic session clock, as
+    the Study Event schema asks: it is never negative."""
+    try:
+        json.dumps(payload, allow_nan=False)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("payload must contain only finite JSON values") from exc
+    event = {
         "v": SCHEMA_VERSION,
         "ts": ts or _now_iso(),
-        "mono": mono,
         "sessionId": keys.session_id,
         "source": source,
         "participantId": keys.participant_id,
@@ -83,6 +91,15 @@ def study_event(
         "type": type,
         "payload": payload,
     }
+    if mono is not None:
+        try:
+            value = float(mono)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("mono must be a finite nonnegative number") from exc
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("mono must be a finite nonnegative number")
+        event["mono"] = value
+    return event
 
 
 def batch(source: str, events: list[dict]) -> dict:

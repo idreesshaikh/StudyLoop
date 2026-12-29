@@ -1,34 +1,17 @@
-"""
-two-proportion  -  parameterised recipe for comparing binary outcomes across two
-conditions (2x2 contingency table).
-"""
+"""two-proportion  -  how many people passed, compared between conditions."""
 
 from __future__ import annotations
 
 import pandas as pd
 
-from analysis import figures, stats
+from analysis import figures
 from analysis.core import RecipeResult, recipe
 from analysis.dataset import Dataset
-
-FIGURE_FORMS = {
-    "grouped-bar": figures.grouped_bar_proportion,
-}
-_DEFAULT_FIGURE = "grouped-bar"
-FIGURE_LABELS = {"grouped-bar": "grouped bar per condition"}
-
-
-def _figure_label(form: str) -> str:
-    return FIGURE_LABELS.get(form, form)
-
-
-METHOD_TEMPLATE = (
-    "Binary-outcome comparison across two conditions: Fisher's exact test "
-    "(two-sided) on the 2x2 pass/fail contingency table with the odds "
-    "ratio as effect size. Fisher's exact test is valid at any cell count "
-    "and does not assume minimum expected frequencies. Per-cell n always "
-    "reported. Figure: {figure}. Source: "
-    "``analysis.stats.fisher_2x2``."
+from analysis.recipes._common import (
+    VERDICT_METHODS,
+    compare_pass_rates,
+    compared_conditions,
+    more_methods,
 )
 
 
@@ -37,70 +20,25 @@ METHOD_TEMPLATE = (
     answers=["RQ-F3", "RQ-P1", "RQ-P2", "RQ-P3", "RQ-P4"],
     requires_events=["task_outcome"],
     requires_metrics=[],
-    title="Two-proportion comparison (Fisher's exact + odds ratio)",
+    title="Share of people who passed",
 )
 def run(dataset: Dataset) -> RecipeResult:
-    outcome_col = dataset.meta.get("outcome_column", "passed")
-    figure_form = dataset.meta.get("figure", _DEFAULT_FIGURE)
-    conds = dataset.conditions[:2] if len(dataset.conditions) >= 2 else []
-
-    df = dataset.of_type("task_outcome")
-    if df.empty:
-        return RecipeResult(summary="No data available for proportion comparison.")
-
-    if outcome_col not in df.columns:
-        return RecipeResult(
-            summary=f"Outcome column '{outcome_col}' not found in data."
-        )
-
-    rate = (
-        df.groupby("condition")[outcome_col].agg(n="count", passed="sum").reset_index()
+    if dataset.of_type("task_outcome").empty:
+        return RecipeResult(summary="No task outcome was recorded.")
+    rates = compare_pass_rates(dataset)
+    tables = {"proportions": rates.rates, "per_person": rates.people}
+    if rates.test:
+        tables["test"] = pd.DataFrame(rates.test.rows())
+    figure = figures.grouped_bar_proportion(
+        rates.people,
+        "passRate",
+        list(compared_conditions(rates.people, dataset)) or dataset.conditions,
+        title="Pass rate by condition",
+        ylabel="share of people who passed",
     )
-    rate["proportion"] = rate["passed"] / rate["n"]
-    tables = {"proportions": rate}
-    summary_parts = []
-
-    if len(conds) >= 2:
-        cell = rate.set_index("condition")
-        table = [
-            [int(cell.loc[c, "passed"]), int(cell.loc[c, "n"] - cell.loc[c, "passed"])]
-            for c in conds[:2]
-        ]
-        test = stats.fisher_2x2(
-            table,
-            cells={c: int(cell.loc[c, "n"]) for c in conds[:2]},
-            note="rows: condition; columns: passed/failed",
-        )
-        tables["test"] = pd.DataFrame([test.row()])
-        summary_parts.append(test.line())
-
-        fig_fn = FIGURE_FORMS.get(figure_form)
-        if fig_fn:
-            fig = fig_fn(
-                df,
-                outcome_col,
-                conds,
-                title="Proportion comparison",
-                ylabel="proportion",
-            )
-            return RecipeResult(
-                tables=tables,
-                figures={"comparison": fig},
-                summary="\n".join(summary_parts),
-                methods=METHOD_TEMPLATE.format(figure=_figure_label(figure_form)),
-            )
-    else:
-        summary_parts.append("Single condition  -  proportions only.")
-
-    summary_parts.append(
-        "; ".join(
-            f"{r.condition}: {int(r.passed)}/{int(r.n)} ({r.proportion:.0%})"
-            for r in rate.itertuples()
-        )
-    )
-
     return RecipeResult(
         tables=tables,
-        summary="\n".join(summary_parts),
-        methods=METHOD_TEMPLATE.format(figure=_figure_label(figure_form)),
+        figures={"comparison": figure},
+        summary=rates.sentence,
+        methods=VERDICT_METHODS + more_methods(rates.test),
     )

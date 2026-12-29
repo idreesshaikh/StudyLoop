@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import re
 
-from protocol.capture import POLICY_DESCRIPTIONS
-
 METADATA_ONLY = "metadata-only"
 REDACTED = "redacted"
 FULL = "full"
@@ -34,10 +32,6 @@ def normalize_policy(policy: str | None) -> str:
     (``metadata-only``) - a misconfiguration must never *widen* capture.
     """
     return policy if policy in POLICIES else DEFAULT_POLICY
-
-
-def policy_description(policy: str | None) -> str:
-    return POLICY_DESCRIPTIONS[normalize_policy(policy)]
 
 
 def apply_policy(

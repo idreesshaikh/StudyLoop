@@ -1,0 +1,113 @@
+[
+  {
+    "field": "Human-computer interaction",
+    "venues": [
+      "International Conference on Human Factors in Computing Systems",
+      "ACM Trans. Comput. Hum. Interact.",
+      "Proc. ACM Hum. Comput. Interact.",
+      "ACM Symposium on User Interface Software and Technology",
+      "Int. J. Hum. Comput. Stud.",
+      "Conference on Designing Interactive Systems",
+      "International Conference on Intelligent User Interfaces",
+      "Interacting with Computers",
+      "Behavior and Information Technology",
+      "International Journal of Human-Computer Interaction",
+      "Nordic Conference on Human-Computer Interaction",
+      "International Conference on Tangible Embedded and Embodied Interaction"
+    ]
+  },
+  {
+    "field": "Eye tracking",
+    "venues": [
+      "Eye Tracking Research & Application",
+      "Journal of Eye Movement Research",
+      "Behavior Research Methods"
+    ]
+  },
+  {
+    "field": "Software engineering",
+    "venues": [
+      "International Conference on Software Engineering",
+      "ESEC/SIGSOFT FSE",
+      "Empirical Software Engineering",
+      "IEEE Transactions on Software Engineering",
+      "ACM Transactions on Software Engineering and Methodology",
+      "IEEE International Conference on Program Comprehension",
+      "International Symposium on Empirical Software Engineering and Measurement",
+      "Information and Software Technology"
+    ]
+  },
+  {
+    "field": "Learning",
+    "venues": [
+      "International Computing Education Research Workshop",
+      "Technical Symposium on Computer Science Education",
+      "ACM Transactions on Computing Education",
+      "British Journal of Educational Technology",
+      "Journal of Computer Assisted Learning",
+      "Journal of Educational Psychology",
+      "Educational Psychology Review",
+      "Learning and Instruction",
+      "Advances in Health Sciences Education"
+    ]
+  },
+  {
+    "field": "Visualization and virtual reality",
+    "venues": [
+      "IEEE Transactions on Visualization and Computer Graphics",
+      "Information Visualization",
+      "IEEE Conference on Virtual Reality and 3D User Interfaces",
+      "Virtual Reality"
+    ]
+  },
+  {
+    "field": "Accessibility",
+    "venues": [
+      "ASSETS",
+      "ACM Transactions on Accessible Computing",
+      "Universal Access in the Information Society"
+    ]
+  },
+  {
+    "field": "Human factors",
+    "venues": [
+      "Human Factors",
+      "Applied Ergonomics",
+      "International Conference on Automotive User Interfaces and Interactive Vehicular Applications",
+      "Symposium On Usable Privacy and Security",
+      "Computers in Human Behavior"
+    ]
+  },
+  {
+    "field": "Search and recommendation",
+    "venues": [
+      "Conference on Human Information Interaction and Retrieval",
+      "ACM Conference on Recommender Systems",
+      "User modeling and user-adapted interaction"
+    ]
+  },
+  {
+    "field": "Reading, memory and perception",
+    "venues": [
+      "Reading and writing",
+      "Scientific Studies of Reading",
+      "Reading Research Quarterly",
+      "Applied Cognitive Psychology",
+      "Cognitive Research: Principles and Implications",
+      "Journal of Experimental Psychology: Applied",
+      "i-Perception",
+      "Empirical Studies of the Arts"
+    ]
+  },
+  {
+    "field": "Psychology",
+    "venues": ["Frontiers in Psychology", "PLoS ONE"],
+    "about": "\"eye tracking\" | \"eye movements\" | \"reading comprehension\" | \"reading speed\" | typeface | \"visual search\" | aesthetic | multitasking | interruption | \"cognitive load\" | smartphone | \"user interface\" | \"virtual reality\" | \"artificial intelligence\""
+  },
+  {
+    "field": "New preprints",
+    "venues": ["arXiv.org"],
+    "about": "\"user study\" | \"within-subjects\" | \"between-subjects\" | \"eye tracking\" | \"controlled experiment\"",
+    "since": "2022"
+  }
+]

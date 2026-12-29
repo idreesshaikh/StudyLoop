@@ -172,39 +172,3 @@ def collect_function_metrics(source_bytes: bytes) -> dict:
             "mean_scope_distance": mean_dist,
         }
     return results
-
-
-if __name__ == "__main__":
-    from pathlib import Path
-
-    target_file = Path(__file__).resolve().parents[2] / "corpus" / "detect.py"
-
-    with open(target_file, "rb") as f:
-        sample_code = f.read()
-
-    parser, lang = setup_parser()
-    tree = parser.parse(sample_code)
-
-    print("--- Static Metrics Extraction ---")
-
-    print("\n1. Parameter Counts:")
-    params = get_parameter_counts(tree, lang)
-    for func, count in params.items():
-        print(f" - {func}: {count}")
-
-    print("\n2. Nesting Depth Penalty:")
-    nesting = get_nesting_penalty(tree, lang)
-    for func, score in nesting.items():
-        print(f" - {func}: Score {score}")
-
-    print("\n3. Average Identifier Length:")
-    avg_lengths = get_average_identifier_length(tree, lang)
-    for func, avg_len in avg_lengths.items():
-        print(f" - {func}: {avg_len} chars")
-
-    print("\n4. Variable Scope Distance (lines between declaration and last use):")
-    scope = get_variable_scope_distance(tree, lang)
-    for func, variables in scope.items():
-        print(f" - {func}:")
-        for var, dist in variables.items():
-            print(f"     {var}: {dist} lines")

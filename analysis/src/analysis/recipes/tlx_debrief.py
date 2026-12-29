@@ -10,21 +10,22 @@ from analysis import figures
 from analysis.core import RecipeResult, recipe
 from analysis.dataset import Dataset
 from analysis.figures import condition_colors, new_axes
-from analysis.recipes._common import compare_or_describe
+from analysis.recipes._common import (
+    UNIT_METHODS,
+    compare_or_describe,
+    more_methods,
+)
 
 METHODS = (
-    "Small untied samples use exact tests; ties/large samples use "
-    "the asymptotic approximation with tie correction. "
+    "Small samples use exact tests, with ties too; larger ones the "
+    "asymptotic approximation with tie correction. "
     "The end survey (`end_survey_response`) records TLX-style subscales under "
     "its `responses` object (e.g. mental demand, effort, frustration), one "
     "response per session; a dismissed survey (`end_survey_skipped`) is a "
-    "non-response, counted but not rated. Each "
-    "subscale is compared independently across conditions with the "
-    "two-sided Wilcoxon signed-rank on participants observed in both "
-    "conditions (rank-biserial correlation), else Mann-Whitney U "
-    "with Cliff's delta; per-cell n reported per subscale. No omnibus or "
-    "multiple-comparison correction is applied at pilot n - results are "
-    "hypothesis-generating, stated as such."
+    "non-response, counted but not rated. Each subscale is compared on its own "
+    "with the two-sided Wilcoxon signed-rank test (rank-biserial correlation) "
+    "for the same people or the Mann-Whitney U test (Cliff's delta) for "
+    "separate groups, with no correction for testing several subscales." + UNIT_METHODS
 )
 
 
@@ -56,17 +57,21 @@ def run(dataset: Dataset) -> RecipeResult:
     rows = []
     cells = []
     sentences = []
+    tests = []
     for sub in subscales:
-        df = surveys[["participantId", "condition", sub]].copy()
+        df = surveys[["participantId", "condition", "sessionId", "ts", sub]].copy()
         df[sub] = pd.to_numeric(df[sub], errors="coerce")
         # Condition-specific items have no ratings in the other arm.
         # Compare observed cells rather than testing against an empty sample.
         df = df.dropna(subset=[sub])
-        test, desc, sentence = compare_or_describe(df, sub, dataset)
+        test, desc, sentence = compare_or_describe(
+            df, sub, dataset, field="survey_response"
+        )
         cells.append(desc.assign(subscale=sub))
         sentences.append(f"{sub}: {sentence}")
+        tests.append(test)
         if test and math.isfinite(test.statistic):
-            rows.append({"subscale": sub, **test.row()})
+            rows += [{"subscale": sub, **row} for row in test.rows()]
 
     colors = condition_colors(dataset.conditions)
     fig, ax = new_axes(
@@ -78,7 +83,7 @@ def run(dataset: Dataset) -> RecipeResult:
     import numpy as np
 
     rng = np.random.default_rng(0)
-    width = 0.36
+    width = min(0.36, 0.8 / max(1, len(dataset.conditions)))
     for i, sub in enumerate(subscales):
         for j, cond in enumerate(dataset.conditions):
             vals = pd.to_numeric(
@@ -98,8 +103,7 @@ def run(dataset: Dataset) -> RecipeResult:
     ax.set_xticks(range(len(subscales)))
     ax.set_xticklabels(subscales, fontsize=8)
     ax.legend(fontsize=8, frameon=False, labelcolor=figures.SECONDARY)
-    lo, hi = ax.get_ylim()
-    ax.set_ylim(min(0, lo), hi)
+    figures.from_zero(ax)
     fig.tight_layout()
 
     tables: dict[str, pd.DataFrame] = {
@@ -114,9 +118,7 @@ def run(dataset: Dataset) -> RecipeResult:
     return RecipeResult(
         tables=tables,
         figures={"subscales": fig},
-        summary=(
-            f"TLX debrief; {n_responded} responded, {n_skipped} skipped. "
-            + " ".join(sentences)
-        ),
-        methods=METHODS,
+        summary=f"TLX debrief; {n_responded} responded, {n_skipped} skipped. "
+        + " ".join(sentences),
+        methods=METHODS + more_methods(*tests),
     )

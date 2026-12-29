@@ -9,7 +9,25 @@ from pathlib import Path
 import jsonschema
 import yaml
 
+from protocol.assignment import combined
+from protocol.capture import STUDYGAZE_SURVEYS, study_recorders, survey_source
 from protocol.errors import ProtocolError
+from protocol.measures import (
+    ANSWERED_BY,
+    AREAS,
+    BEFORE,
+    EACH_PICTURE,
+    ONCE,
+    not_compared,
+    relates,
+)
+from protocol.questionnaires import (
+    has_keys,
+    is_number,
+    question_ids,
+    questions_of,
+    survey_errors,
+)
 
 _SCHEMA_RESOURCE = "schema/study-protocol.schema.json"
 
@@ -27,6 +45,19 @@ def _field_path(error: jsonschema.ValidationError) -> str:
     """Dotted path to the offending field, e.g. ``participants.design``."""
     parts = [str(p) for p in error.absolute_path]
     return ".".join(parts) if parts else "(document root)"
+
+
+def questionnaire_errors(survey: dict) -> list[str]:
+    """What is wrong with one questionnaire, whatever study it is in."""
+    entry = load_schema()["properties"]["instruments"]["properties"]["surveys"]
+    validator = jsonschema.Draft202012Validator(entry["items"])
+    found = [
+        f"{_field_path(err)}: {err.message}"
+        for err in sorted(
+            validator.iter_errors(survey), key=lambda e: list(e.absolute_path)
+        )
+    ]
+    return found or survey_errors(survey)
 
 
 def validate_protocol(data: dict) -> list[str]:
@@ -102,6 +133,23 @@ def _referential_errors(data: dict) -> list[str]:
         errors.append(
             "capture.privacy.agentContentPolicy: full requires instruments.agentCapture"
         )
+    participants = data["participants"]
+    split = participants.get("secondFactor") == "between-subjects"
+    if split and not data.get("factors"):
+        errors.append("participants.secondFactor: the study has no second factor")
+    if (
+        participants.get("groups")
+        and participants["design"] != "between-subjects"
+        and not split
+    ):
+        errors.append("participants.groups: only a between-subjects study has them")
+    if factors := data.get("factors"):
+        if data["conditions"] != combined(factors):
+            errors.append(
+                "factors: the conditions are not the combinations of their levels"
+            )
+        if participants["design"] != "within-subjects":
+            errors.append("factors: only a within-subjects study can have two")
     errors.extend(_v6_errors(data))
     errors.extend(_ai_access_errors(data))
     return errors
@@ -116,6 +164,18 @@ def _ai_access_errors(data: dict) -> list[str]:
         for name in conditions
         if name not in declared
     ]
+
+
+def _beyond_ratings(survey: dict) -> bool:
+    """Whether a questionnaire has more than StudyCode can ask."""
+    return (
+        survey["timing"] not in ("pre-task", "post-task", EACH_PICTURE)
+        or bool(survey.get("translations") or survey.get("tasks"))
+        or any(
+            set(item) - {"id", "text", "scale", "reverse"} or "labels" in item["scale"]
+            for item in survey["items"]
+        )
+    )
 
 
 def _v6_errors(data: dict) -> list[str]:
@@ -139,7 +199,10 @@ def _v6_errors(data: dict) -> list[str]:
                 errors.append(
                     f"{collection}.{entry['id']}.contentHash: does not match content"
                 )
-    instruments = set(data.get("instruments", {})) | {i["id"] for i in surveys}
+    declared = data.get("instruments", {})
+    instruments = (
+        set(declared) | set(study_recorders(data)) | {i["id"] for i in surveys}
+    )
     recipes = {r for a in data.get("analysisPlan", []) for r in a.get("recipes", [])}
     conditions = set(data.get("conditions", []))
     for condition in data.get("toolVersions", {}):
@@ -148,19 +211,65 @@ def _v6_errors(data: dict) -> list[str]:
     if set(data.get("controlConditions", [])) - conditions:
         errors.append("controlConditions: undeclared condition")
     for survey in surveys:
-        ids = [i["id"] for i in survey["items"]]
-        if len(set(ids)) != len(ids):
-            errors.append(f"surveys.{survey['id']}: duplicate item IDs")
-        if set(survey.get("conditions", [])) - conditions:
+        ids = question_ids(survey)
+        errors.extend(f"surveys.{survey['id']}: {e}" for e in survey_errors(survey))
+        if survey_source(data) != STUDYGAZE_SURVEYS and _beyond_ratings(survey):
+            errors.append(
+                f"surveys.{survey['id']}: StudyCode asks questions rated on a scale, "
+                "in one language, before or after a session. Everything else needs "
+                "StudyGaze"
+            )
+        if any(
+            set(part.get("conditions", [])) - conditions
+            for part in (survey, *survey["items"])
+        ):
             errors.append(f"surveys.{survey['id']}: undeclared condition")
+        if set(survey.get("tasks", [])) - {
+            task["id"] for task in data.get("tasks", [])
+        }:
+            errors.append(f"surveys.{survey['id']}: undeclared task")
+        if "tasks" in survey and survey["timing"] in ONCE:
+            errors.append(
+                f"surveys.{survey['id']}: asked once, so not with some of the tasks"
+            )
+        if "minutes" in survey and survey["timing"] != "during-task":
+            errors.append(
+                f"surveys.{survey['id']}: minutes are for what is asked during a "
+                "session"
+            )
+        if survey["timing"] == EACH_PICTURE and (
+            survey_source(data) != STUDYGAZE_SURVEYS
+            or any("scale" not in item or "showIf" in item for item in survey["items"])
+            or not all(has_keys(item["scale"]) for item in survey["items"])
+        ):
+            errors.append(
+                f"surveys.{survey['id']}: after each picture StudyGaze asks questions "
+                "rated with one key, 0 to 9, and only without StudyCode"
+            )
+        if survey.get("answeredBy") and (
+            ANSWERED_BY.get(survey["id"]) != survey["answeredBy"]
+            or (survey.get("timing"), survey.get("scoring")) != ("post-task", "none")
+            or survey_source(data) != STUDYGAZE_SURVEYS
+        ):
+            errors.append(
+                f"surveys.{survey['id']}: only “results” is entered by the researcher "
+                "and only “areas” comes from the gaze, in StudyGaze after the session, "
+                "without a score and without StudyCode"
+            )
+        if survey["id"] == AREAS and "gaze" not in study_recorders(data):
+            errors.append("surveys.areas: areas of interest need eye tracking")
+        # A number the researcher enters, such as a time in ms, has no such limit.
+        steps = math.inf if survey.get("answeredBy") else 100
         for item in survey["items"]:
+            if "scale" not in item:
+                continue
             scale = item["scale"]
             span = scale["max"] - scale["min"]
             step = scale.get("step", 1)
             if (
                 not all(math.isfinite(v) for v in (scale["min"], scale["max"], step))
                 or span <= 0
-                or span / step > 100
+                or span / step > steps
                 or abs(span / step - round(span / step)) > 1e-8
             ):
                 errors.append(
@@ -174,7 +283,7 @@ def _v6_errors(data: dict) -> list[str]:
                 group["id"] in scale_ids
                 or not group_items
                 or len(set(group_items)) != len(group_items)
-                or set(group_items) - set(ids)
+                or set(group_items) - ids
             ):
                 errors.append(
                     f"surveys.{survey['id']}.{group['id']}: "
@@ -187,6 +296,7 @@ def _v6_errors(data: dict) -> list[str]:
             )
         if survey["scoring"] == "sus" and (
             len(survey["items"]) != 10
+            or any("scale" not in i or i.get("rows") for i in survey["items"])
             or any(
                 i["scale"]["min"] != 1
                 or i["scale"]["max"] != 5
@@ -199,6 +309,18 @@ def _v6_errors(data: dict) -> list[str]:
                 f"surveys.{survey['id']}: SUS requires ten 1–5 items, "
                 "reverse even items"
             )
+    declared = [m["id"] for m in data.get("measures", []) if isinstance(m, dict)]
+    if data.get("mainMeasure") not in [None, *declared]:
+        errors.append("mainMeasure: not one of the measures")
+    if data.get("mainAnswer") and not data.get("factors"):
+        errors.append("mainAnswer: the study has no two factors")
+    if relates(data) and (
+        len(conditions) != 1 or len(declared) < 2 or not data.get("mainMeasure")
+    ):
+        errors.append(
+            "analysisPlan: relating measures takes one condition, a main measure and "
+            "at least one other"
+        )
     for measure in data.get("measures", []):
         if not isinstance(measure, dict):
             continue
@@ -211,15 +333,28 @@ def _v6_errors(data: dict) -> list[str]:
                 f"measures.{measure['id']}.analysisRecipe: "
                 "recipe is not in analysisPlan"
             )
+        elif "rq" in measure and not any(
+            entry["rq"] == measure["rq"]
+            and measure["analysisRecipe"] in entry["recipes"]
+            for entry in data["analysisPlan"]
+        ):
+            errors.append(
+                f"measures.{measure['id']}.rq: the analysisPlan for "
+                f"{measure['rq']} doesn't have this measure's recipe"
+            )
         survey = next((i for i in surveys if i["id"] == measure["instrument"]), None)
         if survey:
+            if why := not_compared(survey, data):
+                errors.append(f"measures.{measure['id']}: {why}")
             event = (
                 "pre_task_covariate"
-                if survey["timing"] == "pre-task"
+                if survey["timing"] in BEFORE
                 else "survey_response"
             )
             allowed = {
-                f"{event}.responses.{i['id']}" for i in survey["items"]
+                f"{event}.responses.{question['id']}"
+                for question in questions_of(survey["items"])
+                if is_number(question)
             }
             if survey["scoring"] not in {"none", "scales"}:
                 allowed.add(f"{event}.score")
@@ -243,18 +378,18 @@ def _v6_errors(data: dict) -> list[str]:
             }
         if (
             not survey
-            or survey["timing"] != "pre-task"
+            or survey["timing"] not in BEFORE
             or cov["field"] not in score_fields
             or survey["scoring"] == "none"
         ):
             errors.append(
-                "covariate: requires a scored pre-task survey and "
+                "covariate: requires a scored survey asked before the work and "
                 "a declared score field"
             )
     return errors
 
 
 def uncovered_rqs(protocol: dict) -> list[str]:
-    """Research-question ids no analysis-plan entry answers (FR-PROT-5)."""
+    """Research-question ids no analysis-plan entry answers."""
     covered = {entry["rq"] for entry in protocol["analysisPlan"]}
     return [rq["id"] for rq in protocol["researchQuestions"] if rq["id"] not in covered]

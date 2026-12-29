@@ -123,14 +123,14 @@ def test_batched_zero_and_tie_handling_matches_recipe():
 
 
 def test_pilot_variance_intervals_and_small_pilot_flag():
-    pilot = estimate_variance([1, 2, 3, 4, 5, 6])
+    pilot = estimate_variance(17.5, df=5, people=6)  # the values 1 to 6
     assert pilot["variance"] == pytest.approx(3.5)
     assert pilot["varianceCI"][0] < pilot["variance"] < pilot["varianceCI"][1]
     assert not pilot["actionable"] and pilot["warnings"]
-    assert estimate_variance(list(range(8)))["actionable"]
-    for values in ([1], [1, 1], [1, float("nan")]):
-        with pytest.raises(ValueError):
-            estimate_variance(values)
+    assert estimate_variance(42, df=7, people=8)["actionable"]
+    for squares in (0, float("nan")):
+        with pytest.raises(ValueError, match="same"):
+            estimate_variance(squares, df=5, people=6)
 
 
 def test_inflated_null_rejection_withholds_the_required_sample_size():
@@ -143,7 +143,7 @@ def test_inflated_null_rejection_withholds_the_required_sample_size():
     assert result["required"] is None
     withheld = result["requiredWithheld"]
     assert withheld["code"] == "inflated-null-rejection"
-    assert "false positives" in withheld["message"]
+    assert "finds a difference where there is none" in withheld["message"]
     assert withheld["nullRejection"]["ci"][0] > biased.alpha
 
 
@@ -152,3 +152,50 @@ def test_unbiased_plan_reports_its_sample_size_and_no_withholding():
     result = plan_study(clean)
     assert result["required"] is not None
     assert result["requiredWithheld"] is None
+
+
+def test_the_answer_is_the_first_balanced_size_of_the_curve_to_reach_the_target():
+    plan = PlanInput(
+        design="within-subjects",
+        test="wilcoxon",
+        factors=True,
+        conditions=4,
+        planned_n=30,
+    )
+    result = plan_study(plan)
+    sizes = [point["totalN"] for point in result["curve"]]
+    assert [n for n in sizes if n % 4] == [30]  # the protocol's own number
+    enough = [p["totalN"] for p in result["curve"] if p["power"] >= plan.target_power]
+    assert result["required"]["totalN"] == min(n for n in enough if n % 4 == 0)
+
+
+def test_every_pair_of_several_conditions_is_planned():
+    """Holm's strictest step is Bonferroni's: a pair found there is found by both."""
+    plan = PlanInput(design="within-subjects", test="wilcoxon", conditions=3)
+    result = plan_study(plan)
+    alone = replace(plan, conditions=2, alpha=0.05 / 3)
+    needed = result["required"]["totalN"]
+    assert needed % 6 == 0  # three conditions have six balanced orders
+    assert power_at(plan, needed) == power_at(alone, needed)
+    assert plan_study(replace(plan, conditions=2))["required"]["totalN"] < needed
+    assert "3 pairs" in result["warnings"][0]
+    groups = plan_study(PlanInput(conditions=4))["required"]
+    assert groups["totalN"] == 4 * groups["nPerArm"]
+
+
+def test_recruitment_is_not_rounded_up_by_a_binary_fraction():
+    """21 / (1 - 0.3) is 30, but floating point says 30.000000000000004."""
+    plan = PlanInput(
+        design="within-subjects", test="paired-t", effect=0.64, counterbalanced=False
+    )
+    assert plan_study(plan)["required"]["totalN"] == 22
+    exact = plan_study(replace(plan, effect=0.65, dropout=0.3))["required"]
+    assert (exact["totalN"], exact["recruitTotal"]) == (21, 30)
+
+
+def test_a_counterbalanced_plan_fills_both_orders():
+    """21 people can't be split evenly over two orders, and neither can 31."""
+    plan = PlanInput(design="within-subjects", test="paired-t", effect=0.65)
+    assert plan_study(plan)["required"]["totalN"] == 22
+    required = plan_study(replace(plan, dropout=0.3))["required"]
+    assert (required["totalN"], required["recruitTotal"]) == (22, 32)

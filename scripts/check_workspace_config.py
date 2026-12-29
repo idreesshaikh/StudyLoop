@@ -13,6 +13,7 @@ PYPROJECT = REPO / "pyproject.toml"
 
 
 SOURCES = ("middleware/src", "analysis/src", "protocol/src", "scripts")
+SETTINGS_PAGES = ("configuration.md", "model-providers.md")
 # Standard process environment variables.
 PLATFORM_PROVIDED = {"USER"}
 
@@ -41,7 +42,9 @@ def _names_read() -> set[str]:
 
 def _documented() -> set[str]:
     sample = (REPO / ".env.example").read_text()
-    reference = (REPO / "middleware" / "README.md").read_text()
+    reference = "".join(
+        (REPO / "docs" / "reference" / page).read_text() for page in SETTINGS_PAGES
+    )
     sample_names = set(re.findall(r"^#?\s*([A-Z][A-Z0-9_]+)=", sample, re.M))
     reference_names = set(re.findall(r"`([A-Z][A-Z0-9_]+)`", reference))
     return sample_names | reference_names
@@ -52,10 +55,30 @@ def _environment_problems() -> list[str]:
     missing = sorted(_names_read() - _documented() - PLATFORM_PROVIDED)
     if missing:
         problems.append(
-            "undocumented in .env.example or middleware/README.md: "
+            "undocumented in .env.example or docs/reference/"
+            + " or ".join(SETTINGS_PAGES)
+            + ": "
             + ", ".join(missing)
         )
     return problems
+
+
+def _dependency_problems(cfg: dict) -> list[str]:
+    """The wheel holds three packages, so it needs what each of them needs."""
+    needed: set[str] = set()
+    for package in ("protocol", "analysis", "middleware"):
+        with (REPO / package / "pyproject.toml").open("rb") as fh:
+            needed.update(tomllib.load(fh)["project"]["dependencies"])
+    needed -= {"protocol", "analysis"}
+    listed = set(cfg["project"]["dependencies"])
+    return [
+        f"[project].dependencies in the root pyproject.toml {what}: {', '.join(names)}"
+        for what, names in (
+            ("lacks", sorted(needed - listed)),
+            ("has more than the packages need", sorted(listed - needed)),
+        )
+        if names
+    ]
 
 
 def main() -> int:
@@ -66,7 +89,7 @@ def main() -> int:
     testpaths = cfg["tool"]["pytest"]["ini_options"]["testpaths"]
     cov_source = [s.split("/", 1)[0] for s in cfg["tool"]["coverage"]["run"]["source"]]
 
-    problems: list[str] = _environment_problems()
+    problems = _environment_problems() + _dependency_problems(cfg)
 
     untested = sorted(set(members) - set(testpaths))
     if untested:

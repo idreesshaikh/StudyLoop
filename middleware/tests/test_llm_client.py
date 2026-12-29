@@ -5,6 +5,7 @@ import json
 import urllib.error
 
 import pytest
+from model_double import HEARD, Model
 
 from middleware import assistant as llm
 
@@ -111,10 +112,9 @@ def test_refusals_never_log_the_key(monkeypatch, caplog):
     assert "super-secret-key" not in caplog.text
 
 
-def test_legacy_provider_name_and_injection_seam_survive():
-    assert llm.MistralProvider is llm.ChatProvider
+def test_a_provider_posts_through_the_function_it_is_given():
     sent = []
-    provider = llm.MistralProvider(
+    provider = llm.ChatProvider(
         "test-key", post=lambda url, body, headers: sent.append(body) or {}
     )
     provider.post(provider.base_url, {"x": 1}, provider.headers)
@@ -239,40 +239,7 @@ def test_stream_ignores_malformed_frames_without_losing_valid_content(monkeypatc
     assert len(calls) == 1 and sleeps == []
 
 
-def test_design_compatibility_cli_honors_a_keyless_local_route(monkeypatch, tmp_path):
-    from pathlib import Path
-
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
-    import check_design_models
-
-    calls = []
-
-    def post(url, body, headers):
-        calls.append((url, headers))
-        return {"choices": [{"message": {"content": "Check the task and outcome."}}]}
-
-    monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
-    monkeypatch.setattr(check_design_models, "_post_json", post)
-    monkeypatch.setattr(
-        "sys.argv",
-        [
-            "check_design_models",
-            "--live",
-            "--models",
-            "local-model",
-            "--output",
-            str(tmp_path / "comparison.json"),
-        ],
-    )
-    check_design_models.main()
-    assert calls == [("http://localhost:11434/v1/chat/completions", {})] * 3
-    report = json.loads((tmp_path / "comparison.json").read_text())
-    assert report["adapter"] == "study_plan.converse+compiler.compile_moves"
-    assert all(row["outcome"] == "unparsed-reply" for row in report["results"])
-    assert all(row["compilerValidDraft"] is None for row in report["results"])
-
-
-def _compatibility_cli(monkeypatch, tmp_path, post):
+def _compare_models(monkeypatch, tmp_path, model, *options) -> dict:
     from pathlib import Path
 
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -280,72 +247,39 @@ def _compatibility_cli(monkeypatch, tmp_path, post):
 
     output = tmp_path / "comparison.json"
     monkeypatch.setenv("LLM_BASE_URL", "http://localhost:11434/v1")
-    monkeypatch.setattr(check_design_models, "_post_json", post)
-    monkeypatch.setattr(
-        "sys.argv",
-        ["check_design_models", "--live", "--output", str(output)],
-    )
+    monkeypatch.setattr(check_design_models, "_post_json", model.post)
+    argv = ["check_design_models", "--live", *options, "--output", str(output)]
+    monkeypatch.setattr("sys.argv", argv)
     check_design_models.main()
     return json.loads(output.read_text())
 
 
-def test_compatibility_smoke_exercises_primary_plan_and_compiler(monkeypatch, tmp_path):
-    bodies = []
-    plan = {
-        "title": "AI-assisted Python debugging",
-        "researchQuestions": ["Does AI assistance change time to a passing test?"],
-        "design": "within-subjects",
-        "conditions": ["without AI", "with AI"],
-        "participantDescription": "Novice Python developers",
-        "plannedParticipants": 24,
-        "taskDescription": "Repair two seeded bugs in a small Python service.",
-        "sessionMinutes": 45,
-        "measureIds": ["E1"],
-    }
+def test_comparing_models_plans_a_study_with_each(monkeypatch, tmp_path):
+    model = Model({**HEARD, "handOver": True})
+    report = _compare_models(monkeypatch, tmp_path, model, "--models", "local-model")
+    assert {body["model"] for body in model.bodies} == {"local-model"}
+    assert report["adapter"] == "design_assistant.respond+compiler.compile_moves"
+    assert [row["outcome"] for row in report["results"]] == ["reviewable-draft"] * 3
+    assert all(row["compilerValidDraft"] is True for row in report["results"])
+    assert all(row["researcherApproved"] is False for row in report["results"])
+    assert all(row["failureReason"] is None for row in report["results"])
 
-    def post(url, body, headers):
-        bodies.append(body)
-        content = {
-            "reply": "A reviewable proposal.",
-            "changes": plan if len(bodies) == 1 else {},
-        }
-        return {
-            "model": "local-fixed-1",
-            "usage": {"total_tokens": 100},
-            "choices": [{"message": {"content": json.dumps(content)}}],
-        }
 
-    report = _compatibility_cli(monkeypatch, tmp_path, post)
-    first, *questions = report["results"]
-    assert len(bodies) == 3
-    assert "<study_state>\nPlan:" in bodies[0]["messages"][-1]["content"]
-    assert first["outcome"] == "reviewable-draft"
-    assert first["compilerValidDraft"] is True
-    assert first["proposedPatchCount"] > 0
-    assert first["acceptedPatchCount"] == 0 and first["researcherApproved"] is False
-    assert first["resolvedModel"] == "local-fixed-1"
-    assert first["usage"] == {"total_tokens": 100}
-    assert first["costUsd"] is None
-    assert report["maxOutputTokens"] == bodies[0]["max_tokens"]
-    assert all(row["outcome"] == "reply-without-draft" for row in questions)
-    assert all(row["compilerValidDraft"] is None for row in questions)
-    assert all(row["failureReason"] is None for row in questions)
+def test_comparing_models_says_when_an_answer_cannot_be_read(monkeypatch, tmp_path):
+    report = _compare_models(monkeypatch, tmp_path, Model("Check the task."))
+    assert [row["outcome"] for row in report["results"]] == ["unparsed-reply"] * 3
+    assert all(row["compilerValidDraft"] is None for row in report["results"])
 
 
 @pytest.mark.parametrize("code", [401, 403, 429])
-def test_compatibility_smoke_stops_inaccessible_model(monkeypatch, tmp_path, code):
-    calls = []
-
-    def post(url, body, headers):
-        calls.append(body)
-        raise urllib.error.HTTPError(url, code, "unavailable", {}, None)
-
-    report = _compatibility_cli(monkeypatch, tmp_path, post)
-    assert len(calls) == len(report["results"]) == 1
-    result = report["results"][0]
+def test_comparing_models_stops_at_one_that_refuses(monkeypatch, tmp_path, code):
+    refused = urllib.error.HTTPError("http://x", code, "unavailable", {}, None)
+    model = Model([refused])
+    report = _compare_models(monkeypatch, tmp_path, model)
+    assert len(model.bodies) == len(report["results"]) == 1
+    [result] = report["results"]
     assert result["outcome"] == "provider-unavailable"
     assert result["httpStatus"] == code
-    assert result["failureReason"] == ("limited" if code == 429 else "rejected")
     assert result["compilerValidDraft"] is None
 
 
@@ -407,3 +341,46 @@ def test_stream_read_failure_retries_only_before_the_first_byte(
     else:
         assert list(llm._post_stream("http://x", {}, {})) == ["World"]
         assert len(calls) == 2 and sleeps == [0.5]
+
+
+def _refusal(said):
+    body = io.BytesIO(json.dumps({"error": {"message": said}}).encode())
+    return urllib.error.HTTPError("http://x", 400, "err", {}, body)
+
+
+def test_a_setting_a_model_does_not_take_is_left_out_from_then_on(monkeypatch):
+    monkeypatch.setattr(llm, "_refused", set())
+    sent = []
+
+    def fake_urlopen(req, timeout):
+        body = json.loads(req.data)
+        sent.append(sorted(body))
+        if "max_tokens" in body:
+            raise _refusal("Unsupported parameter: 'max_tokens'.")
+        if "response_format" in body:
+            raise _refusal("response_format is not supported by this model")
+        return _Response(b'data: {"choices": [{"delta": {"content": "Hi"}}]}\n')
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    body = {"model": "m", "max_tokens": 9, "response_format": {"type": "json_object"}}
+    assert list(llm._post_stream("http://x", body, {})) == ["Hi"]
+    assert len(sent) == 3 and sent[-1] == ["max_completion_tokens", "model", "stream"]
+    assert list(llm._post_stream("http://x", body, {})) == ["Hi"]
+    assert len(sent) == 4
+    # Another model has to refuse it itself, and a refusal of something else stays one.
+    with pytest.raises(urllib.error.HTTPError):
+        _script(monkeypatch, [_refusal("No such model")])
+        llm._post_json("http://x", {**body, "model": "other"}, {})
+
+
+def test_the_models_on_offer_are_those_that_can_talk(monkeypatch):
+    rows = [
+        {"id": "mistral-5-nano", "capabilities": {"completion_chat": True}},
+        {"id": "mistral-moderation-latest", "capabilities": {"completion_chat": True}},
+        {"id": "codestral-embed", "capabilities": {"completion_chat": False}},
+        {"id": "models/gemini-3-flash"},
+        {"id": "text-embedding-3-large"},
+    ]
+    _script(monkeypatch, [json.dumps({"data": rows}).encode()])
+    client = llm.ChatProvider("k", base_url="https://api.example/v1/chat/completions")
+    assert llm.list_models(client) == ["gemini-3-flash", "mistral-5-nano"]

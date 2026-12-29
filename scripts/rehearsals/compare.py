@@ -1,4 +1,4 @@
-"""Compare rehearsal action logs (ground truth) with the TERN rows they produced.
+"""Compare rehearsal action logs (ground truth) with the StudyCode rows they produced.
 
     python scripts/rehearsals/compare.py LOG_DIR [ROWS_DIR]
 

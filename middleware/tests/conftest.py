@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from middleware.app import create_app
 from middleware.settings import Settings
+from study_helpers import bearer
 
 STUDY = "pilot"
 
@@ -13,27 +14,28 @@ STUDY = "pilot"
 def _model(monkeypatch):
     """Give every middleware test a language model."""
     monkeypatch.setenv("MIDDLEWARE_API_ONLY", "1")
+    # Never the settings of whoever runs the tests.
+    monkeypatch.setenv("MIDDLEWARE_SETTINGS", "")
     from middleware import assistant
 
     double = model_double.plausible()
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     monkeypatch.setattr(assistant, "_post_json", double.post)
+    monkeypatch.setattr(assistant, "_post_stream", double.stream)
 
 
 @pytest.fixture(autouse=True, scope="session")
 def _offline_literature():
-    """No test reaches Semantic Scholar. Live search runs on background threads
-    that can outlive a test's stubs, so it is switched off for the whole run;
-    tests of live search switch it back on around their own stubs."""
+    """No test reaches Semantic Scholar unless it brings its own answers."""
     import os
 
-    before = os.environ.get("MIDDLEWARE_LIVE_SEARCH")
-    os.environ["MIDDLEWARE_LIVE_SEARCH"] = "0"
+    before = os.environ.get("MIDDLEWARE_LITERATURE")
+    os.environ["MIDDLEWARE_LITERATURE"] = "0"
     yield
     if before is None:
-        os.environ.pop("MIDDLEWARE_LIVE_SEARCH", None)
+        os.environ.pop("MIDDLEWARE_LITERATURE", None)
     else:
-        os.environ["MIDDLEWARE_LIVE_SEARCH"] = before
+        os.environ["MIDDLEWARE_LITERATURE"] = before
 
 
 _STUDY_SKETCH = (
@@ -43,7 +45,7 @@ _STUDY_SKETCH = (
 )
 
 
-def _build_client(tmp_path) -> TestClient:
+def _build_client(tmp_path, headers=None) -> TestClient:
     settings = Settings(
         db_path=tmp_path / "test.sqlite3",
         data_dir=tmp_path / "data",
@@ -52,6 +54,8 @@ def _build_client(tmp_path) -> TestClient:
     )
     tc = TestClient(create_app(settings))
     tc.db_path = settings.db_path
+    created = tc.post("/studies", json={"name": STUDY}, headers=headers)
+    assert created.json()["id"] == STUDY
     return tc
 
 
@@ -88,9 +92,7 @@ def _reach_approved_protocol(client, study=STUDY):
     researcher reaches by designing, and the only pre-condition enrollment now has.
     """
     reply = _ask(client, _STUDY_SKETCH, study)
-    assert reply["moves"], "no plan was proposed after describing the study"
-    for m in reply["moves"]:
-        _accept(client, m["moveId"], study)
+    assert reply["moves"], "no plan after describing the study"
     result = _compile(client, study)
     assert result["valid"], (result["errors"], result["unresolved"])
     r = _approve(client, result["compilationId"], study)
@@ -101,6 +103,19 @@ def _reach_approved_protocol(client, study=STUDY):
 @pytest.fixture()
 def client_no_protocol(tmp_path) -> TestClient:
     return _build_client(tmp_path)
+
+
+@pytest.fixture()
+def token_client(tmp_path, monkeypatch) -> TestClient:
+    """A server that asks for the researcher's token and takes any."""
+    from middleware import auth
+
+    def verifier(authorization: str) -> None:
+        if not authorization.startswith("Bearer "):
+            raise auth.HTTPException(401, "missing bearer token")
+
+    monkeypatch.setattr(auth, "verifier_from_settings", lambda _s: verifier)
+    return _build_client(tmp_path, bearer("owner"))
 
 
 @pytest.fixture()

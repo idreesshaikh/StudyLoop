@@ -32,7 +32,7 @@ TEXTS = _list(TEXT)
 
 EVIDENCE_MAP_SCHEMA = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://phoenix-tern.dev/schemas/study-evidence-map-v1.json",
+    "$id": "urn:studyframework:evidence-map",
     **_object(
         {
             "schemaVersion": {"const": 1},

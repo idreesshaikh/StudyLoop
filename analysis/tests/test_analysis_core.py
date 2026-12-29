@@ -1,4 +1,4 @@
-"""Contract + honest-stats tests (FR-ANA-1/2, NFR-8)."""
+"""Contract and honest-statistics tests."""
 
 import analysis.recipes  # noqa: F401 - populate the registry
 import pytest
@@ -55,7 +55,13 @@ def test_every_builtin_recipe_declares_the_full_contract():
         assert (
             rec.requires.events
             or rec.requires.metrics
-            or rec.id in {"control_arm_audit", "typed-measures", "mean-comparison"}
+            or rec.id
+            in {
+                "control_arm_audit",
+                "typed-measures",
+                "mean-comparison",
+                "correlation",
+            }
         ), f"{rec.id} declares no data requirements"
         assert callable(rec.run)
 
@@ -103,9 +109,10 @@ def test_wilcoxon_paired_known_answer_and_honest_line():
     assert res.effect == pytest.approx(-1.0)
     line = res.line()
     assert "exact p=0.125" in line
-    assert "rank-biserial r=-1.00" in line
+    # The finding says which way, so no sign does.
+    assert "2.5 higher in b" in line and "rank-biserial r=1.00" in line
     assert "a n=4, b n=4" in line
-    assert "hypothesis-generating" in line
+    assert "Small sample: the estimate is imprecise." in line
 
 
 def test_mann_whitney_reports_effect_size_and_cells():
@@ -115,20 +122,39 @@ def test_mann_whitney_reports_effect_size_and_cells():
     assert "Cliff's delta" in res.line()
 
 
-def test_compare_by_condition_pairs_within_subjects():
-    import pandas as pd
-
-    df = pd.DataFrame(
-        [
-            {"participantId": f"P{i:02d}", "condition": cond, "v": v}
-            for i, (a, b) in enumerate([(2, 4), (3, 5), (1, 4), (2, 3)], start=1)
-            for cond, v in [("ai-assisted", a), ("unassisted", b)]
-        ]
-    )
-    res = stats.compare_by_condition(df, "v", ("ai-assisted", "unassisted"))
+def test_compare_people_pairs_within_subjects():
+    values = {
+        (f"P{i:02d}", cond): v
+        for i, (a, b) in enumerate([(2, 4), (3, 5), (1, 4), (2, 3)], start=1)
+        for cond, v in [("ai-assisted", a), ("unassisted", b)]
+    }
+    res, sentence = stats.compare_people(values, ("ai-assisted", "unassisted"), True)
     assert res.test.startswith("Wilcoxon signed-rank")
-    assert "paired on 4 participant(s)" in res.note
     assert res.effect == pytest.approx(-1.0)
+    assert sentence.startswith("No clear difference: 2 higher in unassisted. Wilcoxon")
+
+
+def test_independent_groups_leave_out_people_seen_in_both():
+    values = {("P1", "a"): 1, ("P1", "b"): 2, ("P2", "a"): 3, ("P3", "b"): 4}
+    people = stats.split_people(values, ("a", "b"), paired=False)
+    assert (people.a, people.b, people.left_out) == ([3], [4], 1)
+    assert "1 person is not in this test" in people.note
+    paired = stats.split_people(values, ("a", "b"), paired=True)
+    assert (paired.a, paired.b, paired.left_out) == ([1], [2], 2)
+
+
+def test_paired_pass_rates_match_published_examples():
+    # Fagerland et al. 2013 (doi 10.1186/1471-2288-13-91), Bentur data: 1 and 7
+    # discordant pairs of 21; McNemar exact conditional p = 0.0703.
+    a = [1.0] + [0.0] * 7 + [1.0] * 6 + [0.0] * 7
+    b = [0.0] + [1.0] * 7 + [1.0] * 6 + [0.0] * 7
+    res = stats.paired_pass_rates(a, b, ("a", "b"), single=True)
+    assert res.test == "McNemar's test (exact, two-sided)"
+    assert res.p == pytest.approx(0.0703, abs=5e-5)
+    assert res.effect == pytest.approx(-6 / 21)
+    # statpsych ci.prop.ps example: 26 and 4 discordant of 48 -> .44 [.2548, .6252].
+    low, high = stats.paired_proportion_ci(26, 4, 48)
+    assert (low, high) == pytest.approx((0.2548067, 0.6251933), abs=1e-7)
 
 
 def test_dataset_separates_legs_and_discovers_requirements():
@@ -147,8 +173,7 @@ def test_dataset_separates_legs_and_discovers_requirements():
 
 def test_synthetic_label_is_not_a_static_metric():
     dataset = Dataset(rows=[metric_row({"lines": 12, "synthetic": True})])
-    assert dataset.metric_columns == set()
-    assert dataset.metrics.empty
+    assert dataset.metric_columns == {"lines"}
     assert dataset.rows[0]["payload"]["synthetic"] is True
 
 

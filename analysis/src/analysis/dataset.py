@@ -16,46 +16,71 @@ JOIN_KEYS = ["sessionId", "participantId", "condition"]
 class Dataset:
     """The one-timeline dataset for a single study."""
 
-    def __init__(self, rows: list[dict], study_id: str = "", meta: dict | None = None):
+    def __init__(
+        self,
+        rows: list[dict],
+        study_id: str = "",
+        meta: dict | None = None,
+        conduct: dict | None = None,
+    ):
         self.study_id = study_id
         self.rows = rows
         self.meta = meta or {}
+        # Links, sessions and protocol versions (protocol.conduct), when exported.
+        self.conduct = conduct
 
     @classmethod
     def from_json(cls, path: str | Path) -> Dataset:
         doc = json.loads(Path(path).read_text())
-        return cls(rows=doc["rows"], study_id=doc.get("studyId", ""))
+        return cls(
+            rows=doc["rows"],
+            study_id=doc.get("studyId", ""),
+            conduct=doc.get("conduct"),
+        )
 
     @classmethod
-    def fetch(
-        cls, server: str, study_id: str, include_synthetic: bool = False
-    ) -> Dataset:
+    def fetch(cls, server: str, study_id: str) -> Dataset:
         url = f"{server.rstrip('/')}/studies/{study_id}/dataset?format=json"
-        if include_synthetic:
-            url += "&includeSynthetic=true"
         token = os.environ.get("MIDDLEWARE_TOKEN")
         request = urllib.request.Request(
             url, headers={"Authorization": f"Bearer {token}"} if token else {}
         )
         with urllib.request.urlopen(request, timeout=30) as res:
             doc = json.loads(res.read())
-        return cls(rows=doc["rows"], study_id=doc.get("studyId", study_id))
+        return cls(
+            rows=doc["rows"],
+            study_id=doc.get("studyId", study_id),
+            conduct=doc.get("conduct"),
+        )
+
+    @cached_property
+    def simulated(self) -> bool:
+        """Every session is simulated: StudyLoop's example study."""
+        marked = {
+            r["sessionId"]
+            for r in self.rows
+            if (r.get("payload") or {}).get("synthetic")
+        }
+        return bool(marked) and marked == {r["sessionId"] for r in self.rows}
 
     @cached_property
     def exclusions(self) -> dict[str, list[str]]:
         """
-        Sessions kept out of confirmatory analysis, with every reason found. The one
+        Sessions kept out of the analysis, with every reason found. The one
         definition of the rule: reports must say who was left out and why.
         """
         reasons: dict[str, set[str]] = {}
         for r in self.rows:
             payload = r.get("payload") or {}
             found = set()
-            if r.get("pilot") or "pilot" in r.get("flags", []) or payload.get("pilot"):
+            # A mark saved in StudyLoop comes before the one the export brought.
+            pilot = r.get("pilot", payload.get("pilot"))
+            if pilot or "pilot" in r.get("flags", []):
                 found.add("pilot")
-            if payload.get("synthetic"):
+            if payload.get("synthetic") and not self.simulated:
                 found.add("synthetic")
-            if r.get("inclusionDecision") == "exclude":
+            excluded = "exclude" if payload.get("excluded") else "undecided"
+            if r.get("inclusionDecision", excluded) == "exclude":
                 found.add("researcher-excluded")
             if found:
                 reasons.setdefault(r["sessionId"], set()).update(found)
@@ -63,7 +88,7 @@ class Dataset:
 
     @cached_property
     def analysis_rows(self) -> list[dict]:
-        """Confirmatory rows; raw rows remain available to provenance/audit exports."""
+        """Rows the analysis uses; raw rows remain for provenance/audit exports."""
         return [r for r in self.rows if r["sessionId"] not in self.exclusions]
 
     @cached_property

@@ -1,4 +1,4 @@
-"""Recipe contract and registry (FR-ANA-1/2)."""
+"""Recipe contract and registry."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ RunFn = Callable[[Dataset], "RecipeResult"]
 
 @dataclass(frozen=True)
 class Requires:
-    """A recipe's declared data requirements (FR-ANA-2)."""
+    """A recipe's declared data requirements."""
 
     events: frozenset[str] = frozenset()
     metrics: frozenset[str] = frozenset()
@@ -31,13 +31,24 @@ class Requires:
 
 
 @dataclass(frozen=True)
+class Part:
+    """What a recipe found for one measure. The report has a section for each."""
+
+    measure: str | None
+    name: str
+    text: str
+    figure: str = ""
+
+
+@dataclass(frozen=True)
 class RecipeResult:
-    """What a recipe emits."""
+    """What a recipe emits. ``parts`` say measure by measure what ``summary`` says."""
 
     tables: dict[str, pd.DataFrame] = field(default_factory=dict)
     figures: dict[str, Figure] = field(default_factory=dict)
     summary: str = ""
     methods: str = ""
+    parts: tuple[Part, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -109,7 +120,7 @@ class PlanCheck:
 
 
 def validate_plan(analysis_plan: Sequence[dict], dataset: Dataset) -> list[PlanCheck]:
-    """Check every recipe the protocol's analysis plan names (FR-ANA-2)."""
+    """Check every recipe the protocol's analysis plan names."""
     checks = []
     for entry in analysis_plan:
         for rid in entry.get("recipes", []):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import json
 import logging
@@ -9,8 +10,12 @@ import re
 from dataclasses import dataclass, field
 
 import yaml
+from protocol.assignment import arms, combined
+from protocol.capture import STUDYCODE_INSTRUMENTS, uses_studycode
+from protocol.errors import ProtocolError
 from protocol.loader import validate_protocol
-from protocol.measure_catalog import apply_catalog_measures
+from protocol.measure_catalog import apply_catalog_measures, measure_catalog
+from protocol.measures import ANSWERED_BY, RELATIONS, STATEMENTS, relates
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +30,6 @@ SECTIONS: tuple[str, ...] = (
     "ethics",
 )
 
-MANDATORY_SLOTS: tuple[str, ...] = SECTIONS
 VALID_INSTRUMENTS: frozenset[str] = frozenset(
     {"tern", "metrics", "agentCapture", "taskHarness"}
 )
@@ -141,13 +145,11 @@ OPTIONAL_SLOTS: tuple[Slot, ...] = (
     ),
 )
 
-SECTIONS_WITHOUT_A_PROTOCOL_FIELD: tuple[str, ...] = ("measures",)
-
 
 # ``instruments`` is the one mandatory slot a researcher cannot answer in a sentence:
 # the schema wants four nested objects with required numeric fields.
 def default_capture_instrument(session_minutes: int = 45) -> dict:
-    """The standard TERN capture config, sized to the session."""
+    """The standard StudyCode capture config, sized to the session."""
     return {
         "session": {"durationMinutes": int(session_minutes)},
         "fatigue": {
@@ -186,38 +188,6 @@ def _is_supplied(value: object) -> bool:
     return True
 
 
-def task_recommendation(draft: dict) -> str:
-    """Whether this draft should declare tasks, and why  -  or "" if it is fine."""
-    conditions = draft.get("conditions") or []
-    tasks = draft.get("tasks") or []
-    participants = draft.get("participants") or {}
-    within = participants.get("design") == "within-subjects"
-    if not conditions:
-        return ""
-    if not tasks:
-        if within:
-            return (
-                "This study has no declared tasks, so every session runs the "
-                "same undifferentiated work. In a within-subjects design that "
-                "means each participant meets the same task twice and the "
-                "second time they already know it  -  declare one task per "
-                "condition and the platform will counterbalance which task "
-                "goes with which."
-            )
-        return (
-            "This study has no declared tasks. Declaring them makes each "
-            "session assignable to specific work and every event "
-            "attributable to it, rather than to the study as a whole."
-        )
-    if within and len(tasks) < len(conditions):
-        return (
-            f"{len(tasks)} task(s) across {len(conditions)} conditions: "
-            "participants will have to repeat one. One task per condition "
-            "keeps the comparison clean."
-        )
-    return ""
-
-
 def unresolved_slots(draft: dict) -> list[Slot]:
     """The slots this draft still cannot answer for, in ask order."""
     return [s for s in PROTOCOL_SLOTS if not _is_supplied(_read_path(draft, s.path))]
@@ -252,6 +222,10 @@ class CompileResult:
     unresolved: list[str] = field(default_factory=list)
     # Never silent (F1.3).
     warnings: list[str] = field(default_factory=list)
+    # What the design can't rule out, for the review and the paper.
+    threats: list[str] = field(default_factory=list)
+    # The plan's parts the assistant chose, each with its reason.
+    suggested: dict[str, str] = field(default_factory=dict)
     template_id: str | None = None
     template_version: int | None = None
     trace: list[MoveTrace] = field(default_factory=list)
@@ -317,16 +291,13 @@ def _build_trace(moves: list[dict]) -> list[MoveTrace]:
 
 
 def _accepted_template_moves(moves: list[dict]) -> list[dict]:
-    """Accepted design-shape moves (single template or a merge), in order."""
+    """The accepted moves that choose a design, in order."""
     return [
         m
         for m in moves
         if m.get("status") == "accepted"
-        and m.get("kind") in ("choose-template", "merge-templates")
-        and (
-            (m.get("patch") or {}).get("templateId")
-            or (m.get("patch") or {}).get("templateIds")
-        )
+        and m.get("kind") == "choose-template"
+        and (m.get("patch") or {}).get("templateId")
     ]
 
 
@@ -380,13 +351,8 @@ def _instantiate_leniently(
 
 def _seeded_draft(base_yaml: str | None) -> dict | None:
     """A protocol to start from when this call's moves establish no template
-    of their own  -  either a study created from a "derive from paper" or
-    "merge templates" promotion (seeded at creation, `app.py`'s
-    `create_study`), or an in-progress study's own last compiled state.
-    Without this, a freshly seeded study's very first auto-compile (zero
-    moves yet) silently discarded the seed for a blank scaffold  -  the
-    promotion flow's own copy promises "this design seeds its draft",
-    which was false the moment the researcher landed on the page."""
+    of their own: the protocol the study was started with, or an in-progress
+    study's own last compiled state."""
     if not base_yaml:
         return None
     try:
@@ -396,6 +362,16 @@ def _seeded_draft(base_yaml: str | None) -> dict | None:
     if not isinstance(parsed, dict) or not isinstance(parsed.get("study"), dict):
         return None
     return parsed
+
+
+def _over_template(template: dict, saved: dict) -> dict:
+    """The saved draft, with the template supplying only what it lacks."""
+    out = {**template, **saved}
+    if not saved.get("instruments"):
+        # Not a protocol yet: its study and phases are the scaffold's stand-ins.
+        out["study"] = {**template["study"], **(saved.get("study") or {})}
+        out["phases"] = template["phases"]
+    return out
 
 
 def _scaffold_from_sections(sections: dict[str, list]) -> dict:
@@ -434,7 +410,7 @@ def _accepted_session_minutes(moves: list[dict]) -> int | None:
     return found
 
 
-_MINUTES_IN_TEXT = re.compile(r"\b(\d{1,3})\s*-?\s*(?:minutes?|mins?)\b", re.I)
+_MINUTES_IN_TEXT = re.compile(r"\b(\d{1,4})\s*-?\s*(?:minutes?|mins?)\b", re.I)
 
 
 def _task_text_session_minutes(moves: list[dict]) -> int | None:
@@ -449,7 +425,7 @@ def _task_text_session_minutes(moves: list[dict]) -> int | None:
         texts.append(move.get("proposal"))
         for text in texts:
             match = _MINUTES_IN_TEXT.search(str(text or ""))
-            if match and 1 <= int(match.group(1)) <= 480:
+            if match and 1 <= int(match.group(1)) <= 1440:
                 found = int(match.group(1))
                 break
     return found
@@ -462,13 +438,15 @@ def _manual_session_minutes(manual_patch: dict | None) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _manual_questions(manual_patch: dict, moves: list[dict]) -> list[str]:
-    """The plan's research questions, less any the researcher declined.
+def _manual_questions(manual_patch: dict, moves: list[dict]) -> list[dict]:
+    """The plan's research questions with their ids, less any declined.
 
     A study plan lists every question in its design patch and offers each one
     after the first as its own ``add-rq`` card. A question whose card was not
     accepted is not part of the protocol."""
     questions = [q for q in manual_patch["researchQuestions"] if isinstance(q, str)]
+    # Plans saved before questions kept their ids number them by position.
+    ids = manual_patch.get("questionIds") or [None] * len(questions)
     offered: dict[str, bool] = {}
     for move in moves:
         patch = move.get("patch") or {}
@@ -476,10 +454,14 @@ def _manual_questions(manual_patch: dict, moves: list[dict]) -> list[str]:
             continue
         key = " ".join(patch["value"].split()).casefold()
         offered[key] = offered.get(key, False) or move.get("status") == "accepted"
-    return [
-        question
-        for index, question in enumerate(questions)
+    kept = [
+        (ident, question)
+        for ident, question in zip(ids, questions, strict=True)
         if offered.get(" ".join(question.split()).casefold(), True)
+    ]
+    return [
+        {"id": ident or f"RQ-{number}", "text": question}
+        for number, (ident, question) in enumerate(kept, start=1)
     ]
 
 
@@ -495,7 +477,7 @@ def _stated_tern_minutes(moves: list[dict]) -> bool:
 def _sync_tern_session_minutes(
     draft: dict, moves: list[dict], slot_minutes: int | None
 ) -> None:
-    """An accepted duration slot also sizes a TERN config the researcher left open
+    """An accepted duration slot also sizes a StudyCode config the researcher left open
     (for example one a template brought); a duration they stated on the
     instrument itself is left alone."""
     if slot_minutes is None:
@@ -543,7 +525,7 @@ def _apply_instrument_moves(
             # that is not a protocol instrument. Letting that name through
             # produced an accepted move and an invalid protocol, which made
             # the draft look full while Apply stayed impossible. Task timing
-            # is captured by the real TERN instrument; repair the legacy shape
+            # is captured by the real StudyCode instrument; repair the legacy shape
             # at compile time and keep the warning visible to the caller.
             if name == "taskTimer":
                 name = "tern"
@@ -551,7 +533,7 @@ def _apply_instrument_moves(
                     _session_minutes_from_config(config, default=session_minutes or 45)
                 )
                 warnings.append(
-                    "A task timer is not a capture tool, so the standard TERN "
+                    "A task timer is not a capture tool, so the standard StudyCode "
                     "capture was used instead."
                 )
             elif name == "tern":
@@ -571,7 +553,7 @@ def _apply_instrument_moves(
                 name = "tern"
                 warnings.append(
                     "A task timer is not a capture tool, so its setting was "
-                    "applied to the standard TERN capture."
+                    "applied to the standard StudyCode capture."
                 )
             elif name not in VALID_INSTRUMENTS:
                 warnings.append(
@@ -589,6 +571,16 @@ def _apply_instrument_moves(
                 target = nxt
             if path:
                 target[path[-1]] = patch.get("value")
+                # The top-level session length is the protocol's single statement
+                # of the session cap. A Run-tab change to StudyCode's countdown must
+                # move both, or the protocol advertises two different lengths and
+                # the next compile resets the top-level copy.
+                if (
+                    name == "tern"
+                    and path == ["session", "durationMinutes"]
+                    and isinstance(draft.get("session"), dict)
+                ):
+                    draft["session"]["durationMinutes"] = patch.get("value")
     return warnings
 
 
@@ -616,7 +608,7 @@ def _normalise_tern_config(
     config: object, default_minutes: int = 45
 ) -> tuple[dict, list[str]]:
     """
-    Repair legacy/incomplete TERN add moves into the schema's capture shape.
+    Repair legacy/incomplete StudyCode add moves into the schema's capture shape.
 
     Defaults only ever fill what is missing; every supplied value is kept.
     """
@@ -625,7 +617,7 @@ def _normalise_tern_config(
     if isinstance(source.get("capture"), dict):
         source = source["capture"]
         warnings.append(
-            "The TERN capture settings were tidied into the standard layout."
+            "The StudyCode capture settings were tidied into the standard layout."
         )
 
     normalized = default_capture_instrument(
@@ -639,7 +631,7 @@ def _normalise_tern_config(
         if not isinstance(source.get(section), dict) or key not in source[section]
     ]
     if added:
-        warnings.append("Standard TERN capture settings were added.")
+        warnings.append("Standard StudyCode capture settings were added.")
 
     optional_sections = {"ideHealth", "behavior", "comprehensionProbe"}
     unknown: list[str] = []
@@ -660,7 +652,7 @@ def _normalise_tern_config(
             unknown.append(section)
     if unknown:
         warnings.append(
-            "Some TERN capture settings are not supported and were left out: "
+            "Some StudyCode capture settings are not supported and were left out: "
             + ", ".join(sorted(unknown))
         )
     return normalized, warnings
@@ -770,24 +762,44 @@ def _apply_field_moves(draft: dict, moves: list[dict]) -> list[str]:
                 node[part] = nxt
             node = nxt
         node[slot.path[-1]] = value
-        analysis = patch.get("evidenceAnalysis")
-        if (
-            key == "participants.design"
-            and isinstance(analysis, dict)
-            and any(g.get("evidence") for g in move.get("grounding", []))
-        ):
-            # One reviewed choice changes its design and mapped analysis atomically.
-            # Other RQs and unrelated accepted choices remain untouched; Undo
-            # replays the prior plan rather than destructively rewriting it.
-            rq = analysis.get("rq")
-            if rq in {r["id"] for r in draft.get("researchQuestions", [])}:
-                plan = draft.setdefault("analysisPlan", [])
-                entry = next((p for p in plan if p.get("rq") == rq), None)
-                if entry is None:
-                    entry = {"rq": rq}
-                    plan.append(entry)
-                entry["recipes"] = analysis.get("recipes", [])
+        if key == "participants.design":
+            _refit_measures(draft, value)
     return warnings
+
+
+def refit_measure(measure: dict, design: str) -> dict | None:
+    """A saved measure with an analysis that fits ``design``, or None when the
+    catalogue has none for it."""
+    if recipe_fits(measure.get("analysisRecipe"), design):
+        return measure
+    for entry in measure_catalog():
+        if (entry["instrument"], entry["fields"]) == (
+            measure.get("instrument"),
+            measure.get("fields"),
+        ) and entry["recipeByDesign"].get(design):
+            fitted = {k: v for k, v in measure.items() if k != "contentHash"}
+            return {**fitted, "analysisRecipe": entry["recipeByDesign"][design]}
+    return None
+
+
+def _refit_measures(draft: dict, design: str) -> None:
+    """Give each saved measure the catalogue's analysis for a changed design, in
+    the analysis plan too."""
+    swapped: dict[str, str] = {}
+    measures = []
+    for measure in draft.get("measures") or []:
+        if isinstance(measure, dict) and "analysisRecipe" in measure:
+            fitted = refit_measure(measure, design) or measure
+            if fitted is not measure:
+                swapped[measure["analysisRecipe"]] = fitted["analysisRecipe"]
+            measure = fitted
+        measures.append(measure)
+    if not swapped:
+        return
+    draft["measures"] = measures
+    for entry in draft.get("analysisPlan") or []:
+        recipes = [swapped.get(r, r) for r in entry.get("recipes") or []]
+        entry["recipes"] = list(dict.fromkeys(recipes))
 
 
 def _legacy_comparison_values(value: object) -> list[str]:
@@ -912,6 +924,32 @@ def _drop_combined_measures(measures: list) -> tuple[list, list[str]]:
     return [m for i, m in enumerate(measures) if i not in drop], warnings
 
 
+def _main_measure_first(draft: dict, relate: bool) -> None:
+    """The measure the conclusion rests on leads every list of them. One that is gone,
+    or a study that compares and relates nothing, has none. The analysis that relates
+    the others to it comes first, as the answer to the question."""
+    wanted, measures = draft.get("mainMeasure"), draft.get("measures") or []
+    plan, one = draft.get("analysisPlan") or [], len(draft.get("conditions") or []) == 1
+    relate = relate and one and len(measures) > 1 and bool(plan)
+    for entry in plan:
+        entry["recipes"] = [r for r in entry.get("recipes") or [] if r != RELATIONS]
+    typed = [row for row in measures if isinstance(row, dict)]
+    main = next(
+        (row for row in typed if wanted in (row.get("id"), row.get("construct"))),
+        typed[0] if relate and typed else None,
+    )
+    if main is None or not (relate or (wanted and not one)):
+        draft.pop("mainMeasure", None)
+        return
+    draft["mainMeasure"] = main["id"]
+    draft["measures"] = [main, *(row for row in measures if row is not main)]
+    if relate:
+        asked = [row.get("rq") for row in typed if row is not main]
+        answered = [e for e in plan if e.get("rq") in asked]
+        for entry in plan if None in asked else answered or plan[:1]:
+            entry["recipes"].insert(0, RELATIONS)
+
+
 def _dedupe_conditions(draft: dict) -> None:
     """Drop conditions that repeat an earlier one apart from case or spacing."""
     conditions = draft.get("conditions")
@@ -941,6 +979,18 @@ def _canonical_task_conditions(draft: dict) -> None:
             ]
 
 
+def _known_questionnaire_tasks(draft: dict) -> None:
+    """A questionnaire whose tasks are gone is asked with every task."""
+    known = {task.get("id") for task in draft.get("tasks") or []}
+    for survey in (draft.get("instruments") or {}).get("surveys") or []:
+        if "tasks" in survey:
+            left = [ident for ident in survey["tasks"] if ident in known]
+            if left:
+                survey["tasks"] = left
+            else:
+                del survey["tasks"]
+
+
 def _template_title(template_id: str | None) -> str:
     from middleware import template_registry
 
@@ -952,7 +1002,10 @@ def _template_title(template_id: str | None) -> str:
         return ""
 
 
-RESEARCHER_PLACEHOLDER = "Lead researcher (edit me)"
+# The schema needs at least one researcher. Until one is named, the draft says
+# who is responsible in words that are true as they stand, so nothing reads as
+# an unfinished placeholder once applied.
+RESEARCHER_PLACEHOLDER = "Study team"
 
 RECIPE_LABELS: dict[str, str] = {
     "control_arm_audit": "control-arm AI-use audit",
@@ -961,8 +1014,9 @@ RECIPE_LABELS: dict[str, str] = {
     "agent-interaction-dynamics": "agent conversation analysis",
     "ai-review-behavior": "AI suggestion review analysis",
     "code-quality-by-condition": "code quality comparison",
-    "correlation": "rank correlation",
+    "correlation": "relation of the other measures to the main one",
     "fatigue-by-condition": "fatigue comparison",
+    "gaze-by-condition": "comparison of StudyGaze measures",
     "meyer-fragmentation": "work fragmentation analysis",
     "paired-nonparametric": "paired nonparametric test",
     "paste-behavior": "paste behaviour analysis",
@@ -1024,12 +1078,13 @@ def _template_supplied_notes(
     notes = [lead + n for n in notes[:1]] + [
         "From the template: " + n for n in notes[1:]
     ]
-    metric_set = ((skeleton.get("instruments") or {}).get("metrics") or {}).get(
-        "metricSet"
+    metric_set, chosen = (
+        ((protocol.get("instruments") or {}).get("metrics") or {}).get("metricSet")
+        for protocol in (skeleton, draft)
     )
-    if metric_set:
+    if metric_set and metric_set == chosen:
         notes.append(
-            f"From the template: the {_plain_id(metric_set, METRIC_SET_LABELS)}."
+            f"Added with StudyCode: the {_plain_id(metric_set, METRIC_SET_LABELS)}."
         )
     final_plan = {
         str(e.get("rq")): e.get("recipes")
@@ -1204,6 +1259,37 @@ def _apply_analysis_moves(draft: dict, moves: list[dict]) -> list[str]:
     return warnings
 
 
+# The built-in tests that only make sense for one design.
+_RECIPE_DESIGN = {
+    "paired-nonparametric": "within-subjects",
+    "two-group-nonparametric": "between-subjects",
+}
+
+
+def recipe_fits(recipe: str, design: str | None) -> bool:
+    """Whether an analysis can be run on data from this design."""
+    return _RECIPE_DESIGN.get(recipe, design) == design
+
+
+def _design_errors(draft: dict) -> list[str]:
+    """Analyses the draft plans that its design can't support.
+
+    Checked for drafts only, so a protocol stored before this check still loads.
+    """
+    design = (draft.get("participants") or {}).get("design")
+    if design not in ("within-subjects", "between-subjects") or all(
+        recipe_fits(recipe, design)
+        for entry in draft.get("analysisPlan") or []
+        for recipe in entry.get("recipes") or []
+    ):
+        return []
+    other = {"within-subjects", "between-subjects"} - {design}
+    return [
+        f"The analysis plan has a test for a {other.pop()} study, but this study "
+        f"is {design}. Open the protocol details and save them to replace it."
+    ]
+
+
 def _resolve_analysis_rq(
     draft: dict,
     requested: object,
@@ -1264,19 +1350,54 @@ def _since_manual_entry(moves: list[dict]) -> list[dict]:
     return moves
 
 
-def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> CompileResult:
-    """Compile accepted moves into a validated protocol draft."""
-    from middleware import study_plan
+def _use_current_format(
+    draft: dict, base_yaml: str | None, manual_patch: dict | None, unapplied: bool
+) -> None:
+    """Write a new study in protocol 7, whose task and condition order is balanced.
+
+    A study that already has an older protocol keeps its version, and so the
+    schedule its participants were promised, until it asks for something only
+    protocol 7 can state."""
+    if any(isinstance(measure, dict) for measure in draft.get("measures") or []):
+        # 1-5 hold untyped measures only.
+        draft["protocolVersion"] = max(6, int(draft.get("protocolVersion") or 0))
+    if draft.get("protocolVersion") != 6:
+        return
+    saved = yaml.safe_load(base_yaml) if base_yaml else None
+    if not isinstance(saved, dict):
+        saved = (manual_patch or {}).get("baseProtocol") or {}
+    people = draft.get("participants") or {}
+    asks = (
+        people.get("groups")
+        or people.get("secondFactor")
+        or people.get("tasksPerCondition")
+        or people.get("places")
+        or (draft.get("instruments") or {}).get("recorders")
+    )
+    if unapplied or asks or int(saved.get("protocolVersion") or 7) >= 7:
+        draft["protocolVersion"] = 7
+
+
+def compile_moves(
+    moves: list[dict],
+    *,
+    base_yaml: str | None = None,
+    unapplied: bool = False,
+    enough: dict[str, int] | None = None,
+) -> CompileResult:
+    """Compile accepted moves into a validated protocol draft. ``unapplied`` says the
+    study has no applied protocol, so ``base_yaml`` is only what it started from;
+    ``enough`` is what :func:`study_advice.concerns` takes."""
+    from middleware import study_advice, study_plan
 
     # The chat's plan cards become the template moves of the plan they accept.
     expansion = study_plan.expand_plan_cards(moves, base_yaml)
     moves = _since_manual_entry(expansion.moves)
     sections = compile_sections(moves)
 
-    # A move whose template(s) can't instantiate (hallucinated id, missing required
-    # parameter, an invalid merge) is recorded and skipped rather than raised: a 500
-    # here would leave the conversation with no draft and no error.
-    from middleware import template_registry
+    # A move whose template can't instantiate (hallucinated id, missing required
+    # parameter) is recorded and skipped rather than raised: a 500 here would leave
+    # the conversation with no draft and no error.
     from middleware.template_registry import TemplateError
 
     template_id = template_version = None
@@ -1286,20 +1407,11 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
     for move in reversed(_accepted_template_moves(moves)):
         patch = move["patch"]
         try:
-            if move["kind"] == "merge-templates":
-                instantiated = template_registry.merge_templates(
-                    list(patch.get("templateIds") or []), {}
-                )
-                notes: list[str] = []
-            else:
-                instantiated, notes = _instantiate_leniently(patch, sections)
+            instantiated, notes = _instantiate_leniently(patch, sections)
         except TemplateError as err:
-            label = (
-                patch.get("templateId")
-                or "+".join(patch.get("templateIds") or [])
-                or "?"
+            failed.append(
+                f"The design '{patch['templateId']}' could not be applied: {err}"
             )
-            failed.append(f"The design '{label}' could not be applied: {err}")
             continue
         warnings.extend(notes)
         break
@@ -1311,7 +1423,16 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
         template_version = instantiated.get("templateVersion")
         draft = _refine(instantiated["protocol"], sections)
         if patch.get("manual") and isinstance(patch.get("baseProtocol"), dict):
-            draft = _refine(patch["baseProtocol"], sections)
+            saved = patch["baseProtocol"]
+            draft = _refine(_over_template(skeleton, saved), sections)
+            # The notes name only what the template added: the saved draft's
+            # settings and the analyses of chosen measures are the researcher's.
+            skeleton = {
+                key: value
+                for key, value in skeleton.items()
+                if key not in saved
+                and not (key == "analysisPlan" and patch.get("typedMeasures"))
+            }
             params = patch["parameters"]
             draft["study"].update(id=params["studyId"], title=params["title"])
             draft["conditions"] = params["conditions"]
@@ -1324,6 +1445,107 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
                 durationMinutes=params["sessionMinutes"],
                 taskDescription=params["taskDescription"],
             )
+            if patch.get("studyCode") and not uses_studycode(draft):
+                draft["instruments"] = {
+                    **instantiated["protocol"]["instruments"],
+                    **(draft.get("instruments") or {}),
+                }
+            tern = (draft.get("instruments") or {}).get("tern")
+            if isinstance(tern, dict) and isinstance(tern.get("session"), dict):
+                # Participants' countdown reads StudyCode's copy of the session length.
+                tern["session"]["durationMinutes"] = params["sessionMinutes"]
+        elif patch.get("manual") and patch.get("design") == "within-subjects":
+            draft["participants"]["counterbalanced"] = patch.get(
+                "counterbalanced", True
+            )
+        if "mainMeasure" in patch:
+            draft["mainMeasure"] = patch["mainMeasure"]
+        if patch.get("factors"):
+            draft["factors"] = patch["factors"]
+        if (
+            patch.get("factors") == []
+            or combined(draft.get("factors") or []) != draft["conditions"]
+        ):
+            draft.pop("factors", None)
+        people = draft["participants"]
+        if "secondFactor" in patch or not draft.get("factors"):
+            people.pop("secondFactor", None)
+        if draft.get("factors") and patch.get("secondFactor"):
+            people["secondFactor"] = patch["secondFactor"]
+        if not draft.get("factors"):
+            draft.pop("mainAnswer", None)
+        elif patch.get("mainAnswer"):
+            draft["mainAnswer"] = patch["mainAnswer"]
+        elif people.get("secondFactor"):
+            # Whoever compares groups that all do both asks which one changes more.
+            draft.setdefault("mainAnswer", "interaction")
+        if patch.get("groups"):
+            people["groups"] = True
+        elif patch.get("manual") and "groups" in patch:
+            people.pop("groups", None)
+        if "" in arms(draft) or len(draft["conditions"]) < 2:
+            people.pop("groups", None)  # everyone does the same conditions
+        if patch.get("manual") and "tasksPerCondition" in patch:
+            if patch["tasksPerCondition"]:
+                draft["participants"]["tasksPerCondition"] = patch["tasksPerCondition"]
+            else:
+                draft["participants"].pop("tasksPerCondition", None)
+        if patch.get("manual") and "recorders" in patch:
+            instruments = draft.setdefault("instruments", {})
+            instruments.pop("recorders", None)
+            if patch["recorders"]:
+                instruments["recorders"] = patch["recorders"]
+        if patch.get("manual") and "questionnaires" in patch:
+            draft.setdefault("instruments", {})["surveys"] = patch["questionnaires"]
+        for asked in (STATEMENTS, *ANSWERED_BY):
+            if patch.get("manual") and patch.get(asked):
+                surveys = draft.setdefault("instruments", {}).setdefault("surveys", [])
+                surveys[:] = [s for s in surveys if s.get("id") != asked]
+                surveys.append(patch[asked])
+        if patch.get("manual") and patch.get("studyCode") is False:
+            instruments = draft.get("instruments") or {}
+            for name in STUDYCODE_INSTRUMENTS:
+                instruments.pop(name, None)
+            draft.pop("capture", None)  # settings of what was just removed
+            if not instruments.get("recorders"):  # StudyGaze has no session to ask in
+                instruments.pop("surveys", None)
+        if patch.get("manual"):
+            instruments = draft.get("instruments") or {}
+            if instruments.get("surveys") == []:
+                del instruments["surveys"]
+            asked = {survey["id"] for survey in instruments.get("surveys") or []}
+            if (draft.get("covariate") or {}).get("instrument") not in asked:
+                draft.pop("covariate", None)
+        if patch.get("manual") and isinstance(patch.get("controlConditions"), list):
+            # The form's "works without AI" marks: an empty list clears them.
+            control = [
+                name
+                for name in draft.get("conditions") or []
+                if name in patch["controlConditions"]
+            ]
+            if control:
+                draft["controlConditions"] = control
+            else:
+                draft.pop("controlConditions", None)
+        if patch.get("manual") and "aiAccess" in patch:
+            if patch["aiAccess"]:
+                draft["aiAccess"] = patch["aiAccess"]
+            else:
+                draft.pop("aiAccess", None)
+        if patch.get("manual") and "ethicsRef" in patch:
+            draft["study"].pop("ethicsRef", None)
+            if patch["ethicsRef"]:
+                draft["study"]["ethicsRef"] = patch["ethicsRef"]
+        if patch.get("manual") and "places" in patch:
+            draft["participants"].pop("places", None)
+            if patch["places"]:
+                draft["participants"]["places"] = patch["places"]
+        if patch.get("manual") and "conditionsDiffer" in patch:
+            draft.pop("conditionsDiffer", None)
+            if patch["conditionsDiffer"]:
+                draft["conditionsDiffer"] = patch["conditionsDiffer"]
+        if len(draft["conditions"]) < 2:
+            draft.pop("conditionsDiffer", None)
         # Later accepted design moves that failed were skipped in favour of this one  -
         # say so, but don't block a valid draft on them.
         warnings.extend(failed)
@@ -1348,12 +1570,7 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
         None,
     )
     if manual_patch:
-        draft["researchQuestions"] = [
-            {"id": f"RQ-{index}", "text": text}
-            for index, text in enumerate(
-                _manual_questions(manual_patch, moves), start=1
-            )
-        ]
+        draft["researchQuestions"] = _manual_questions(manual_patch, moves)
         declared = {row["id"] for row in draft["researchQuestions"]}
         draft["analysisPlan"] = (
             []
@@ -1366,9 +1583,9 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
         )
 
     slot_minutes = _accepted_session_minutes(moves)
-    text_minutes = (
-        None if slot_minutes is not None else _task_text_session_minutes(moves)
-    )
+    # "Stop after 10 minutes" in a task is not the visit's length once that is stated.
+    stated = slot_minutes is not None or _manual_session_minutes(manual_patch)
+    text_minutes = None if stated else _task_text_session_minutes(moves)
     if slot_minutes is None:
         slot_minutes = text_minutes
     warnings.extend(_apply_instrument_moves(draft, moves, slot_minutes))
@@ -1377,7 +1594,6 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
 
     warnings.extend(_apply_task_moves(draft, moves))
 
-    warnings.extend(_apply_field_moves(draft, moves))
     if any(isinstance(value, dict) for value in sections["measures"]) and any(
         move.get("status") == "accepted"
         and (move.get("patch") or {}).get("section") == "measures"
@@ -1385,10 +1601,15 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
         for move in moves
     ):
         draft["measures"] = sections["measures"]
+    # After the measures: a design change refits their analyses.
+    warnings.extend(_apply_field_moves(draft, moves))
     catalog_errors = apply_catalog_measures(draft)
+    _use_current_format(draft, base_yaml, manual_patch, unapplied)
     warnings.extend(_dedupe_measures(draft))
+    _main_measure_first(draft, (manual_patch or {}).get("relate", relates(draft)))
     _dedupe_conditions(draft)
     _canonical_task_conditions(draft)
+    _known_questionnaire_tasks(draft)
     if instantiated:
         stated = (
             {
@@ -1417,15 +1638,20 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
         if assumed is None and isinstance(tern_session, dict):
             assumed = tern_session.get("durationMinutes")
         if assumed == 45:
-            warnings.append("Session length was not stated, so 45 minutes was assumed")
+            warnings.append("Visit length was not stated, so 45 minutes was assumed")
 
     study = draft.get("study")
     if isinstance(study, dict) and study.get("researchers") == ["Researcher"]:
-        # The schema needs at least one name; make the placeholder obviously editable.
+        # The schema needs at least one name; a template's "Researcher" becomes
+        # the study team rather than a name nobody has.
         study["researchers"] = [RESEARCHER_PLACEHOLDER]
 
     if expansion.partial is not None:
         study_plan.project_partial(draft, expansion.partial)
+    threats: list[str] = []
+    # An unassignable draft is reported by validation below.
+    with contextlib.suppress(ProtocolError):
+        threats = [concern.text for concern in study_advice.concerns(draft, enough)]
 
     new_yaml = yaml.safe_dump(draft, sort_keys=False, default_flow_style=False)
     base = base_yaml or ""
@@ -1444,6 +1670,7 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
         expansion.errors
         + failed
         + catalog_errors
+        + _design_errors(draft)
         + [
             err
             for err in validate_protocol(draft)
@@ -1454,6 +1681,10 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
         # An unfinished plan: its missing fields are the whole story. The
         # template that supplies capture and analysis comes with the full plan.
         unresolved = expansion.gaps
+        errors = expansion.errors + failed
+    elif expansion.errors:
+        # A plan that can't be built: the reason says it all. The half-filled
+        # draft would only add schema messages about the same thing.
         errors = expansion.errors + failed
 
     return CompileResult(
@@ -1466,6 +1697,8 @@ def compile_moves(moves: list[dict], *, base_yaml: str | None = None) -> Compile
         errors=errors,
         unresolved=unresolved,
         warnings=warnings,
+        threats=threats,
+        suggested=expansion.suggested,
         template_id=template_id,
         template_version=template_version,
         trace=_build_trace(moves),

@@ -272,7 +272,7 @@ def test_import_skips_torn_jsonl_tail_and_tolerates_malformed_records(tmp_path, 
                 },
             }
         )
-        + "\n{\"type\": \"assistant\", \"message\":"
+        + '\n{"type": "assistant", "message":'
     )
     events = normalize_transcript(path, keys, "metadata-only")
     assert events[0]["type"] == "agent_session_meta"

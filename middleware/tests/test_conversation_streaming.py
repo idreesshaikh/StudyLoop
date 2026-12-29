@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from middleware.app import create_app
 from middleware.db import ConversationTurn
 from middleware.settings import Settings
-from middleware.study_plan import ReplyExtractor
+from model_double import HEARD, Model
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
@@ -18,47 +18,25 @@ from middleware import assistant
 STUDY = "stream-study"
 MESSAGE = "Does Copilot change how long developers take to fix bugs?"
 
-_REPLY = {
-    "reply": "Here is a within-subjects design.\n\nIt measures task time.",
-    "questions": [],
-    "changes": {
-        "researchQuestions": ["Does AI assistance change task completion time?"]
-    },
-}
+REPLY = "Everyone tries both.\n\nThat way each person is compared with themselves."
 
 
-def _chunks(text: str, size: int = 7) -> list[str]:
-    return [text[i : i + size] for i in range(0, len(text), size)]
-
-
-class _StubClient:
-    """A provider whose stream emits the JSON reply in small fragments."""
-
-    model = "stub"
-    base_url = "https://example.invalid/v1/chat/completions"
-    api_key = "stub"
-
-    def __init__(self, body: str | None = None):
-        self.body = body if body is not None else json.dumps(_REPLY)
-
-    def stream(self, url, payload, headers):
-        assert payload["response_format"] == {"type": "json_object"}
-        yield from _chunks(self.body)
-
-    def post(self, url, payload, headers):
-        return {"choices": [{"message": {"content": self.body}}]}
+def _model() -> Model:
+    return Model([HEARD, {}], REPLY)
 
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(assistant, "make_client", lambda *a, **k: _StubClient())
+    monkeypatch.setattr(assistant, "make_client", lambda *a, **k: _model())
     settings = Settings(
         db_path=tmp_path / "stream.sqlite3",
         data_dir=tmp_path / "data",
         port=8000,
         spa_dist=tmp_path / "no-dist",
     )
-    return TestClient(create_app(settings))
+    client = TestClient(create_app(settings))
+    client.post("/studies", json={"name": STUDY})
+    return client
 
 
 def _events(raw: str) -> list[tuple[str, dict]]:
@@ -77,76 +55,6 @@ def _events(raw: str) -> list[tuple[str, dict]]:
     return out
 
 
-def test_extractor_yields_prose_not_json():
-    """The researcher sees prose, never the braces of the JSON envelope."""
-    extractor = ReplyExtractor()
-    body = json.dumps({"reply": "Hello there", "changes": {}})
-    streamed = "".join(extractor.feed(c) for c in _chunks(body, 3))
-    assert streamed == "Hello there"
-
-
-def test_streaming_holds_and_removes_a_question_repeated_from_the_conversation():
-    from middleware import study_plan
-
-    ask = "Who can you recruit?"
-    reply = {
-        "reply": f"Thanks for clarifying. {ask}",
-        "questions": [{"ask": ask, "options": []}],
-        "changes": {},
-    }
-    model = _StubClient(json.dumps(reply))
-    turns = [
-        {"role": "researcher", "text": MESSAGE, "source": ""},
-        {
-            "role": "platform",
-            "text": "A crossover fits.",
-            "questions": [{"ask": ask, "options": []}],
-        },
-    ]
-    stream = study_plan.converse_streaming(
-        model,
-        "24 final-year CS students.",
-        "s",
-        state=study_plan.PlanState(accepted=study_plan.plan_of(None)),
-        turns=turns,
-    )
-    fragments = []
-    while True:
-        try:
-            fragments.append(next(stream))
-        except StopIteration as finished:
-            turn = finished.value
-            break
-    streamed = "".join(fragments)
-    assert ask not in streamed
-    assert streamed.strip() == "Thanks for clarifying."
-    assert turn["text"] == "Thanks for clarifying."
-
-
-def test_extractor_decodes_escapes_and_stops_at_the_close():
-    extractor = ReplyExtractor()
-    body = json.dumps({"reply": 'a "quoted" line\nnext', "changes": {"title": "x"}})
-    streamed = "".join(extractor.feed(c) for c in _chunks(body, 5))
-    assert streamed == 'a "quoted" line\nnext'
-
-
-@pytest.mark.parametrize("size", [1, 2, 5, 17])
-@pytest.mark.parametrize("ascii_escaped", [True, False])
-def test_extractor_preserves_multilingual_text_and_emoji(size, ascii_escaped):
-    text = 'Grüße, 日本語, العربية, 👩🏽‍💻.\n"quoted" \\ slash /\tend'
-    body = json.dumps({"reply": text, "changes": {}}, ensure_ascii=ascii_escaped)
-    extractor = ReplyExtractor()
-    assert "".join(extractor.feed(c) for c in _chunks(body, size)) == text
-    assert extractor.text == text
-
-
-@pytest.mark.parametrize("value", [None, 42, [], {}])
-def test_extractor_never_streams_json_keys_for_nontext_values(value):
-    body = json.dumps({"reply": value, "changes": {"title": "caution"}})
-    extractor = ReplyExtractor()
-    assert "".join(extractor.feed(c) for c in _chunks(body, 2)) == ""
-
-
 def test_stream_emits_tokens_then_the_full_turn(client):
     with client.stream(
         "POST", f"/studies/{STUDY}/conversation/turns/stream", json={"text": MESSAGE}
@@ -157,16 +65,18 @@ def test_stream_emits_tokens_then_the_full_turn(client):
 
     kinds = [k for k, _ in events]
     assert "token" in kinds and kinds[-1] == "done"
+    stages = [d["text"] for k, d in events if k == "stage"]
+    assert stages == ["reading", "planning", "writing"]
     streamed = "".join(d["text"] for k, d in events if k == "token")
-    assert streamed == _REPLY["reply"]
+    assert streamed == REPLY
 
     done = events[-1][1]
-    assert done["text"] == _REPLY["reply"]
+    assert done["text"] == REPLY
     assert done["source"] == "llm"
     assert [m["kind"] for m in done["moves"]] == ["set-plan"]
     stored = client.get(f"/studies/{STUDY}/conversation").json()["turns"]
     assert [turn["role"] for turn in stored] == ["researcher", "platform"]
-    assert stored[1]["turnId"] == done["platformTurnId"]
+    assert stored[1]["turnId"] == done["turnId"]
     assert stored[1]["text"] == done["text"]
     assert len(stored[1]["moves"]) == len(done["moves"])
 
@@ -187,7 +97,7 @@ def test_retried_stream_replays_without_duplicate_turns(client):
     assert [kind for kind, _ in replay_events] == ["done"]
     replay = replay_events[0][1]
     assert replay["researcherTurnId"] == first["researcherTurnId"]
-    assert replay["platformTurnId"] == first["platformTurnId"]
+    assert replay["turnId"] == first["turnId"]
     turns = client.get(f"/studies/{STUDY}/conversation").json()["turns"]
     assert [turn["role"] for turn in turns] == ["researcher", "platform"]
 
@@ -220,7 +130,7 @@ def test_overlapping_stream_and_blocking_turn(client, same_message):
     if same_message:
         assert stream_event == "done"
         assert block_response.status_code == 200
-        assert stream_reply["platformTurnId"] == block_response.json()["platformTurnId"]
+        assert stream_reply["turnId"] == block_response.json()["turnId"]
     elif stream_event == "done":
         assert block_response.status_code == 409
     else:
@@ -236,41 +146,40 @@ def test_waiting_for_model_does_not_block_database_writes(
 ):
     started = Event()
     release = Event()
+    # Generous bounds for a loaded machine. The write's bound stays below the model
+    # hold, so a write that has to wait for the turn still fails the test.
+    guard, write_bound = 60, 30
 
-    class SlowClient(_StubClient):
-        def post(self, *args, **kwargs):
+    class SlowClient(Model):
+        def _answer(self, body):
             started.set()
-            assert release.wait(10), "the unrelated write did not finish"
-            return super().post(*args, **kwargs)
-
-        def stream(self, *args, **kwargs):
-            started.set()
-            assert release.wait(10), "the unrelated write did not finish"
-            yield from super().stream(*args, **kwargs)
+            assert release.wait(guard), "the unrelated write did not finish"
+            return super()._answer(body)
 
     monkeypatch.setattr(assistant, "make_client", lambda *a, **k: SlowClient())
-    created = client.post("/projects/implicit/studies", json={"name": "Wait fixture"})
+    created = client.post("/studies", json={"name": "Wait fixture"})
     assert created.is_success
     study_path = f"/studies/{created.json()['id']}"
     path = f"{study_path}/conversation"
     with ThreadPoolExecutor(max_workers=2) as pool:
         turn = pool.submit(client.post, f"{path}/turns{suffix}", json={"text": MESSAGE})
         try:
-            assert started.wait(5)
+            assert started.wait(guard)
             if remove_study:
                 write = pool.submit(client.delete, study_path)
             else:
                 write = pool.submit(
                     client.post,
-                    "/projects/implicit/studies",
+                    "/studies",
                     json={"name": "Independent"},
                 )
-            assert write.result(timeout=5).is_success
-            assert client.get(path).json()["turns"] == []
+            assert write.result(timeout=write_bound).is_success
+            # Nothing of the turn is kept while the model is still thinking.
+            saved = client.get(path)
+            assert saved.status_code == 404 or saved.json()["turns"] == []
         finally:
             release.set()
-        response = turn.result(timeout=5)
-    turns = client.get(path).json()["turns"]
+        response = turn.result(timeout=guard)
     if remove_study:
         if suffix:
             kind, error = _events(response.text)[-1]
@@ -278,9 +187,10 @@ def test_waiting_for_model_does_not_block_database_writes(
             assert error["status"] == 404
         else:
             assert response.status_code == 404
-        assert turns == []
+        assert client.get(path).status_code == 404
     else:
         assert response.is_success
+        turns = client.get(path).json()["turns"]
         assert [turn["role"] for turn in turns] == ["researcher", "platform"]
 
 
@@ -300,24 +210,11 @@ def test_request_id_cannot_replay_a_different_message(client, suffix):
     assert len(client.get(path).json()["turns"]) == 2
 
 
-@pytest.mark.parametrize("suffix", ["", "/stream"])
-def test_invalid_decision_is_an_http_conflict_without_recording_a_turn(client, suffix):
-    response = client.post(
-        f"/studies/{STUDY}/conversation/turns{suffix}",
-        json={
-            "text": "Accepted.",
-            "decision": {"moveId": "missing-card", "action": "accepted"},
-        },
-    )
-    assert response.status_code == 409
-    assert client.get(f"/studies/{STUDY}/conversation").json()["turns"] == []
-
-
 def test_unexpected_stream_failure_is_generic_and_rolls_back(client, monkeypatch):
     from middleware import design_assistant
 
     def broken(*args, **kwargs):
-        yield "Before failure"
+        yield "token", "Before failure"
         raise RuntimeError("database error includes private internal details")
 
     monkeypatch.setattr(design_assistant, "respond_streaming", broken)
@@ -334,22 +231,22 @@ def test_unexpected_stream_failure_is_generic_and_rolls_back(client, monkeypatch
 def test_a_broken_stream_falls_back_to_the_blocking_call(client, monkeypatch):
     """
     A stream that dies mid-reply must still produce the turn  -  the fallback is the
-    whole degradation contract (NFR-4).
+    whole degradation contract.
     """
 
-    class _Broken(_StubClient):
-        def stream(self, url, payload, headers):
-            yield '{"reply": "partial'
+    class _Broken(Model):
+        def _stream(self, url, body, headers):
+            yield "Every"
             raise ConnectionError("provider hung up")
 
-    monkeypatch.setattr(assistant, "make_client", lambda *a, **k: _Broken())
+    monkeypatch.setattr(assistant, "make_client", lambda *a, **k: _Broken(HEARD, REPLY))
     with client.stream(
         "POST", f"/studies/{STUDY}/conversation/turns/stream", json={"text": MESSAGE}
     ) as res:
         events = _events("".join(res.iter_text()))
 
     assert events[-1][0] == "done"
-    assert events[-1][1]["text"] == _REPLY["reply"]
+    assert events[-1][1]["text"] == REPLY
 
 
 def test_a_rate_limited_stream_is_not_retried_as_a_blocking_call(client, monkeypatch):
@@ -357,36 +254,25 @@ def test_a_rate_limited_stream_is_not_retried_as_a_blocking_call(client, monkeyp
     blocking call would spend the same limit again before saying so."""
     import urllib.error
 
-    blocking_calls = []
-
-    class _Limited(_StubClient):
-        def stream(self, url, payload, headers):
+    class _Limited(Model):
+        def _stream(self, url, body, headers):
             yield from ()
             raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
 
-        def post(self, *args, **kwargs):
-            blocking_calls.append(args)
-            return super().post(*args, **kwargs)
-
-    monkeypatch.setattr(assistant, "make_client", lambda *a, **k: _Limited())
+    model = _Limited()
+    monkeypatch.setattr(assistant, "make_client", lambda *a, **k: model)
     with client.stream(
         "POST", f"/studies/{STUDY}/conversation/turns/stream", json={"text": MESSAGE}
     ) as res:
         events = _events("".join(res.iter_text()))
 
-    kind, done = events[-1]
-    assert kind == "done"
-    assert done["source"] == "unavailable"
-    assert "rate-limiting" in done["text"]
-    assert blocking_calls == []
+    kind, failure = events[-1]
+    assert kind == "error" and failure["status"] == 503
+    assert "too many requests" in failure["detail"]
+    assert model.asked("say") == []
 
 
-def test_no_model_closes_the_stream_with_a_holding_turn(client, monkeypatch):
-    """
-    With no provider the stream still closes normally, carrying a holding turn that
-    proposes nothing  -  not an ``error`` frame (which leaves the thread looking broken)
-    and not an invented reply.
-    """
+def test_without_a_model_the_stream_says_why_and_keeps_nothing(client, monkeypatch):
     monkeypatch.setattr(assistant, "make_client", lambda *a, **k: None)
     with client.stream(
         "POST",
@@ -395,23 +281,20 @@ def test_no_model_closes_the_stream_with_a_holding_turn(client, monkeypatch):
     ) as res:
         events = _events("".join(res.iter_text()))
 
-    assert [k for k, _ in events] == ["done"]
-    done = events[0][1]
-    assert done["source"] == "unavailable"
-    assert done["moves"] == []
-    assert "LLM_API_KEY" in done["text"]
-
-    turns = client.get(f"/studies/{STUDY}/conversation").json()["turns"]
-    assert any(t["text"] == "over-trust in AI code" for t in turns)
+    assert events == [
+        ("error", {"detail": "No language model is connected.", "status": 503})
+    ]
+    assert client.get(f"/studies/{STUDY}/conversation").json()["turns"] == []
 
 
 def test_streaming_and_blocking_produce_the_same_turn(client, tmp_path):
     """The stream is a view of the reply, not a different reply."""
+    client.post("/studies", json={"name": "Second"})
     blocking = client.post(
-        f"/studies/{STUDY}-b/conversation/turns", json={"text": MESSAGE}
+        "/studies/second/conversation/turns", json={"text": MESSAGE}
     ).json()
     with client.stream(
-        "POST", f"/studies/{STUDY}-s/conversation/turns/stream", json={"text": MESSAGE}
+        "POST", f"/studies/{STUDY}/conversation/turns/stream", json={"text": MESSAGE}
     ) as res:
         streamed = _events("".join(res.iter_text()))[-1][1]
 

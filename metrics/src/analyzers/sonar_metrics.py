@@ -1,4 +1,4 @@
-"""SonarQube Cognitive Complexity client - stub-degradable (decision D5)."""
+"""SonarQube cognitive-complexity client; missing when SonarQube is down."""
 
 import sys
 

@@ -4,14 +4,17 @@ import argparse
 import json
 import urllib.error
 from datetime import UTC, datetime
+from tempfile import TemporaryDirectory
 from time import perf_counter
 
 from evaluate_research import save
 from middleware.assistant import _post_json, make_design_client, model_name
+from middleware.db import Study, make_session_factory
+from middleware.route_helpers import compile_study
 
-from middleware import compiler, study_plan
+from middleware import design_assistant
 
-ADAPTER = "study_plan.converse+compiler.compile_moves"
+ADAPTER = "design_assistant.respond+compiler.compile_moves"
 
 BRIEFS = (
     "Compare AI-assisted and unassisted Python debugging for novice developers. "
@@ -35,7 +38,6 @@ def main() -> None:
     args = parser.parse_args()
     if not args.live or make_design_client() is None:
         parser.error("Use --live with a configured model route; prompts are synthetic")
-    empty_plan = study_plan.plan_state([])
     results = []
     for selected in dict.fromkeys(args.models):
         observations = {}
@@ -58,31 +60,32 @@ def main() -> None:
             observations.clear()
             started = perf_counter()
             failure = None
-            try:
-                turn = study_plan.converse(
-                    client, brief, f"compatibility-{index}", state=empty_plan
-                )
-            except study_plan.Unreachable as error:
-                turn = None
-                failure = error.reason
-            moves = turn["moves"] if turn else []
-            compiled = (
-                compiler.compile_moves(
-                    [{**move, "status": "accepted"} for move in moves]
-                )
-                if moves
-                else None
-            )
+            # Each brief is the first message of a study of its own, kept nowhere.
+            study = f"compatibility-{index}"
+            with (
+                TemporaryDirectory() as folder,
+                make_session_factory(f"sqlite:///{folder}/study.sqlite3")() as session,
+            ):
+                session.add(Study(id=study, name=study))
+                session.commit()
+                try:
+                    turn = design_assistant.respond(
+                        session, brief, seq=2, study_id=study, client=client
+                    )
+                except design_assistant.NoReply as error:
+                    turn, failure = None, str(error)
+                moves = turn["moves"] if turn else []
+                compiled = compile_study(session, study, moves) if moves else None
             outcome = (
-                "provider-unavailable"
+                "unparsed-reply"
+                if failure == design_assistant.MODEL_UNUSABLE
+                else "provider-unavailable"
                 if failure
                 else "reviewable-draft"
                 if compiled and compiled.valid
                 else "invalid-draft"
                 if compiled
                 else "reply-without-draft"
-                if turn
-                else "unparsed-reply"
             )
             results.append(
                 {
@@ -108,7 +111,6 @@ def main() -> None:
     report = {
         "checkedAt": datetime.now(UTC).isoformat(),
         "adapter": ADAPTER,
-        "maxOutputTokens": study_plan._MAX_TOKENS,
         "briefs": list(BRIEFS),
         "results": results,
         "decision": (
@@ -118,10 +120,11 @@ def main() -> None:
         "limits": (
             "Synthetic compatibility only. Parsing is not methodological quality. "
             "Question-only or incomplete briefs need not produce a draft. "
-            "compilerValidDraft is null when no cards are proposed. Compiling proposed "
-            "cards in memory checks feasibility, not researcher approval; "
+            "compilerValidDraft is null when a turn plans nothing. Compiling the plan "
+            "checks feasibility, not researcher approval; "
             "acceptedPatchCount remains zero because no study is changed. "
             "Alias versions may change; freeze returned versions for research. "
+            "A turn takes several requests; usage is the last one's. "
             "Missing cost is unknown, not zero. "
             "No classifier or model is silently promoted."
         ),

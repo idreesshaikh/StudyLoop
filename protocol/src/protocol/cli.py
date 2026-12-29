@@ -93,12 +93,8 @@ def _cmd_export_kit(args: argparse.Namespace) -> int:
     else:
         dataset = fetch_dataset(args.server, study_id)
     out = Path(args.out or f"{study_id}-replication-kit.tar.gz")
-    build_kit(Path(args.file), dataset, out, repo_root=Path.cwd())
+    build_kit(Path(args.file), dataset, out)
     print(f"replication kit: {out} ({out.stat().st_size} bytes)")
-    print(
-        "reproduce: uv sync --all-packages && SOURCE_DATE_EPOCH=0 "
-        "uv run analysis run <kit>/protocol.yaml --dataset <kit>/dataset.json"
-    )
     return 0
 
 
@@ -139,7 +135,7 @@ def _build_parser() -> argparse.ArgumentParser:
     agent_hooks = derive_sub.add_parser(
         "agent-hooks",
         help="emit the .claude/settings.json hooks section for the agent leg "
-        "(FR-AGENT-2), content policy baked from the protocol",
+        ", content policy baked from the protocol",
     )
     agent_hooks.add_argument("file")
     agent_hooks.add_argument(
@@ -169,7 +165,7 @@ def _build_parser() -> argparse.ArgumentParser:
     kit = export_sub.add_parser(
         "replication-kit",
         help="one reproducible archive: protocol + dataset + report + "
-        "pinned environment (FR-PROT-7)",
+        "pinned environment",
     )
     kit.add_argument("file")
     kit.add_argument("--study", help="study id (default: the protocol's)")

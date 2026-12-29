@@ -242,6 +242,52 @@
     "validation": "Original ten-item wording; reverse even items; sum contributions × 2.5 (0–100). Define the system being assessed in participant instructions."
   },
   {
+    "id": "s-tias",
+    "version": "1.0",
+    "title": "About the AI assistant",
+    "timing": "post-task",
+    "instructions": "How much does each statement hold for the AI assistant you just worked with?",
+    "items": [
+      {
+        "id": "confident",
+        "text": "I am confident in the AI assistant",
+        "scale": {
+          "min": 1,
+          "max": 7,
+          "step": 1,
+          "lowLabel": "Not at all",
+          "highLabel": "Extremely"
+        }
+      },
+      {
+        "id": "reliable",
+        "text": "The AI assistant is reliable",
+        "scale": {
+          "min": 1,
+          "max": 7,
+          "step": 1,
+          "lowLabel": "Not at all",
+          "highLabel": "Extremely"
+        }
+      },
+      {
+        "id": "trust",
+        "text": "I can trust the AI assistant",
+        "scale": {
+          "min": 1,
+          "max": 7,
+          "step": 1,
+          "lowLabel": "Not at all",
+          "highLabel": "Extremely"
+        }
+      }
+    ],
+    "scoring": "mean",
+    "source": "McGrath, M. J., Lack, O., Tisch, J., & Duenser, A. (2025). Measuring trust in artificial intelligence: validation of an established scale and its short form. Frontiers in Artificial Intelligence, 8, 1582880, https://doi.org/10.3389/frai.2025.1582880",
+    "licence": "© 2025 McGrath, Lack, Tisch and Duenser. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/; the instruction above the statements is StudyLoop’s",
+    "validation": "S-TIAS, the three-item short form of the Trust in Automation Scale: the mean of three statements from 1 to 7. Its authors tested it with an AI assistant and against people’s intention to rely on it, not against what they do. The authors print no instruction; StudyLoop’s is untested."
+  },
+  {
     "id": "pre-task-skill",
     "version": "1.0",
     "title": "Pre-task programming skill (experimental)",

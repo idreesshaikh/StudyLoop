@@ -7,10 +7,16 @@ from __future__ import annotations
 
 import pandas as pd
 
-from analysis import figures, stats
+from analysis import figures
 from analysis.core import RecipeResult, recipe
 from analysis.dataset import Dataset
-from analysis.recipes._common import compare_or_describe
+from analysis.recipes._common import (
+    UNIT_METHODS,
+    compare_or_describe,
+    correlate_people,
+    more_methods,
+    per_hour,
+)
 
 METHODS = (
     "Agent turns (`agent_turn`) are ordered per session; cadence is the "
@@ -21,10 +27,12 @@ METHODS = (
     "per session with their summed duration. Conversation share divides "
     "summed inter-turn engagement (gaps <= 120 s between consecutive agent "
     "events) by the session event span - an approximation stated as such. "
-    "Cross-leg co-variation: Spearman rank correlation of per-session "
-    "turns/hour against mean fatigue and stuck-episode count. Exact "
-    "nonparametric comparisons via analysis.stats when two conditions "
-    "exist; per-cell n everywhere; pilot n is hypothesis-generating."
+    "Turns per hour and fatigue: Spearman's rank correlation over people, "
+    "from each person's mean over the sessions that have both, pooled over "
+    "conditions; no test with fewer than three people. Conditions are "
+    "compared with the two-sided Wilcoxon signed-rank test (rank-biserial "
+    "correlation) for the same people or the Mann-Whitney U test (Cliff's "
+    "delta) for separate groups." + UNIT_METHODS
 )
 
 ENGAGED_GAP_S = 120
@@ -54,9 +62,9 @@ def run(dataset: Dataset) -> RecipeResult:
         )
         .merge(spans[["sessionId", "durationMinutes"]], on="sessionId")
     )
-    per_session["turnsPerHour"] = per_session["turns"] / (
-        per_session["durationMinutes"] / 60
-    ).clip(lower=1e-9)
+    per_session["turnsPerHour"] = per_hour(
+        per_session["turns"], per_session["durationMinutes"]
+    )
 
     engaged = (
         turns.assign(engaged=turns["gapS"].clip(upper=ENGAGED_GAP_S))
@@ -79,7 +87,7 @@ def run(dataset: Dataset) -> RecipeResult:
     }
     sentences = [f"Turn cadence: {cadence_sentence}"]
     if cadence_test:
-        tables["cadence_test"] = pd.DataFrame([cadence_test.row()])
+        tables["cadence_test"] = pd.DataFrame(cadence_test.rows())
 
     tools = dataset.of_type("tool_call")
     if not tools.empty and "tool" in tools.columns:
@@ -91,16 +99,17 @@ def run(dataset: Dataset) -> RecipeResult:
             .sort_values("calls", ascending=False)
         )
         tables["tool_mix"] = mix
-        top = mix.iloc[0]
+        calls = tools["tool"].value_counts()
         sentences.append(
-            f"Tool mix: {len(mix)} distinct tools, most used "
-            f"{top['tool']!r} ({top['calls']} calls)."
+            f"Tool mix: {len(calls)} distinct tools, most used "
+            f"{calls.index[0]!r} ({calls.iloc[0]} calls over all conditions)."
         )
 
-    loops = dataset.of_type("reliance_loop", "reliance_loop_end")
+    loops = dataset.of_type("reliance_loop")
     if not loops.empty:
+        loops["durationMs"] = pd.to_numeric(loops.get("durationMs"), errors="coerce")
         loop_stats = loops.groupby(["sessionId", "condition"], as_index=False).agg(
-            loops=("type", "count")
+            loops=("type", "count"), durationMs=("durationMs", "sum")
         )
         tables["reliance_loops"] = loop_stats
         sentences.append(
@@ -111,19 +120,17 @@ def run(dataset: Dataset) -> RecipeResult:
         sentences.append("Reliance loops: none detected in this dataset.")
 
     fatigue = dataset.of_type("fatigue_response")
-    if not fatigue.empty and len(per_session) >= 3:
-        f_mean = fatigue.groupby("sessionId")["score"].mean().rename("fatigueMean")
-        j = per_session.join(f_mean, on="sessionId").dropna(subset=["fatigueMean"])
-        if len(j) >= 3:
-            t = stats.spearman(
-                j["turnsPerHour"].tolist(), j["fatigueMean"].tolist(), "sessions"
-            )
-            tables["turns_vs_fatigue_test"] = pd.DataFrame([t.row()])
-            sentences.append(f"Turns/hour vs mean fatigue: {t.line()}")
+    t, pairs = correlate_people(
+        pd.concat([per_session, fatigue]), "turnsPerHour", "value"
+    )
+    if t:
+        tables["turns_vs_fatigue_test"] = pd.DataFrame([t.row()])
+        sentences.append(f"Turns/hour vs mean fatigue: {t.line()}")
     else:
         sentences.append(
-            "Co-variation with fatigue: needs >= 3 sessions with both agent "
-            "turns and fatigue responses."
+            "Turns/hour vs fatigue: no correlation, it needs at least 3 people with "
+            f"agent turns and fatigue answers in the same session (there are "
+            f"{len(pairs)})."
         )
 
     figs = {}
@@ -149,5 +156,5 @@ def run(dataset: Dataset) -> RecipeResult:
         tables=tables,
         figures=figs,
         summary="Agent interaction dynamics. " + " ".join(sentences),
-        methods=METHODS,
+        methods=METHODS + more_methods(cadence_test),
     )

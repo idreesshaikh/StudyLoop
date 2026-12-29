@@ -1,50 +1,9 @@
-# Study templates
+# Protocol skeletons
 
-The registry contains the feature-frozen set of generic study designs. A
-template describes a design shape, its required instruments, its analysis
-recipes, and the papers that support it. Instantiation produces a valid
-protocol without hand-editing.
+A plan is compiled onto one of these two files: `within-subjects-crossover-v1` when the same
+people do every condition or there is only one, `two-group-rct-v1` for separate groups. They
+hold what no plan states, such as the study's phases and how StudyCode is set up.
 
-A template is not a paper replica. References provide evidence for the shape;
-the deterministic template ranking orders shapes by the number of matching papers.
-Combining templates is supported, but the resulting protocol still needs
-researcher review.
-
-## Available designs
-
-| Template | Design |
-| --- | --- |
-| `bounded-case-study-v1` | Bounded case study |
-| `cognitive-load-comparison-v1` | Cognitive-load comparison |
-| `factorial-2x2-v1` | 2×2 factorial |
-| `field-experiment-v1` | Field experiment |
-| `hai-eval-synergy-v1` | Human/AI/synergy comparison |
-| `metr-rct-v1` | METR-style within-subjects RCT |
-| `multi-arm-rct-v1` | Multi-arm RCT |
-| `observational-field-v1` | Observational field study |
-| `paired-pre-post-v1` | Paired pre/post intervention |
-| `single-arm-benchmark-v1` | Single-arm benchmark |
-| `single-group-repeated-measures-v1` | Repeated measures |
-| `survey-self-report-v1` | Self-report only |
-| `two-group-rct-v1` | Two-group RCT |
-| `two-proportion-mcnemar-v1` | Two-proportion comparison |
-| `within-subjects-crossover-v1` | Within-subjects crossover |
-| `ziegler-telemetry-survey-v1` | Telemetry plus survey |
-
-The registry is frozen with these 16 designs. Refinements must preserve the
-template schema, citations, recipe compatibility, and generated protocol
-validity. New design families are outside the release scope.
-
-## Validation
-
-`middleware/src/middleware/template_registry.py` checks schema shape,
-mandatory citations, recipe names, and declared placeholders. It cannot decide
-whether a recipe is methodologically appropriate for a particular question;
-the researcher must make that judgment.
-
-Generated candidates in [`templates/drafts`](../drafts/) are excluded from the
-registry. Review their capture path and recipe compatibility before promotion.
-
-Templates are library content. A study is a protocol instance in
-`protocol/examples/` and may start from a template, but it is never itself a
-template.
+They are not what the Templates page lists. Those designs are in
+[`designs.yaml`](../designs.yaml); [Add a study design](../../docs/reference/designs.md) says
+how to write one.

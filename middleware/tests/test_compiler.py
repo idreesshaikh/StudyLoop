@@ -1,5 +1,6 @@
 """Unit tests for the pure protocol compiler's template resilience."""
 
+import pytest
 import yaml
 
 from middleware import compiler
@@ -33,18 +34,6 @@ def _template_move(move_id: str, template_id: str, parameters: dict) -> dict:
     }
 
 
-def _merge_move(move_id: str, template_ids: list[str], reason: str) -> dict:
-    return {
-        "moveId": move_id,
-        "kind": "merge-templates",
-        "target": "design",
-        "proposal": f"Merge {', '.join(template_ids)}.",
-        "patch": {"templateIds": template_ids, "reason": reason},
-        "grounding": [],
-        "status": "accepted",
-    }
-
-
 def test_hallucinated_template_id_reports_instead_of_raising():
     """
     The original bug: an accepted choose-template move naming a template the registry
@@ -61,7 +50,7 @@ def test_hallucinated_template_id_reports_instead_of_raising():
 
 def test_a_seeded_draft_survives_the_first_zero_move_compile():
     """
-    A study created from "derive from paper" or "merge templates" (`app.py`'s
+    A study created from "derive from paper" (`app.py`'s
     `create_study` writes the seed protocol as the study's `ProtocolDraftRow`,
     which the caller passes back in as `base_yaml`) auto-compiles once on
     landing, before any move exists. With no template move to instantiate,
@@ -170,73 +159,7 @@ def test_broken_template_before_a_working_one_stays_silent():
     assert result.valid
     # The template's own content is announced, but the superseded one stays silent.
     assert not any("hallucinated" in w for w in result.warnings)
-    assert all(w.startswith("From the") for w in result.warnings)
     assert result.errors == []
-
-
-def test_accepted_merge_templates_compiles_into_the_draft():
-    """
-    Phase 5: an accepted merge-templates move composes its shapes into one grounded
-    protocol  -  the RQs and literature of every merged template survive, renumbered.
-    """
-    result = compiler.compile_moves(
-        [
-            _merge_move(
-                "m-merge",
-                ["metr-rct-v1", "survey-self-report-v1"],
-                "Objective behaviour data plus self-report perception.",
-            )
-        ]
-    )
-    assert result.valid, result.errors
-    assert result.template_id is None  # a merge has no single template
-    assert result.draft["study"]["title"].startswith("Merged design")
-    # Both templates' research questions survive the merge, renumbered.
-    assert len(result.draft["researchQuestions"]) >= 3
-    # The merged protocol names every paper it drew from.
-    refs = {lit["paperRef"] for lit in result.draft["literature"]}
-    assert "arxiv:2507.09089" in refs
-    assert result.errors == []
-
-
-def test_merge_with_a_hallucinated_template_reports_instead_of_raising():
-    """
-    A merge naming an unknown template must not crash the compile  -  same lenient
-    contract as a hallucinated choose-template.
-    """
-    result = compiler.compile_moves(
-        [
-            _merge_move(
-                "m-merge",
-                ["metr-rct-v1", "hallucinated-rct-2026"],
-                "Both shapes are needed.",
-            )
-        ]
-    )
-    assert result.yaml.strip(), "the draft must never come back empty"
-    assert not result.valid
-    assert any("hallucinated-rct-2026" in e for e in result.errors)
-    assert "the design" in result.unresolved
-
-
-def test_merge_supersedes_an_earlier_single_template():
-    """
-    Last-wins across design-shape moves: a newer merge replaces an older accepted
-    single template, the way one template choice already replaces another.
-    """
-    result = compiler.compile_moves(
-        [
-            _template_move("m-single", "two-group-rct-v1", {}),
-            _merge_move(
-                "m-merge",
-                ["metr-rct-v1", "survey-self-report-v1"],
-                "Both shapes are needed.",
-            ),
-        ]
-    )
-    assert result.valid, result.errors
-    assert result.draft["study"]["title"].startswith("Merged design")
-    assert result.template_id is None
 
 
 # ------------------------------------------------ user values beat compiler defaults
@@ -247,7 +170,7 @@ def _tern_move(config: dict, move_id: str = "m-tern") -> dict:
         "moveId": move_id,
         "kind": "add-instrument",
         "target": "instruments",
-        "proposal": "Capture with TERN.",
+        "proposal": "Capture with StudyCode.",
         "patch": {
             "section": "instruments",
             "op": "add-instrument",
@@ -282,7 +205,7 @@ def test_partial_tern_config_keeps_supplied_values_and_fills_only_missing():
     assert tern["fatigue"]["intervalMinutes"] == 10
     assert tern["fatigue"]["jitterPercent"] == 20  # missing key filled
     assert tern["stuck"]["enabled"] is True  # missing section filled
-    assert "Standard TERN capture settings were added." in result.warnings
+    assert "Standard StudyCode capture settings were added." in result.warnings
     assert not any("filled incomplete" in w for w in result.warnings)
 
 
@@ -321,7 +244,7 @@ def test_legacy_task_timer_remap_keeps_nested_minutes_including_45():
 
 def test_accepted_duration_slot_also_sizes_a_template_brought_tern_config():
     moves = [
-        _template_move("m-t", "metr-rct-v1", {}),
+        _template_move("m-t", "two-group-rct-v1", {}),
         _field_move(["session", "durationMinutes"], 30),
     ]
     draft = compiler.compile_moves(moves).draft
@@ -407,6 +330,23 @@ def test_session_length_is_read_from_the_task_proposal_text_and_hyphenated_forms
     assert draft["session"]["durationMinutes"] == 25
 
 
+@pytest.mark.parametrize("minutes", [240, 480, 1440])
+def test_long_session_lengths_in_task_text_compile(minutes):
+    move = _task_move(f"{minutes} minutes per condition on one refactor")
+    assert compiler._task_text_session_minutes([move]) == minutes
+    result = compiler.compile_moves([_crossover(), move])
+    assert result.valid, result.errors
+    assert result.draft["session"]["durationMinutes"] == minutes
+    assert result.draft["instruments"]["tern"]["session"]["durationMinutes"] == minutes
+
+
+@pytest.mark.parametrize(
+    "text", ["1441 minutes per condition", "10000 minutes per condition"]
+)
+def test_out_of_range_session_lengths_in_task_text_are_ignored(text):
+    assert compiler._task_text_session_minutes([_task_move(text)]) is None
+
+
 def test_explicit_duration_slot_beats_minutes_found_in_task_text():
     moves = [
         _crossover(),
@@ -421,7 +361,7 @@ def test_explicit_duration_slot_beats_minutes_found_in_task_text():
 def test_an_assumed_default_session_length_is_warned_about():
     result = compiler.compile_moves([_crossover()])
     assert result.draft["session"]["durationMinutes"] == 45
-    assert "Session length was not stated, so 45 minutes was assumed" in result.warnings
+    assert "Visit length was not stated, so 45 minutes was assumed" in result.warnings
 
 
 def test_no_assumed_length_warning_when_the_length_was_stated():
@@ -455,8 +395,8 @@ def test_template_supplied_items_get_one_plain_warning_each():
     rq2 = next(n for n in notes if "research question 2" in n)
     assert '"' in rq2 and "(you did not state it; remove it if unwanted)" in rq2
     assert (
-        "From the template: the code-complexity metrics, computed from the "
-        "participant's code after each session." in notes
+        "Added with StudyCode: the code-complexity metrics, computed from the "
+        "participant's code after each session." in result.warnings
     )
     assert (
         "From the template: the paired nonparametric test and the NASA-TLX "
@@ -579,7 +519,7 @@ def test_standard_tern_placeholders_raise_no_unsupported_or_key_list_warning():
     assert not any(
         "durationMinutes" in w or "intervalMinutes" in w for w in result.warnings
     )
-    assert "Standard TERN capture settings were added." in result.warnings
+    assert "Standard StudyCode capture settings were added." in result.warnings
 
 
 def test_genuinely_unsupported_tern_fields_are_still_reported_in_plain_words():
@@ -615,12 +555,15 @@ def test_manual_entry_supersedes_earlier_moves_but_not_later_ones():
     assert later.draft["study"]["title"] == "Refined"
 
 
-def test_placeholder_researcher_name_is_obviously_editable_and_still_valid():
+def test_an_unnamed_researcher_is_the_study_team_and_still_valid():
+    """No "(edit me)" text that could be applied unnoticed: the form has no
+    researcher field, so the default must read as true once applied."""
     for result in (
         compiler.compile_moves([_rq_move(), _crossover()]),
         compiler.compile_moves([_rq_move()]),
     ):
-        assert result.draft["study"]["researchers"] == ["Lead researcher (edit me)"]
+        assert result.draft["study"]["researchers"] == ["Study team"]
+        assert "edit me" not in result.yaml
         assert "- Researcher\n" not in result.yaml
         assert not any("researchers" in str(e) for e in result.errors)
 
@@ -659,3 +602,52 @@ def test_researcher_conditions_replace_template_placeholder_conditions():
     )
     assert result.valid, result.errors
     assert yaml.safe_load(result.yaml)["conditions"] == ["ai-assisted", "unassisted"]
+
+
+def test_an_evidence_design_change_refits_the_saved_measures():
+    from middleware.protocol_form import form_moves
+    from middleware.schemas import ManualProtocolIn
+
+    form = {
+        "title": "AI-assisted Python debugging",
+        "researchQuestions": ["Does AI assistance change how fast bugs get fixed?"],
+        "design": "within-subjects",
+        "conditions": ["AI-assisted", "Unassisted"],
+        "participantDescription": "Python developers",
+        "plannedParticipants": 12,
+        "taskDescription": "Fix a small Python bug in a provided repository.",
+        "sessionMinutes": 45,
+        "measures": ["time to first green", "workload"],
+        "measureIds": ["E1", "S8"],
+        "typedMeasures": True,
+    }
+    moves: list[dict] = []
+    # The second save keeps the measures by id, with their saved analyses.
+    for n, body in enumerate(
+        [form, {**form, "measureIds": [], "existingMeasureIds": ["E1", "S8"]}]
+    ):
+        draft = compiler.compile_moves(moves).draft
+        moves += [
+            {**move, "status": "accepted", "moveId": f"save{n}-{i}"}
+            for i, move in enumerate(form_moves("s", ManualProtocolIn(**body), draft))
+        ]
+    evidence = {
+        "moveId": "evidence",
+        "status": "accepted",
+        "kind": "set-field",
+        "target": "participants.design",
+        "patch": {
+            "op": "set-field",
+            "path": ["participants", "design"],
+            "value": "between-subjects",
+            "evidenceAnalysis": {"rq": "RQ-1", "recipes": ["two-group-nonparametric"]},
+        },
+        "grounding": [{"ref": "evidence:map", "evidence": {"mapId": "map"}}],
+    }
+    result = compiler.compile_moves([*moves, evidence])
+    assert result.valid, result.errors
+    recipes = {m["id"]: m["analysisRecipe"] for m in result.draft["measures"]}
+    assert recipes == {"E1": "two-group-nonparametric", "S8": "typed-measures"}
+    assert result.draft["analysisPlan"] == [
+        {"rq": "RQ-1", "recipes": ["two-group-nonparametric", "typed-measures"]}
+    ]

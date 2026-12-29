@@ -1,4 +1,4 @@
-"""Evaluate the local retrieval ladder against an independently judged corpus."""
+"""Evaluate the literature library’s search against an independently judged corpus."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from middleware.retrieval_metrics import mean, ndcg_at_k, recall_at_k, reciproca
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from middleware import matching
+from middleware import literature
 
 
 def corpus_digest(session: Session) -> str:
@@ -59,9 +59,7 @@ def evaluate(benchmark: Path, database: Path) -> dict:
                 ):
                     raise ValueError("relevance grades must be integers from 0 to 2")
                 start = time.perf_counter()
-                results = matching.match_papers(
-                    session, case["query"], limit=10, use_llm=False, expand=False
-                )
+                results = literature.find(session, case["query"], limit=10)
                 latencies.append((time.perf_counter() - start) * 1000)
                 ranked = [row["ref"] for row in results]
                 relevant = {ref for ref, grade in grades.items() if grade > 0}

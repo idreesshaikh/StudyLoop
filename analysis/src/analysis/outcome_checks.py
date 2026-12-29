@@ -2,30 +2,87 @@
 
 import math
 from collections import Counter, defaultdict
+from itertools import chain
 
-from protocol.assignment import tasks_of
+from protocol.assignment import arms, tasks_of
 from protocol.capture import (
     KNOWN_EVENT_SCHEMA_VERSIONS,
-    capture_config_version,
     producer_capabilities,
+    study_recorders,
+    survey_source,
 )
-from protocol.measures import (
-    normalized_measures,
+from protocol.measures import BEFORE, answered, is_asked, normalized_measures
+from protocol.questionnaires import (
+    is_number,
+    questions_of,
     score_survey,
     score_survey_scales,
-    validated_responses,
 )
-from protocol.versioning import content_hash, version_record
+from protocol.versioning import version_record
 
-LIMITATIONS = [
-    "Coverage concerns observed sessions, including pilots, not planned recruitment.",
-    "Observed inputs do not establish construct validity or appropriate analysis.",
-    "Pair coverage does not check period, carryover, or other model assumptions.",
-    (
-        "A task that never passes needs a non-completion/censoring "
-        "decision, not zero time."
+_TIME = "session.durationMinutes"
+#: What StudyGaze measures without an eye tracker.
+WITHOUT_GAZE = {_TIME, "session.aiPrompts", "session.aiMinutes"}
+_NO_PAGE = "The browser recorder saw no web page of the study."
+# Each StudyGaze measure, and why a session can still have no value for it.
+_GAZE_FIELDS = {
+    _TIME: "The recording’s length is missing.",
+    "session.fixationMedianMs": "",
+    "session.codeLineFixationPct": ("No fixation could be placed on a line of code."),
+    "session.suggestionsLookedAtPct": (
+        "No inline suggestion was shown, so there is no share to compare."
     ),
-]
+    "session.pagePartsLookedAtPct": _NO_PAGE,
+    "session.pageMinutes": _NO_PAGE,
+    "session.aiPrompts": "Neither the browser nor coding agents were recorded.",
+    "session.aiMinutes": (
+        "The browser wasn’t recorded, or it didn’t say when the AI’s page was shown."
+    ),
+}
+
+
+def _from_gaze(measure):
+    """Whether the measure is computed from the eye tracker's data."""
+    return measure.get("analysisRecipe") == "gaze-by-condition" and not (
+        set(measure["fields"]) <= WITHOUT_GAZE
+    )
+
+
+def _gaze_problem(payload, measure):
+    if _from_gaze(measure) and not _number(payload.get("fixationMedianMs")):
+        return (
+            "gaze-fixations",
+            "Exported before its fixations were detected.",
+        )
+    for field in measure["fields"]:
+        if not _number(payload.get(field.removeprefix("session."))):
+            return "gaze-value", _GAZE_FIELDS[field]
+    return None
+
+
+def without_value(payload, measures):
+    """The planned measures a StudyGaze session has no value for but should have. Where
+    no suggestion was shown there is no share of them, and nothing went wrong."""
+    return [
+        measure["construct"]
+        for measure in measures
+        if measure.get("analysisRecipe") == "gaze-by-condition"
+        and "session.suggestionsLookedAtPct" not in measure["fields"]
+        and _gaze_problem(payload, measure)
+    ]
+
+
+def _poor_gaze(payload):
+    """Whether the session missed the gaze quality limits it was recorded with."""
+    return any(
+        _number(payload.get(value))
+        and _number(payload.get(limit))
+        and payload[value] > payload[limit]
+        for value, limit in (
+            ("gazeLossPct", "maxDataLossPct"),
+            ("validationAccuracyDeg", "maxAccuracyDeg"),
+        )
+    )
 
 
 def _number(value):
@@ -58,16 +115,15 @@ def _contract(protocol, measure):
                 # The two-arm t-tests consume the same timing field. ANCOVA
                 # also needs a baseline input that this check does not cover.
                 recipes.add("mean-comparison")
-        if (
-            "task_outcome.passed" in fields
-            and protocol.get("participants", {}).get("design") == "within-subjects"
-        ):
-            return None, "Paired pass/fail analysis needs a separate analysis review."
         if fields == ["task_outcome.passed"]:
             recipes.add("two-proportion")
         if recipe not in recipes:
             return None, "The declared analysis recipe is not covered by this check."
         return ("task-harness", "task_outcome", None), None
+    if recipe == "gaze-by-condition":
+        if not set(fields) <= _GAZE_FIELDS.keys():
+            return None, "A field is outside StudyGaze's measures."
+        return ("metrics", "session", None), None
     survey = next(
         (
             i
@@ -79,13 +135,17 @@ def _contract(protocol, measure):
     if not survey or recipe != "typed-measures":
         return None, "This instrument/recipe needs a custom outcome check."
     # A pre-task score is a treatment-independent adjustment input, not a
-    # repeated outcome to review for condition coverage.
-    if survey.get("timing") == "pre-task" or any(
-        field.startswith("pre_task_covariate.") for field in fields
-    ):
+    # repeated outcome to review for condition coverage. Where nothing is compared, it
+    # is a measure like any other.
+    before = survey.get("timing") in BEFORE
+    if before and len(protocol.get("conditions", [])) > 1:
         return None, "Baseline survey inputs are covariates, not outcome measures."
-    event = "survey_response"
-    known = {f"{event}.responses.{i['id']}" for i in survey["items"]}
+    event = "pre_task_covariate" if before else "survey_response"
+    known = {
+        f"{event}.responses.{question['id']}"
+        for question in questions_of(survey["items"])
+        if is_number(question)
+    }
     if survey.get("scoring") not in {"none", "scales"}:
         known.add(f"{event}.score")
     known.update(
@@ -93,7 +153,7 @@ def _contract(protocol, measure):
     )
     if not set(fields) <= known:
         return None, "A field or score is not defined by the declared survey."
-    return ("tern", event, survey), None
+    return (survey_source(protocol), event, survey), None
 
 
 def _input_problem(row, measure, survey):
@@ -102,34 +162,47 @@ def _input_problem(row, measure, survey):
         type(row.get("schemaVersion")) is not int
         or row["schemaVersion"] not in KNOWN_EVENT_SCHEMA_VERSIONS
     ):
-        return "schema", "An event uses an unsupported schema version."
+        return "schema", "Some events are in a format StudyLoop can’t read."
     if survey:
+        if survey.get("answeredBy"):
+            return None
         if (
             payload.get("instrumentVersion") != survey["version"]
             or payload.get("instrumentHash") != version_record(survey)["sha256"]
         ):
-            return "survey-version", "Survey version or content hash does not match."
-        responses = payload.get("responses")
-        if (
-            not isinstance(responses, dict)
-            or not all(_number(responses.get(i["id"])) for i in survey["items"])
-            or not validated_responses(survey, responses)
+            return (
+                "survey-version",
+                "The survey answered isn’t the version this protocol uses.",
+            )
+        answers = answered(survey, payload)
+        if answers is None or any(
+            field.split(".responses.", 1)[1] not in answers
+            for field in measure["fields"]
+            if ".responses." in field
         ):
             return (
                 "survey-response",
-                "Survey items are missing, out of scale, or invalid.",
+                "A question has no answer, or one that doesn’t fit it.",
             )
         if (
             any(f.endswith(".score") for f in measure["fields"])
             and score_survey(survey, payload["responses"]) is None
         ):
-            return "survey-score", "The declared survey cannot produce a score."
+            return (
+                "survey-score",
+                "A question was left without an answer, so there is no score.",
+            )
         if any(".scoreGroups." in f for f in measure["fields"]):
             scores = score_survey_scales(survey, payload["responses"])
             groups = {f.split(".scoreGroups.", 1)[1] for f in measure["fields"]}
             if groups - set(scores):
-                return "survey-score", "The declared survey scale score is unavailable."
+                return (
+                    "survey-score",
+                    "A question was left without an answer, so there is no score.",
+                )
         return None
+    if measure.get("analysisRecipe") == "gaze-by-condition":
+        return _gaze_problem(payload, measure)
     passed, total, failed = (payload.get(k) for k in ("passed", "total", "failed"))
     if (
         type(passed) is not bool
@@ -139,18 +212,24 @@ def _input_problem(row, measure, survey):
         or not 0 <= failed <= total
         or passed != (failed == 0)
     ):
-        return "test-result", "No coherent, nonempty test run was recorded."
+        return "test-result", "No complete test run was recorded."
     if "task_outcome.firstGreenMs" in measure["fields"]:
         if not passed:
             return (
                 "no-passing-run",
-                "This run did not pass; first-green time is not observed.",
+                (
+                    "No recorded test run passed, so there is no time to first "
+                    "passing test."
+                ),
             )
         value = payload.get("firstGreenMs")
         if not _number(value) or value < 0:
             return (
                 "first-green",
-                "A passing run lacks a finite, nonnegative first-green time.",
+                (
+                    "The tests passed, but no usable time to first passing test was "
+                    "recorded."
+                ),
             )
     return None
 
@@ -162,10 +241,7 @@ def _unit_problem(rows, protocol, source):
     if len(identities) != 1:
         return (
             "identity",
-            (
-                "A session contains conflicting participant, condition, or "
-                "task identities."
-            ),
+            "Events name more than one participant, condition or task.",
         )
     participant, condition, task = next(iter(identities))
     tasks = {t["id"]: t for t in tasks_of(protocol)}
@@ -177,59 +253,70 @@ def _unit_problem(rows, protocol, source):
     ):
         return (
             "identity",
-            "A session lacks valid attribution to a declared condition and task.",
+            "Not linked to a condition and task in the protocol.",
         )
     if any(set(r.get("flags") or []) - {"pilot"} for r in rows):
         return (
             "integrity",
-            "Session integrity flags need review before counting its inputs.",
+            "Some events have a problem.",
         )
     if any(r.get("inclusionDecision") == "exclude" for r in rows):
-        return "excluded", "The researcher excluded this session."
+        return "excluded", "Excluded."
+    if source == "metrics":
+        return None  # one row per session, not a numbered stream
     sequences = [r.get("seq") for r in rows if r.get("source") == source]
-    if sequences and (
-        any(type(n) is not int or n < 0 for n in sequences)
-        or len(set(sequences)) != len(sequences)
-        or any(n != i for i, n in enumerate(sorted(sequences)))
-    ):
-        return (
-            "sequence",
-            (
-                "The required producer has missing, duplicate, or invalid "
-                "sequence numbers."
-            ),
+    if any(type(n) is not int or n < 0 for n in sequences) or len(
+        set(sequences)
+    ) != len(sequences):
+        return "duplicate", "Some events are numbered twice or not numbered at all."
+    if any(n != i for i, n in enumerate(sorted(sequences))):
+        # Only StudyCode keeps a full recording on the participant's computer.
+        kept = (
+            " The participant’s computer keeps the full recording, to import in Run."
+            if source == "tern"
+            else ""
         )
+        return "sequence", f"Some events were recorded but never arrived.{kept}"
     return None
 
 
-def check_outcome_capture(
-    protocol: dict, rows: list[dict], *, include_synthetic=False
-) -> dict:
-    """Return a deterministic, bounded report for supported observed input contracts."""
-    synthetic = {
-        r.get("sessionId") for r in rows if (r.get("payload") or {}).get("synthetic")
-    }
+def check_outcome_capture(protocol: dict, rows: list[dict]) -> dict:
+    """What each measure needs, and in which observed sessions it was recorded.
+
+    Pilots count too. This doesn't say that a measure is valid or a model suitable.
+    """
     groups = defaultdict(list)
     for row in rows:
-        if not include_synthetic and row.get("sessionId") in synthetic:
-            continue
         groups[row.get("sessionId") or ""].append(row)
+    # StudyGaze's sessions are its own, beside the ones StudyCode recorded, so a
+    # measure is only looked for in the sessions of the recorder it comes from.
+    gaze_sessions = {
+        r.get("sessionId") or ""
+        for r in rows
+        if r.get("source") == "metrics" and r.get("type") == "session"
+    }
+    from_studygaze = {k: v for k, v in groups.items() if k in gaze_sessions}
+    from_studycode = {k: v for k, v in groups.items() if k not in gaze_sessions}
     conditions = protocol.get("conditions", [])
     producers = producer_capabilities(protocol)
     results = []
     for measure in normalized_measures(protocol):
+        # Sessions StudyGaze records: for its own measures, and for questionnaires it
+        # asks itself.
+        in_studygaze = measure.get("analysisRecipe") == "gaze-by-condition" or (
+            survey_source(protocol) != "tern"
+            and any(
+                survey["id"] == measure.get("instrument")
+                for survey in protocol.get("instruments", {}).get("surveys", [])
+            )
+        )
+        groups = from_studygaze if in_studygaze else from_studycode
         result = {
-            "measureId": measure.get("id"),
             "outcome": measure.get("construct"),
-            "instrument": measure.get("instrument"),
-            "fields": list(measure.get("fields", [])),
-            "recipe": measure.get("analysisRecipe"),
             "checkedUnits": len(groups),
             "observedUnits": 0,
-            "participantsByCondition": dict.fromkeys(conditions, 0),
             "pairedParticipants": None,
             "issues": [],
-            "evidence": [],
         }
         contract, reason = _contract(protocol, measure)
         if contract is None:
@@ -246,8 +333,12 @@ def check_outcome_capture(
             results.append(result)
             continue
         source, event_type, survey = contract
-        result["producer"] = source
-        result["producerState"] = producers[source]["state"]
+        state = (
+            ("external-required" if study_recorders(protocol) else "unavailable")
+            if in_studygaze
+            else producers[source]["state"]
+        )
+        result["producer"] = "studygaze" if in_studygaze else source
         issues = {}
 
         def issue(code, message, sid=None, records=issues):
@@ -263,14 +354,17 @@ def check_outcome_capture(
             if sid is not None:
                 entry["sessions"].add(sid)
 
-        configured = producers[source]["state"] in {"enabled", "external-required"}
+        configured = state in {"enabled", "external-required"}
         if not configured:
-            issue("producer-config", "The required producer is absent or disabled.")
+            issue(
+                "producer-config",
+                "The recorder this measure needs is turned off or not set up.",
+            )
         coverage = {c: set() for c in conditions}
         for sid, unit in sorted(groups.items()):
             problem = _unit_problem(unit, protocol, source)
             if not sid:
-                problem = ("identity", "Events lack a session identity.")
+                problem = ("identity", "Some events aren’t linked to a session.")
             if problem:
                 issue(*problem, sid)
                 continue
@@ -284,10 +378,25 @@ def check_outcome_capture(
                     or (r.get("payload") or {}).get("instrumentId") == survey["id"]
                 )
             ]
+            if survey and survey.get("answeredBy"):
+                # Every correction holds all results again, so the last one counts.
+                last = max(candidates, key=lambda r: r.get("seq") or 0, default={})
+                entered = answered(survey, last.get("payload") or {}) or {}
+                if not any(f.split(".")[-1] in entered for f in measure["fields"]):
+                    if survey["answeredBy"] == "gaze":
+                        issue("no-area", "There is no such area, or no gaze.", sid)
+                    else:
+                        issue("not-entered", "You haven’t entered it yet.", sid)
+                    continue
+                candidates = [last]
+            here = unit[0].get("condition"), unit[0].get("taskId")
+            if not candidates and survey and not is_asked(survey, *here):
+                result["checkedUnits"] -= 1
+                continue
             if not candidates:
                 issue(
                     "missing-input",
-                    "No event from the required instrument was observed.",
+                    "Nothing this measure needs was recorded.",
                     sid,
                 )
                 continue
@@ -299,40 +408,52 @@ def check_outcome_capture(
                     failures.append(problem)
                 else:
                     valid.append(row)
-            # Failed intermediate test runs are expected before a first green.
+            # Failed intermediate test runs are expected before the tests first pass.
             for problem in failures:
                 if problem[0] != "no-passing-run" or not valid:
                     issue(*problem, sid)
             if valid and configured:
                 result["observedUnits"] += 1
                 row = valid[0]
-                coverage[row["condition"]].add(row["participantId"])
-                if len(result["evidence"]) < 5:
-                    result["evidence"].append(
-                        {
-                            k: row.get(k)
-                            for k in ("sessionId", "source", "seq", "schemaVersion")
-                        }
+                summed = next((r for r in unit if r.get("source") == "metrics"), row)
+                looked = survey and survey.get("answeredBy") == "gaze"
+                if (looked or _from_gaze(measure)) and _poor_gaze(summed["payload"]):
+                    issue(
+                        "gaze-quality",
+                        "Gaze data loss or accuracy was outside the limits the session "
+                        "was recorded with.",
+                        sid,
                     )
-        result["participantsByCondition"] = {c: len(ids) for c, ids in coverage.items()}
-        if groups and any(not ids for ids in coverage.values()):
+                coverage[row["condition"]].add(row["participantId"])
+        # Each says only what the ones before it don't already explain.
+        everywhere = all(coverage.values())
+        if result["observedUnits"] and not everywhere:
             issue(
                 "condition-coverage",
-                "At least one declared condition has no observed outcome inputs.",
+                "At least one condition has no recorded data for this measure yet.",
             )
-        if len(conditions) == 2:
-            overlap = len(set.intersection(*coverage.values()))
+        if len(conditions) >= 2:
+            people = Counter(chain.from_iterable(coverage.values()))
+            each = max(map(len, arms(protocol).values()))
+            overlap = sum(met == each for met in people.values())
             if protocol.get("participants", {}).get("design") == "within-subjects":
                 result["pairedParticipants"] = overlap
-                if groups and not overlap:
+                if groups and everywhere and not overlap:
                     issue(
                         "pair-coverage",
-                        "No participant has observed inputs in both conditions.",
+                        (
+                            "No participant has data for this measure in "
+                            f"{'both' if each == 2 else 'all'} "
+                            "conditions yet."
+                        ),
                     )
-            elif overlap:
+            elif any(met > 1 for met in people.values()):
                 issue(
                     "independence",
-                    "A participant appears in both between-subjects conditions.",
+                    (
+                        "A participant has data in more than one group, though each "
+                        "should be in one."
+                    ),
                 )
         result["issues"] = [
             {k: v for k, v in entry.items() if k != "sessions"}
@@ -350,41 +471,51 @@ def check_outcome_capture(
             else "missing"
             if not result["observedUnits"]
             else "incomplete"
-            if result["observedUnits"] < len(groups)
+            if result["observedUnits"] < result["checkedUnits"]
             else "review"
             if issues
             else "observed"
         )
         results.append(result)
-    return {
-        "reportVersion": 1,
-        "protocolHash": content_hash(protocol),
-        "dataHash": content_hash(rows),
-        "captureConfigVersion": capture_config_version(protocol),
-        "synthetic": bool(include_synthetic and synthetic),
-        "scope": "Observed sessions, including pilots. Records are unchanged.",
-        "sessionUnits": len(groups),
-        "outcomes": results,
-        "summary": dict(Counter(r["status"] for r in results)),
-        "limitations": list(LIMITATIONS),
-    }
+    return {"outcomes": results}
 
 
 _ACTIONS = {
-    "producer-config": "Configure and run this producer, then check again.",
-    "identity": "Check session attribution against the protocol.",
-    "integrity": "Inspect the flags and resolve capture failures.",
-    "excluded": "Review the recorded exclusion; this report does not reverse it.",
-    "sequence": "Recover missing events or investigate producer sequence identity.",
-    "missing-input": "Run the declared instrument in a rehearsal and verify delivery.",
-    "schema": "Use a supported event schema and review ingestion flags.",
-    "survey-version": "Use the declared version and hash; retain the response.",
-    "survey-response": "Check completion, scales, and the response mapping.",
-    "survey-score": "Review the declared scoring rule and required responses.",
-    "test-result": "Verify the harness ran tests and reported counts.",
-    "no-passing-run": "Retain non-completion; review censoring, not zero time.",
-    "first-green": "Emit firstGreenMs in milliseconds on a passing run.",
-    "condition-coverage": "Rehearse every condition; retain missing measurements.",
-    "pair-coverage": "Check each participant across both conditions.",
-    "independence": "Review assignment and participant independence.",
+    "producer-config": ("Turn it on in Run, for new links."),
+    "identity": "Check which participant, condition and task each session belongs to.",
+    "integrity": "Open the session to see it.",
+    "excluded": "Include it in Run to count it.",
+    "sequence": "Review the session before you count it.",
+    "duplicate": "Review the session before you count it.",
+    "missing-input": "Rehearse a session and check that it arrives.",
+    "not-entered": (
+        "Enter it beside the session’s video in StudyGaze, then import the study’s "
+        "sessions again."
+    ),
+    "no-area": (
+        "Draw the area under this name in StudyGaze, then import the study’s sessions "
+        "again."
+    ),
+    "schema": "Update the recorder before the next session.",
+    "survey-version": (
+        "Use the survey version in the protocol. Keep the answers you have."
+    ),
+    "survey-response": (
+        "Check that the survey was completed and its answers match its items."
+    ),
+    "survey-score": "Check the survey’s scoring rule and which answers it needs.",
+    "test-result": ("Check that the tests run and report how many passed."),
+    "no-passing-run": ("Keep the session. Its time stays missing, not zero."),
+    "first-green": "Check that the test runner records it.",
+    "gaze-fixations": (
+        "Choose Detect Fixations for the session in StudyGaze, export it again and "
+        "import the new file."
+    ),
+    "gaze-value": "Keep the session. Its value stays missing, not zero.",
+    "gaze-quality": (
+        "Look at the session in StudyGaze, then decide in Run whether to include it."
+    ),
+    "condition-coverage": "Rehearse every condition before you start.",
+    "pair-coverage": "Check that each participant takes part in every condition.",
+    "independence": "Check how participants came into their groups.",
 }

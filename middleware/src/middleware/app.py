@@ -1,40 +1,40 @@
-"""FastAPI ingestion service (FR-ING-1..6)."""
+"""FastAPI ingestion service."""
 
 import json
 import logging
-import math
-import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from functools import wraps
 from hashlib import sha256
-from pathlib import Path
+from uuid import uuid4
 
 from fastapi import (
+    Depends,
     FastAPI,
     Header,
+    HTTPException,
     Request,
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (
     FileResponse,
+    RedirectResponse,
     Response,
 )
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from protocol.capture import (
     privacy_policy,
 )
-from sqlalchemy import func, or_, select, union
+from sqlalchemy import func, or_, select, true, union
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
 from middleware import (
     auth,
-    authz,
-    compiler,
-    corpus_importer,
-    corpus_refresh,
-    corpus_screen,
+    literature,
+    preferences,
 )
 from middleware.db import (
     ConversationTurn,
@@ -46,15 +46,17 @@ from middleware.db import (
     SessionAnnotation,
     SessionBlock,
     SessionOpen,
+    Study,
     make_session_factory,
 )
 from middleware.evidence_routes import register_routes as register_evidence_routes
+from middleware.example_study import is_example_study
 from middleware.route_helpers import (
     Clock,
     _capture_payload,
     _ensure_study_row,
     _ProtocolCheck,
-    draft_base_yaml,
+    is_expired,
 )
 from middleware.route_helpers import (
     _slug_from_text as _slug_from_text,
@@ -68,54 +70,42 @@ from middleware.routes import (
     library,
     meta,
     participants,
-    projects,
     studies,
     study_data,
+)
+from middleware.routes import (
+    preferences as preference_routes,
 )
 from middleware.routes.deps import ApiDeps
 from middleware.settings import Settings
 
 log = logging.getLogger(__name__)
 
-_REFRESH_OFF = {"0", "off", "false", "no"}
-# Each refresh makes many paced Semantic Scholar and arXiv requests; more often
-# than hourly would be near-continuous traffic for papers that rarely change.
-_REFRESH_MIN_HOURS = 1.0
+GUIDE_ON_GITHUB = "https://github.com/idreesshaikh/StudyLoop/blob/main/docs"
 
 
-def _refresh_interval_hours(raw: str, *, default: float | None) -> float | None:
-    """
-    ``MIDDLEWARE_REFRESH_INTERVAL_H`` as hours between corpus refreshes, or None for
-    no scheduler. Unset means ``default`` (24 h when the server bootstraps the
-    corpus, off for disposable test databases); ``0``/``off`` disables it.
-    """
-    value = raw.strip()
-    if not value:
-        return default
-    if value.lower() in _REFRESH_OFF:
-        log.warning("MIDDLEWARE_REFRESH_INTERVAL_H=%r: scheduled refresh is off", raw)
-        return None
-    try:
-        hours = float(value)
-        if not math.isfinite(hours) or hours <= 0:
-            raise ValueError("must be a positive number of hours")
-    except ValueError as exc:
-        log.warning("MIDDLEWARE_REFRESH_INTERVAL_H=%r ignored: %s", raw, exc)
-        return default
-    if hours < _REFRESH_MIN_HOURS:
-        log.warning(
-            "MIDDLEWARE_REFRESH_INTERVAL_H=%r is below the %g h minimum; using %g h",
-            raw,
-            _REFRESH_MIN_HOURS,
-            _REFRESH_MIN_HOURS,
-        )
-        return _REFRESH_MIN_HOURS
-    return hours
+class _SavingRoute(APIRoute):
+    """Saves what a request changed before its thread is given back.
+
+    FastAPI checks the answer in another thread before it closes the session.
+    SQLite has one writer at a time: once every thread waited for that writer,
+    none was left to finish it, and all of them failed after 30 seconds."""
+
+    def __init__(self, path: str, endpoint, **options) -> None:
+        @wraps(endpoint)
+        def saving(**values):
+            answer = endpoint(**values)
+            if isinstance(session := values.get("s"), Session):
+                session.commit()
+            return answer
+
+        super().__init__(path, saving, **options)
 
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
     clock = clock or (lambda: datetime.now(UTC))
+    preferences.load(settings.preferences)
     web_index = settings.spa_dist / "index.html"
     if not web_index.is_file() and settings.spa_required:
         raise FileNotFoundError(
@@ -165,52 +155,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             _ensure_study_row(s, check.study_id, protocol_doc)
             s.commit()
 
-    # The repository ships the full corpus, so a fresh local database should not
-    # silently degrade every grounded template into "seen in 0 papers". Import it in
-    # a daemon thread so the health endpoint and the shell become usable immediately.
-    # Test databases stay hermetic; operators can force either behavior explicitly.
-    bootstrap_override = os.environ.get("MIDDLEWARE_CORPUS_BOOTSTRAP")
-    default_db = settings.db_path is not None and (
-        Path(settings.db_path).name == "middleware.sqlite3"
-    )
-    should_bootstrap = (
-        bootstrap_override.lower() not in {"0", "false", "no"}
-        if bootstrap_override is not None
-        else bool(settings.database_url or default_db)
-    )
-    if should_bootstrap:
-        corpus_importer.start_background_import(settings.db_url, session_factory)
-
-    hours = _refresh_interval_hours(
-        os.environ.get("MIDDLEWARE_REFRESH_INTERVAL_H", ""),
-        default=corpus_refresh.DEFAULT_INTERVAL_HOURS if should_bootstrap else None,
-    )
-    queries = os.environ.get("MIDDLEWARE_REFRESH_QUERIES", "").strip()
-
-    def refresh_due_in() -> float:
-        # A refresh during the bootstrap import would take the shipped papers it
-        # has not seen yet for new ones (and screening could promote them over the
-        # imported rows), so the first run waits for the import to finish.
-        with session_factory() as s:
-            if corpus_importer.corpus_status_for_session(s)["state"] == "loading":
-                return 60.0
-        return corpus_refresh.seconds_until_due(
-            session_factory, interval_s=hours * 3600.0
-        )
-
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         stop = None
-        if hours is not None:
-            # Screen only new candidates. Re-triaging existing papers stays an
-            # explicit operation because it changes what search can find.
-            _, stop = corpus_refresh.start_scheduler(
-                interval_hours=hours,
-                run=lambda: corpus_screen.scheduled_refresh(
-                    session_factory, config_path=Path(queries) if queries else None
-                ),
-                due_in=refresh_due_in,
-            )
+        if settings.library:
+            stop = literature.keep_current(session_factory)
         try:
             yield
         finally:
@@ -220,6 +169,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app = FastAPI(
         title="Study ingestion middleware", version="0.1.0", lifespan=lifespan
     )
+    app.router.route_class = _SavingRoute
+    # Tells this server from one that had the same address before.
+    app.state.instance = uuid4().hex
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, exc: RequestValidationError):
@@ -235,7 +187,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             media_type="application/json",
         )
 
-    def db() -> Session:
+    def open_session() -> Session:
         session = session_factory()
         try:
             yield session
@@ -243,21 +195,26 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         finally:
             session.close()
 
+    db = Depends(open_session, scope="function")
+
     def now() -> str:
         return clock().isoformat(timespec="milliseconds")
 
-    verify_view_auth = auth.verifier_from_settings(settings)
+    verify = auth.verifier_from_settings(settings)
 
-    def view_auth(authorization: str = Header(default="")) -> None:
-        verify_view_auth(authorization)
+    def researcher(authorization: str = Header(default="")) -> None:
+        verify(authorization)
 
-    authz_dep = authz.build_authz(
-        session_factory, verify_view_auth, loaded_study_id=lambda: check.study_id
-    )
-    require_project_for_study = authz_dep["require_project_for_study"]
-    resolve_identity = authz_dep["resolve_identity"]
+    def study_access(study_id: str, authorization: str = Header(default="")) -> None:
+        verify(authorization)
+        s = session_factory()
+        try:
+            if s.scalar(select(Study.id).where(Study.id == study_id)) is None:
+                raise HTTPException(404, studies.STUDY_GONE)
+        finally:
+            s.close()
 
-    def _session_scope(study_id: str, include_synthetic: bool = False):
+    def _session_scope(study_id: str):
         """
         A predicate for "this session_id belongs to this study".
 
@@ -267,6 +224,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         returned every session in the database for whichever study was asked  -
         one project's Data tab listing another's participants. Shared by both
         readers so they cannot drift apart again.
+
+        Simulated sessions are the example study's alone: no other study's
+        reads, estimates or exports ever contain one.
         """
         scoped = union(
             select(SessionOpen.session_id).where(SessionOpen.study_id == study_id),
@@ -287,17 +247,22 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         def in_this_study(column):
             here = column.in_(scoped)
             predicate = or_(here, column.notin_(mapped)) if adopt_unattributed else here
-            return (
-                predicate if include_synthetic else predicate & column.notin_(synthetic)
-            )
+            if is_example_study(study_id):
+                return predicate
+            return predicate & column.notin_(synthetic)
 
         return in_this_study
 
     def _joined_rows(
-        s: Session, study_id: str, include_synthetic: bool = False
+        s: Session,
+        study_id: str,
+        types: list[str] | None = None,
     ) -> list[dict]:
-        """Join events and metrics belonging to this study, for every export."""
-        in_this_study = _session_scope(study_id, include_synthetic)
+        """Join events and metrics belonging to this study, for every export.
+
+        ``types`` leaves out the events of any other type; metrics always come.
+        """
+        in_this_study = _session_scope(study_id)
         raw_code = privacy_policy(_resolve_study_protocol(s, study_id) or {})["rawCode"]
         rows = [
             {
@@ -313,7 +278,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 "flags": e.flags,
                 "payload": _capture_payload(e.payload, raw_code),
             }
-            for e in s.scalars(select(Event).where(in_this_study(Event.session_id)))
+            # Columns, not objects: a large study has hundreds of thousands of events.
+            for e in s.execute(
+                select(*Event.__table__.columns).where(
+                    in_this_study(Event.session_id),
+                    Event.type.in_(types) if types else true(),
+                )
+            )
         ] + [
             {
                 "source": "metrics",
@@ -365,17 +336,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )
             if row is None or row.revoked_at:
                 return None
-            try:
-                if datetime.fromisoformat(row.expires_at) < clock():
-                    return None
-            except (ValueError, TypeError):
-                pass
+            # A session credential is minted at pairing and stays valid for that
+            # participant's sessions, even a long one that crosses the link's
+            # 30-day recruitment expiry. Expiry only retires unredeemed links.
+            if row.redeemed_at is None and is_expired(row.expires_at, clock()):
+                return None
             return row
-        except Exception:  # noqa: BLE001 - never 500 an ingest batch (NFR-1)
+        except Exception:  # noqa: BLE001 - never 500 an ingest batch
             # A DB/infra error here (SQLite lock, I/O error, any SQLAlchemy error) must
             # never surface as a 500 that drops the whole ingest batch - degrade to the
-            # already-correct "bearer present but unresolved" path (Task A7, NFR-1/
-            # FR-ING-6).
+            # already-correct "bearer present but unresolved" path.
             return None
 
     def _conversation_seq(s: Session, study_id: str) -> int:
@@ -416,56 +386,61 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         web_index=web_index,
         web_hash=web_hash,
         db=db,
+        streaming_db=Depends(open_session),
         now=now,
         resolve_credential=resolve_credential,
         session_scope=_session_scope,
-        authz=authz_dep,
-        view_auth=view_auth,
+        researcher=Depends(researcher),
+        study=Depends(study_access),
         resolve_study_protocol=_resolve_study_protocol,
         joined_rows=_joined_rows,
         conversation_moves=_conversation_moves,
         clock=clock,
         export_elicitation=lambda *args, **kwargs: export_elicitation(*args, **kwargs),
         conversation_seq=_conversation_seq,
-        adopt_corpus_paper=lambda *args, **kwargs: _adopt_corpus_paper(*args, **kwargs),
     )
 
     ingest.register(app, deps)
 
     study_data.register(app, deps)
 
-    _adopt_corpus_paper = library.register(app, deps, refresh_hours=hours)
+    library.register(app, deps)
 
     meta.register(app, deps)
+
+    preference_routes.register(app, deps)
 
     export_elicitation = conversation.register(app, deps)
 
     studies.register(app, deps)
 
-    projects.register(app, deps)
-
     participants.register(app, deps)
 
-    def evidence_draft(s, study_id):
-        return compiler.compile_moves(
-            _conversation_moves(s, study_id),
-            base_yaml=draft_base_yaml(s, study_id),
-        ).draft
-
     register_evidence_routes(
-        app, db, require_project_for_study, now, _conversation_seq, evidence_draft
+        app, db, deps.study, now, _conversation_seq, _conversation_moves
     )
     from middleware.planner_routes import register_routes as register_planner_routes
 
     register_planner_routes(
         app,
         db,
-        require_project_for_study,
+        deps.study,
         _resolve_study_protocol,
         _joined_rows,
         now,
-        resolve_identity,
     )
+
+    if (settings.guide_dist / "index.html").is_file():
+        guide = StaticFiles(directory=settings.guide_dist, html=True)
+        app.mount("/guide", guide, name="guide")
+    else:
+
+        @app.get("/guide/{page:path}", include_in_schema=False)
+        def guide_on_github(page: str) -> Response:
+            """The same page of the guide, where it can be read without building it."""
+            name = page.strip("/")
+            name = {"": "index", "platform": "platform/index"}.get(name, name)
+            return RedirectResponse(f"{GUIDE_ON_GITHUB}/{name}.md")
 
     dist = settings.spa_dist
     index_html = dist / "index.html"
@@ -481,13 +456,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         for client_route in (
             "/",
             "/home",
-            "/start",
-            "/settings",
             "/repertoire",
+            "/settings",
             "/signin",
             "/studies/{study_id}",
-            "/p/{rest:path}",
-            "/invitations/{rest:path}",
         ):
             app.get(client_route, include_in_schema=False)(_shell)
 

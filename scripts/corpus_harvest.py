@@ -13,10 +13,10 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 
-from middleware.corpus_scoring import (
+from corpus_scoring import (
     RECOGNIZED_VENUES as RECOGNIZED_VENUES,
 )
-from middleware.corpus_scoring import (
+from corpus_scoring import (
     is_recognized_venue,
     quality_gate,
     score,
@@ -223,7 +223,7 @@ def main() -> int:
     ap.add_argument(
         "--verify",
         action="store_true",
-        help="verify the existing corpus-index.json against the live API (F8.1)",
+        help="verify the existing corpus-index.json against the live API",
     )
     ap.add_argument(
         "--propose-tier-a",
@@ -315,7 +315,7 @@ def main() -> int:
 
     index = {
         "generatedAt": date.today().isoformat(),
-        "pipeline": "scripts/corpus_harvest.py (FR-LIT-8; D8/D36)",
+        "pipeline": "scripts/corpus_harvest.py",
         "tierA": {
             "count": tier_a_count,
             "arxivResolvable": len(seeds),

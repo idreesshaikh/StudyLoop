@@ -39,7 +39,7 @@ parameters:
     type: int
     default: 60
     min: 15
-    max: 180
+    max: 1440
   taskDescription:
     type: string
     default: Development task completed under one condition

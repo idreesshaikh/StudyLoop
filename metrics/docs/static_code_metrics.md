@@ -31,6 +31,3 @@ Run it from the repository root:
 uv run python metrics/src/main.py <workspace> --out results/metrics
 uv run pytest metrics
 ```
-
-The files in `metrics/corpus/` are deliberately small, imperfect test
-specimens. Changing them changes the expected measurements.

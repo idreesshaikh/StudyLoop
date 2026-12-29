@@ -6,10 +6,10 @@ from threading import Barrier
 import middleware.db as db_mod
 from middleware.db import (
     Base,
+    _add_column,
     _all_tables_present,
     _create_schema,
     _is_concurrent_create_race,
-    _migrate_conversation_questions,
 )
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
@@ -80,7 +80,7 @@ def test_existing_conversation_questions_schema_upgrades_concurrently(tmp_path):
 
     def upgrade():
         ready.wait()
-        _migrate_conversation_questions(engine)
+        _add_column(engine, "conversation_turns", "questions", "JSON")
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(upgrade) for _ in range(workers)]

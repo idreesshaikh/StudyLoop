@@ -1,26 +1,40 @@
 """Ingest API routes."""
 
+import itertools
 import logging
 from collections import defaultdict
-from hashlib import sha256
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from hashlib import file_digest
+from typing import BinaryIO
 
 from fastapi import (
-    Depends,
     FastAPI,
-    Form,
     Header,
     HTTPException,
+    Response,
     UploadFile,
 )
+from protocol.assignment import sessions_given
+from protocol.errors import ProtocolError
+from protocol.versioning import content_hash
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from middleware import auth
 from middleware.db import (
+    EnrollmentToken,
     Event,
-    MetricRow,
     SessionBlock,
     SessionOpen,
-    StoredFile,
+    StudyAuditRecord,
+)
+from middleware.example_study import is_example_study
+from middleware.ingest_core import (
+    ensure_session_block,
+    ensure_session_opens,
+    store_events,
 )
 from middleware.route_helpers import (
     DEFAULT_SOURCE,
@@ -31,11 +45,139 @@ from middleware.route_helpers import (
 from middleware.routes.deps import ApiDeps
 from middleware.schemas import (
     EventBatch,
-    SessionStartIn,
     StudyEventIn,
 )
+from middleware.studygaze_import import ROWS_PER_INSERT, add_export, read_export
 
 log = logging.getLogger("middleware.app")
+
+
+def _event_row(
+    deps: ApiDeps,
+    e: StudyEventIn,
+    block: SessionBlock | None,
+    participant: str,
+    condition: str,
+    batch_source: str,
+    extra_flags: list[str],
+    received: str,
+) -> dict:
+    """One event as stored, with the problems the server noticed."""
+    flags = deps.check.flags_for(participant, condition, e.v) + extra_flags
+    if block and e.taskId != block.task_id:
+        flags.append("task-mismatch")
+    return {
+        "session_id": e.sessionId,
+        "source": canonical_source(e.source or batch_source or DEFAULT_SOURCE),
+        "seq": e.seq,
+        "participant_id": participant,
+        "condition": condition,
+        # Server-stamped from the session's block, never taken from the
+        # client: what the participant was asked to do is the study's fact,
+        # not the editor's claim.
+        "task_id": block.task_id if block else "",
+        "v": e.v,
+        "ts": e.ts,
+        # Keep the legacy non-null database sentinel internal;
+        # API serialization omits it when no clock was supplied.
+        "mono": e.mono if e.mono is not None else -1,
+        "type": e.type,
+        "payload": e.payload,
+        "flags": flags,
+        "received_at": received,
+    }
+
+
+MAX_RECORDING_BYTES = 50 * 1024 * 1024
+RECORDING_IMPORT = "recording-import"
+NOT_A_RECORDING = (
+    "This file isn’t a session recording. Choose what Export for StudyLoop… in "
+    "StudyGaze saved, or the .jsonl file from the participant’s study data folder."
+)
+NOT_IN_THIS_STUDY = "This recording belongs to a session that isn’t in this study."
+OTHER_STUDY_EXPORT = (
+    "This StudyGaze export isn’t from this study. Record in a study that was set up in "
+    "StudyGaze with the study file from this study’s Export menu."
+)
+
+
+def _recorded_events(file: BinaryIO) -> Iterator[StudyEventIn | None]:
+    """A recording's events in order, with None for a line that can't be read.
+
+    A crash can leave a torn line anywhere in the file, so one bad line never
+    costs the rest. Lines end at a newline only: text a participant typed may
+    hold the other characters Python counts as line ends."""
+    file.seek(0)
+    for number, raw in enumerate(file):
+        line = raw.decode("utf-8-sig" if number == 0 else "utf-8", errors="replace")
+        if not line.strip():
+            continue
+        try:
+            event = StudyEventIn.model_validate_json(line)
+        except ValidationError:
+            yield None
+            continue
+        storable = 0 <= event.seq < 2**31 and -(2**31) <= event.v < 2**31
+        yield event if event.sessionId and event.type and storable else None
+
+
+@dataclass
+class _Recording:
+    """What a whole recording says about its session."""
+
+    events: int = 0
+    unreadable: int = 0
+    sessions: set[str] = field(default_factory=set)
+    participants: set[str] = field(default_factory=set)
+    conditions: set[str] = field(default_factory=set)
+    tasks: set[str] = field(default_factory=set)
+    protocols: set[str] = field(default_factory=set)
+    started_at: str = ""
+
+
+def _read_recording(file: BinaryIO) -> _Recording:
+    seen = _Recording()
+    for e in _recorded_events(file):
+        if e is None:
+            seen.unreadable += 1
+            continue
+        seen.events += 1
+        seen.sessions.add(e.sessionId)
+        seen.participants |= {e.participantId} - {""}
+        seen.conditions |= {e.condition} - {""}
+        seen.tasks |= {e.taskId} - {""}
+        if e.ts and (not seen.started_at or e.ts < seen.started_at):
+            seen.started_at = e.ts
+        if e.type == "environment_snapshot":
+            provenance = e.payload.get("provenance")
+            if isinstance(provenance, dict) and provenance.get("protocolHash"):
+                seen.protocols.add(str(provenance["protocolHash"]))
+    return seen
+
+
+def import_times(study_id: str):
+    """When this study's recordings were imported.
+
+    Imported events were received at one of these times. They say when a
+    researcher added a file, not that a participant is sending data."""
+    return select(StudyAuditRecord.created_at).where(
+        StudyAuditRecord.study_id == study_id,
+        StudyAuditRecord.kind == RECORDING_IMPORT,
+    )
+
+
+def _of_someone_deleted(s: Session, authorization: str) -> bool:
+    """Whether a recording comes from someone whose data was deleted. It is taken and
+    thrown away, so that StudyCode stops sending it."""
+    credential = authorization.removeprefix("Bearer ").strip()
+    erased = select(EnrollmentToken.erased_at).where(
+        EnrollmentToken.credential == credential
+    )
+    return bool(credential) and s.scalar(erased) is not None
+
+
+def _thrown_away(received: int) -> dict:
+    return {"received": received, "inserted": 0, "duplicates": 0, "flagged": 0}
 
 
 def register(app: FastAPI, deps: ApiDeps):
@@ -43,12 +185,14 @@ def register(app: FastAPI, deps: ApiDeps):
     def ingest_events(
         batch: EventBatch | list[StudyEventIn],
         authorization: str = Header(default=""),
-        s: Session = Depends(deps.db),
+        s: Session = deps.db,
     ) -> dict:
         events = batch if isinstance(batch, list) else batch.events
         batch_source = "" if isinstance(batch, list) else batch.source
         received = deps.now()
         cred_row = deps.resolve_credential(s, authorization)
+        if cred_row is None and _of_someone_deleted(s, authorization):
+            return _thrown_away(len(events))
         bearer_present = authorization.startswith("Bearer ")
         flagged = 0
         rows = []
@@ -82,20 +226,14 @@ def register(app: FastAPI, deps: ApiDeps):
                     raise HTTPException(403, "session belongs to another study")
                 if block and block.participant_id != cred_row.participant_id:
                     raise HTTPException(403, "session belongs to another participant")
+        new_sessions: set[str] = set()
         for e in events:
             pid, cond = e.participantId, e.condition
             block = blocks.get(e.sessionId)
             extra_flags: list[str] = []
             if cred_row is not None:
                 if e.sessionId not in open_sessions:
-                    opened = SessionOpen(
-                        session_id=e.sessionId,
-                        study_id=cred_row.study_id,
-                        protocol_version=1,
-                        opened_at=received,
-                    )
-                    s.add(opened)
-                    open_sessions[e.sessionId] = opened
+                    new_sessions.add(e.sessionId)
                 expected = block.condition if block else cred_row.condition
                 if (e.participantId and e.participantId != cred_row.participant_id) or (
                     e.condition and e.condition != expected
@@ -104,34 +242,13 @@ def register(app: FastAPI, deps: ApiDeps):
                 pid, cond = cred_row.participant_id, expected
             elif bearer_present:
                 extra_flags.append("unauthenticated")
-            flags = deps.check.flags_for(pid, cond, e.v) + extra_flags
-            if block and e.taskId != block.task_id:
-                flags.append("task-mismatch")
-            flagged += bool(flags)
-            rows.append(
-                {
-                    "session_id": e.sessionId,
-                    "source": canonical_source(
-                        e.source or batch_source or DEFAULT_SOURCE
-                    ),
-                    "seq": e.seq,
-                    "participant_id": pid,
-                    "condition": cond,
-                    # Server-stamped from the session's block, never taken from the
-                    # client: what the participant was asked to do is the study's fact,
-                    # not the editor's claim.
-                    "task_id": block.task_id if block else "",
-                    "v": e.v,
-                    "ts": e.ts,
-                    "mono": e.mono,
-                    "type": e.type,
-                    "payload": e.payload,
-                    "flags": flags,
-                    "received_at": received,
-                }
+            row = _event_row(
+                deps, e, block, pid, cond, batch_source, extra_flags, received
             )
-        from middleware.ingest_core import store_events
-
+            flagged += bool(row["flags"])
+            rows.append(row)
+        if cred_row is not None and new_sessions:
+            ensure_session_opens(s, new_sessions, cred_row.study_id, received)
         inserted = store_events(s, rows, received)
         if flagged:
             log.warning(
@@ -147,16 +264,211 @@ def register(app: FastAPI, deps: ApiDeps):
             "flagged": flagged,
         }
 
+    @app.post("/studies/{study_id}/recordings", dependencies=[deps.study])
+    def import_recording(
+        study_id: str,
+        file: UploadFile,
+        s: Session = deps.db,
+    ) -> dict:
+        """Add a participant's own recording, or the sessions StudyGaze exported.
+
+        StudyCode writes every event to a local file before sending it, so its file
+        fills in what never arrived. StudyGaze's sessions reach StudyLoop only this
+        way. What the server already has is kept, so importing twice is safe."""
+        if is_example_study(study_id):
+            raise HTTPException(
+                409, "The example study is synthetic, so recordings can’t be added."
+            )
+        if (file.size or 0) > MAX_RECORDING_BYTES:
+            raise HTTPException(413, "This file is larger than 50 MB.")
+        seen = _read_recording(file.file)
+        if not seen.events:
+            if export := read_export(file.file):
+                return _import_export(s, study_id, export, file.file)
+            raise HTTPException(422, NOT_A_RECORDING)
+        if len(seen.sessions) > 1:
+            raise HTTPException(
+                422, "This file holds more than one session. Import one at a time."
+            )
+        (session_id,) = seen.sessions
+        received = deps.now()
+        block = s.get(SessionBlock, session_id)
+        opened = s.get(SessionOpen, session_id)
+        owner = (block or opened).study_id if block or opened else None
+        stored = s.execute(
+            select(Event.participant_id, Event.condition)
+            .where(Event.session_id == session_id)
+            .order_by(Event.id)
+            .limit(1)
+        ).first()
+        if stored and owner is None:
+            # Stored without a study: only the study this server was started
+            # for lists such sessions, so only it may add to them.
+            owner = deps.check.study_id or ""
+        if owner not in (None, study_id):
+            raise HTTPException(422, NOT_IN_THIS_STUDY)
+        if block:
+            participant, condition = block.participant_id, block.condition
+        elif stored:
+            # One session keeps one condition. The link's own moves on with
+            # each later session of a within-subjects study.
+            participant, condition = stored
+        else:
+            participant, condition, block = _claim_session(
+                s, study_id, session_id, seen
+            )
+        if seen.participants - {participant}:
+            raise HTTPException(422, NOT_IN_THIS_STUDY)
+        if opened is None:
+            ensure_session_opens(s, {session_id}, study_id, received)
+        rows = (
+            _event_row(
+                deps,
+                e,
+                block,
+                participant,
+                condition or e.condition,
+                "",
+                ["credential-mismatch"]
+                if condition and e.condition and e.condition != condition
+                else [],
+                received,
+            )
+            for e in _recorded_events(file.file)
+            if e is not None
+        )
+        added = 0
+        while part := list(itertools.islice(rows, ROWS_PER_INSERT)):
+            added += store_events(s, part, received)
+        file.file.seek(0)
+        s.add(
+            StudyAuditRecord(
+                study_id=study_id,
+                kind=RECORDING_IMPORT,
+                record={
+                    "sessionId": session_id,
+                    "sha256": file_digest(file.file, "sha256").hexdigest(),
+                    "events": seen.events,
+                    "added": added,
+                    "unreadableLines": seen.unreadable,
+                },
+                recorded_by=auth.RESEARCHER,
+                created_at=received,
+            )
+        )
+        s.commit()
+        return {
+            "kind": "studycode",
+            "sessionId": session_id,
+            "participantId": participant,
+            "added": added,
+            "alreadyHere": seen.events - added,
+            "unreadableLines": seen.unreadable,
+        }
+
+    def _import_export(s: Session, study_id: str, export: dict, file: BinaryIO) -> dict:
+        # Every study has a P01-S01, so only the study's own ID says whose it is.
+        if export.get("studyId") != study_id:
+            raise HTTPException(422, OTHER_STUDY_EXPORT)
+        received = deps.now()
+        protocol = deps.resolve_study_protocol(s, study_id) or {}
+        done = add_export(s, study_id, protocol, export["rows"], received)
+        if not any(done[state] for state in ("added", "updated", "alreadyHere")):
+            first = next(iter(done["leftOut"]), None)
+            raise HTTPException(
+                422,
+                f"{first['session']} can’t be added. {first['reason']}"
+                if first
+                else "This StudyGaze export holds no sessions.",
+            )
+        file.seek(0)
+        s.add(
+            StudyAuditRecord(
+                study_id=study_id,
+                kind=RECORDING_IMPORT,
+                record={"sha256": file_digest(file, "sha256").hexdigest(), **done},
+                recorded_by=auth.RESEARCHER,
+                created_at=received,
+            )
+        )
+        s.commit()
+        return {"kind": "studygaze", **done}
+
+    def _claim_session(
+        s: Session, study_id: str, session_id: str, seen: _Recording
+    ) -> tuple[str, str, SessionBlock | None]:
+        """Whose session it was when the server has no record of it.
+
+        Every study has a P01, so the name alone proves nothing: the link must
+        have been used, under the protocol the recording names, for one of the
+        participant's own conditions."""
+        link = None
+        if len(seen.participants) == 1:
+            link = s.scalar(
+                select(EnrollmentToken)
+                .where(
+                    EnrollmentToken.study_id == study_id,
+                    EnrollmentToken.participant_id.in_(seen.participants),
+                    EnrollmentToken.redeemed_at.is_not(None),
+                )
+                .order_by(EnrollmentToken.created_at.desc())
+                .limit(1)
+            )
+        if link is None:
+            raise HTTPException(422, NOT_IN_THIS_STUDY)
+        if link.erased_at:
+            raise HTTPException(
+                422, f"{link.participant_id}’s data was deleted, so it stays out."
+            )
+        protocol = link.protocol_snapshot or deps.resolve_study_protocol(s, study_id)
+        try:
+            blocks = sessions_given(
+                protocol or {}, link.participant_index or 0, link.condition
+            )
+        except ProtocolError:
+            blocks = []
+        if (
+            link.protocol_snapshot
+            and seen.protocols - {content_hash(link.protocol_snapshot)}
+        ) or seen.conditions - ({b.condition for b in blocks} or {link.condition}):
+            raise HTTPException(422, NOT_IN_THIS_STUDY)
+        # A within-subjects participant works offline under the condition VS Code
+        # last had, which only the recording knows.
+        condition = next(iter(seen.conditions), link.condition)
+        # A task the protocol doesn't give this condition is flagged on each
+        # event, as live delivery does, rather than leaving the session unplaced.
+        ours = [b for b in blocks if b.condition == condition]
+        block = next(
+            (b for b in ours if seen.tasks <= {b.task_id}), next(iter(ours), None)
+        )
+        if block is None:
+            return link.participant_id, condition, None
+        # The session took up this place in the participant's order, so their
+        # next one gets the next.
+        recorded = ensure_session_block(
+            s,
+            session_id=session_id,
+            study_id=study_id,
+            participant_id=link.participant_id,
+            block_index=block.index,
+            task_id=block.task_id,
+            condition=block.condition,
+            assigned_at=seen.started_at or deps.now(),
+        )
+        return recorded.participant_id, recorded.condition, recorded
+
     @app.post("/ingest/metrics")
     def ingest_metrics(
         rows: list[dict],
         authorization: str = Header(default=""),
-        s: Session = Depends(deps.db),
+        s: Session = deps.db,
     ) -> dict:
-        from middleware.ingest_core import store_metric_rows
+        from middleware.ingest_core import ensure_session_opens, store_metric_rows
 
         received = deps.now()
         cred_row = deps.resolve_credential(s, authorization)
+        if cred_row is None and _of_someone_deleted(s, authorization):
+            return _thrown_away(len(rows))
         session_ids = {str(row.get("sessionId", "")) for row in rows}
         session_ids.discard("")
         blocks = {
@@ -188,6 +500,7 @@ def register(app: FastAPI, deps: ApiDeps):
         flagged = 0
         flags_by_row: list[list[str]] = []
         stored_rows = []
+        new_sessions: set[str] = set()
         for index, incoming in enumerate(rows):
             row = dict(incoming)
             version = row.get("schemaVersion", -1)
@@ -220,14 +533,7 @@ def register(app: FastAPI, deps: ApiDeps):
                     }
                 )
                 if session_id and session_id not in open_sessions:
-                    opened = SessionOpen(
-                        session_id=session_id,
-                        study_id=cred_row.study_id,
-                        protocol_version=1,
-                        opened_at=received,
-                    )
-                    s.add(opened)
-                    open_sessions[session_id] = opened
+                    new_sessions.add(session_id)
 
             flags = deps.check.flags_for(participant_id, condition, None) + extra_flags
             if not session_id:
@@ -256,6 +562,8 @@ def register(app: FastAPI, deps: ApiDeps):
             flagged += bool(flags)
             flags_by_row.append(flags)
             stored_rows.append(row)
+        if cred_row is not None and new_sessions:
+            ensure_session_opens(s, new_sessions, cred_row.study_id, received)
         inserted = store_metric_rows(s, stored_rows, received, flags_by_row)
         if flagged:
             log.warning(
@@ -268,152 +576,64 @@ def register(app: FastAPI, deps: ApiDeps):
             "flagged": flagged,
         }
 
-    @app.post("/ingest/files")
-    async def ingest_files(
-        file: UploadFile,
-        sessionId: str | None = Form(default=None),
-        participantId: str | None = Form(default=None),
-        studyId: str | None = Form(default=None),
-        s: Session = Depends(deps.db),
-    ) -> dict:
-        filename = file.filename or "unnamed"
-        if (
-            filename in {".", ".."}
-            or any(c in filename for c in ("/", "\\", "\x00"))
-            or len(filename.encode("utf-8")) > 200
-        ):
-            raise HTTPException(
-                400, "Use a filename without directory paths, up to 200 UTF-8 bytes."
-            )
-        content = await file.read()
-        digest = sha256(content).hexdigest()
-        existing = s.scalar(
-            select(StoredFile).where(
-                StoredFile.sha256 == digest,
-                StoredFile.filename == filename,
-                StoredFile.study_id == studyId,
-            )
-        )
-        if existing:
-            return {"id": existing.id, "sha256": digest, "duplicate": True}
-        deps.settings.files_dir.mkdir(parents=True, exist_ok=True)
-        stored = deps.settings.files_dir / f"{digest[:16]}-{filename}"
-        stored.write_bytes(content)
-        record = StoredFile(
-            filename=filename,
-            stored_path=str(stored),
-            content_type=file.content_type or "",
-            size=len(content),
-            sha256=digest,
-            session_id=sessionId,
-            participant_id=participantId,
-            study_id=studyId,
-            uploaded_at=deps.now(),
-        )
-        s.add(record)
-        s.flush()
-        return {"id": record.id, "sha256": digest, "duplicate": False}
-
-    @app.get(
-        "/studies/{study_id}/sessions",
-        dependencies=[Depends(deps.authz["require_project_for_study"]("view"))],
-    )
-    def list_sessions(
-        study_id: str, includeSynthetic: bool = False, s: Session = Depends(deps.db)
-    ) -> list[dict]:
-        in_this_study = deps.session_scope(study_id, includeSynthetic)
-
-        out = {}
-        event_rows = s.execute(
-            select(
-                Event.session_id,
-                Event.participant_id,
-                Event.condition,
-                Event.task_id,
-                func.count(),
-                func.min(Event.ts),
-                func.max(Event.ts),
-            )
-            .where(in_this_study(Event.session_id))
-            .group_by(
-                Event.session_id,
-                Event.participant_id,
-                Event.condition,
-                Event.task_id,
-            )
-        ).all()
-        for sid, pid, cond, task_id, n, first, last in event_rows:
-            out[sid] = {
-                "sessionId": sid,
-                "participantId": pid,
-                "condition": cond,
-                "taskId": task_id,
-                "events": n,
-                "metricRows": 0,
-                "firstTs": first,
-                "lastTs": last,
-            }
-        metric_rows = s.execute(
-            select(
-                MetricRow.session_id,
-                MetricRow.participant_id,
-                MetricRow.condition,
-                MetricRow.task_id,
-                func.count(),
-            )
-            .where(in_this_study(MetricRow.session_id))
-            .group_by(
-                MetricRow.session_id,
-                MetricRow.participant_id,
-                MetricRow.condition,
-                MetricRow.task_id,
-            )
-        ).all()
-        for sid, pid, cond, task_id, n in metric_rows:
-            entry = out.setdefault(
-                sid,
-                {
-                    "sessionId": sid,
-                    "participantId": pid,
-                    "condition": cond,
-                    "taskId": task_id,
-                    "events": 0,
-                    "metricRows": 0,
-                    "firstTs": None,
-                    "lastTs": None,
-                },
-            )
-            entry["metricRows"] = n
-            entry["taskId"] = entry.get("taskId") or task_id
-        return sorted(out.values(), key=lambda e: e["sessionId"])
-
     @app.get(
         "/sessions/{session_id}/events",
-        dependencies=[Depends(deps.authz["require_project_for_session"]("view"))],
+        dependencies=[deps.researcher],
     )
     def session_events(
         session_id: str,
+        response: Response,
         type: str | None = None,
         since: str | None = None,
         until: str | None = None,
         limit: int = 10_000,
-        s: Session = Depends(deps.db),
+        offset: int = 0,
+        s: Session = deps.db,
     ) -> list[dict]:
-        q = select(Event).where(Event.session_id == session_id)
+        """One page of a session's events, with the total and truncation visible.
+
+        An all-day session holds far more than one page (more than 10 000
+        events is ordinary); the response headers let a reader page through
+        the rest instead of mistaking a page for the whole session.
+        """
+        if limit < 1 or limit > 100_000:
+            raise HTTPException(422, "limit must be between 1 and 100000")
+        if offset < 0:
+            raise HTTPException(422, "offset must be zero or positive")
+        filters = [Event.session_id == session_id]
         if type:
-            q = q.where(Event.type == type)
+            filters.append(Event.type == type)
         if since:
-            q = q.where(Event.ts >= since)
+            filters.append(Event.ts >= since)
         if until:
-            q = q.where(Event.ts <= until)
-        q = q.order_by(Event.seq).limit(limit)
-        return [_event_json(e) for e in s.scalars(q)]
+            filters.append(Event.ts <= until)
+        total = int(
+            s.execute(
+                select(func.count()).select_from(Event).where(*filters)
+            ).scalar_one()
+            or 0
+        )
+        q = (
+            select(Event)
+            .where(*filters)
+            .order_by(Event.seq, Event.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        rows = [_event_json(e) for e in s.scalars(q)]
+        response.headers["X-Total-Count"] = str(total)
+        response.headers["X-Offset"] = str(offset)
+        response.headers["X-Limit"] = str(limit)
+        response.headers["X-Truncated"] = (
+            "true" if offset + len(rows) < total else "false"
+        )
+        return rows
 
     @app.get(
         "/sessions/{session_id}/gaps",
-        dependencies=[Depends(deps.authz["require_project_for_session"]("view"))],
+        dependencies=[deps.researcher],
     )
-    def session_gaps(session_id: str, s: Session = Depends(deps.db)) -> dict:
+    def session_gaps(session_id: str, s: Session = deps.db) -> dict:
         by_source: dict[str, list[int]] = defaultdict(list)
         for src, seq in s.execute(
             select(Event.source, Event.seq).where(Event.session_id == session_id)
@@ -427,55 +647,4 @@ def register(app: FastAPI, deps: ApiDeps):
             "sessionId": session_id,
             **summaries[primary],
             "sources": [{"source": src, **summaries[src]} for src in sorted(summaries)],
-        }
-
-    @app.get("/files", dependencies=[Depends(deps.view_auth)])
-    def list_files(s: Session = Depends(deps.db)) -> list[dict]:
-        return [
-            {
-                "id": f.id,
-                "filename": f.filename,
-                "contentType": f.content_type,
-                "size": f.size,
-                "sha256": f.sha256,
-                "sessionId": f.session_id,
-                "studyId": f.study_id,
-                "participantId": f.participant_id,
-                "uploadedAt": f.uploaded_at,
-            }
-            for f in s.scalars(select(StoredFile).order_by(StoredFile.id))
-        ]
-
-    @app.post(
-        "/studies/{study_id}/sessions/start",
-        dependencies=[Depends(deps.authz["require_project_for_study"]("run_recipe"))],
-    )
-    def start_session(
-        study_id: str, body: SessionStartIn, s: Session = Depends(deps.db)
-    ) -> dict:
-        """Open a data-collection session under the study's protocol (FR-CONV-4)."""
-        existing = s.get(SessionOpen, body.sessionId)
-        if existing is not None and existing.study_id != study_id:
-            raise HTTPException(409, "Session id already belongs to another study")
-        if existing is not None:
-            return {
-                "sessionId": existing.session_id,
-                "protocolVersion": existing.protocol_version,
-                "resumed": True,
-            }
-        proto = deps.resolve_study_protocol(s, study_id)
-        protocol_version = (proto or {}).get("protocolVersion", 1)
-        s.add(
-            SessionOpen(
-                session_id=body.sessionId,
-                study_id=study_id,
-                protocol_version=protocol_version,
-                opened_at=deps.now(),
-            )
-        )
-        s.commit()
-        return {
-            "sessionId": body.sessionId,
-            "protocolVersion": protocol_version,
-            "resumed": False,
         }

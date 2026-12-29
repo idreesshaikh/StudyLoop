@@ -22,27 +22,14 @@ def test_build_capture_config_carries_derived_overlay_settings():
     assert cfg["settings"]["tern.stuck.enabled"] is True
 
 
-def test_clean_capture_overrides_drops_malformed_entries():
-    raw = {
-        "toggles": [
-            {"instrument": "tern", "path": ["stuck", "enabled"], "value": False},
-            {"instrument": "", "path": [], "value": True},  # empty instrument
-            {"instrument": "tern", "path": "not-a-list", "value": True},
-            {"instrument": "tern", "path": ["ok"], "value": True, "extra": 1},
-        ]
-    }
-    cleaned = enrollment.clean_capture_overrides(raw)
-    assert cleaned == {
-        "toggles": [
-            {"instrument": "tern", "path": ["stuck", "enabled"], "value": False},
-            {"instrument": "tern", "path": ["ok"], "value": True},
-        ]
-    }
-
-
-def test_clean_capture_overrides_none_for_empty():
-    assert enrollment.clean_capture_overrides(None) is None
-    assert enrollment.clean_capture_overrides({"toggles": []}) is None
+def test_capture_config_states_its_blocks_condition_everywhere():
+    """A config prepared for a block states that block's condition in StudyCode's
+    settings and in the manifest, whatever condition the link was enrolled under."""
+    crossover = {**PROTOCOL, "participants": {"design": "within-subjects"}}
+    second = {"index": 1, "of": 2, "taskId": "task", "condition": "unassisted"}
+    cfg = enrollment.build_capture_config(crossover, "P01", "ai-assisted", block=second)
+    assert cfg["settings"]["tern.condition"] == "unassisted"
+    assert cfg["sessionManifest"]["condition"] == "unassisted"
 
 
 def test_content_policy_defaults_to_metadata_only():
@@ -61,8 +48,15 @@ def test_consent_statement_is_derived_and_names_the_policy():
     text = enrollment.consent_statement(PROTOCOL)
     assert "Pilot" in text
     assert not any(c in text for c in PROTOCOL["conditions"])
-    assert "metadata-only" in text
+    assert "Agent-conversation" not in text  # no agent capture in this protocol
     assert "Workspace content capture is not enabled" in text
+    with_agent = {
+        **PROTOCOL,
+        "instruments": {**PROTOCOL["instruments"], "agentCapture": {}},
+    }
+    assert 'capture is set to "metadata-only"' in enrollment.consent_statement(
+        with_agent
+    )
     full = {
         **PROTOCOL,
         "instruments": {
@@ -75,6 +69,37 @@ def test_consent_statement_is_derived_and_names_the_policy():
     assert "never records raw code" not in full_text
     assert "Workspace content capture is enabled" in full_text
     assert 'set to "full"' in full_text
+
+
+def test_consent_statement_names_only_what_the_study_records():
+    text = enrollment.consent_statement({**PROTOCOL, "instruments": {}})
+    assert text.startswith('You are joining "Pilot". Session records use')
+    for absent in ("Editor activity", "Workspace content", "Agent-conversation"):
+        assert absent not in text
+    off = {
+        **PROTOCOL,
+        "instruments": {
+            "tern": {"enabled": False},
+            "agentCapture": {"enabled": False},
+        },
+    }
+    assert "Editor activity" not in enrollment.consent_statement(off)
+    assert "Agent-conversation" not in enrollment.consent_statement(off)
+
+
+def test_consent_statement_covers_what_studygaze_records():
+    def text(*recorders):
+        return enrollment.consent_statement(
+            {**PROTOCOL, "instruments": {"recorders": list(recorders)}}
+        )
+
+    # StudyGaze films the screen whenever it records.
+    assert "where on the screen you look" in text("gaze")
+    assert "A video of the screen" in text("gaze")
+    assert "AI chats" not in text("gaze")
+    assert "AI chats" in text("browser")
+    assert 'The recorder "studyhelp" also runs' in text("studyhelp")
+    assert "A video of the screen" not in text("studyhelp")
 
 
 def test_consent_statement_states_paths_not_hashes():

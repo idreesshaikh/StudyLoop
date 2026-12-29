@@ -2,7 +2,6 @@ from protocol.capture import (
     capture_config_version,
     producer_capabilities,
     session_manifest,
-    validate_manifest,
 )
 
 
@@ -37,10 +36,9 @@ def test_manifest_has_shared_join_keys_and_no_content():
     assert manifest["producers"]["tern"]["state"] == "enabled"
     assert manifest["producers"]["metrics"]["state"] == "external-required"
     assert "sourceCode" not in str(manifest)
-    assert validate_manifest(manifest, protocol) == []
 
 
-def test_unsupported_agent_is_explicit_and_required_capture_fails_validation():
+def test_unsupported_agent_is_explicit():
     protocol = protocol_doc(
         instruments={
             "tern": {},
@@ -50,14 +48,6 @@ def test_unsupported_agent_is_explicit_and_required_capture_fails_validation():
     capabilities = producer_capabilities(protocol)
     assert capabilities["agent-capture"]["state"] == "unsupported"
     assert "agent-transcript-unavailable" in capabilities["agent-capture"]["reason"]
-
-    manifest = session_manifest(
-        protocol,
-        participant_id="P01",
-        condition="unassisted",
-        session_id="s-unsupported",
-    )
-    assert any("agent-capture" in error for error in validate_manifest(manifest))
 
 
 def test_manifest_version_changes_when_capture_configuration_changes():

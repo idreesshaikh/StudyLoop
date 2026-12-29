@@ -7,12 +7,15 @@ conversation content, bearer credentials, or provider transcripts.
 
 from __future__ import annotations
 
+import json
 import secrets
 from datetime import UTC, datetime
+from functools import cache
 from hashlib import sha256
+from importlib import resources
 from typing import Any
 
-from protocol.assignment import assign, tasks_of
+from protocol.assignment import sessions_given, tasks_of
 from protocol.errors import ProtocolError
 
 MANIFEST_VERSION = "1"
@@ -57,6 +60,22 @@ _PRODUCER_SOURCES = {
 }
 
 
+# Recorders exchange data through two files, both described by JSON Schemas that
+# StudyTrace and StudyGaze copy: Study Event lines, and the recorder.json that
+# describes a recorder's folder in a session.
+CONTRACT_SCHEMAS = {
+    "study-event": "schema/study-event.schema.json",
+    "recorder": "schema/recorder.schema.json",
+}
+
+
+@cache
+def contract_schema(name: str) -> dict:
+    """The Study Event ('study-event') or recorder manifest ('recorder') schema."""
+    resource = resources.files("protocol").joinpath(CONTRACT_SCHEMAS[name])
+    return json.loads(resource.read_text("utf-8"))
+
+
 def new_session_id() -> str:
     """Create a non-secret, facilitator-friendly session identifier."""
     return f"s-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(4)}"
@@ -64,8 +83,6 @@ def new_session_id() -> str:
 
 def capture_config_version(protocol: dict) -> str:
     """Hash all capture-relevant protocol configuration, not participant data."""
-    import json
-
     capture = {
         "instruments": protocol.get("instruments", {}),
         "capture": protocol.get("capture", {}),
@@ -128,6 +145,84 @@ def privacy_policy(protocol: dict) -> dict:
     }
 
 
+#: The recorders StudyGaze has of its own: the name researchers see, and what a
+#: participant is told it records.
+RECORDERS = {
+    "gaze": (
+        "Eye tracking",
+        "An eye tracker records where on the screen you look and the size of your "
+        "pupils.",
+    ),
+    "screen": (
+        "Screen",
+        "A video of the screen is recorded, with everything that appears on it.",
+    ),
+    "browser": (
+        "Browser",
+        "On the websites agreed for the study, the browser recorder keeps your clicks, "
+        "scrolling, typing, the page text and your AI chats. Password fields and known "
+        "secrets are masked.",
+    ),
+    "intellij": (
+        "JetBrains IDE",
+        "In the JetBrains IDE, your typing, navigation and commands are recorded, with "
+        "the code you work on.",
+    ),
+    "agents": (
+        "Coding agents",
+        "For coding agents such as Claude Code, the times and lengths of your messages "
+        "and of the answers are recorded, with the model and the tools used. The words "
+        "themselves are not kept unless the researcher asks you first.",
+    ),
+}
+
+
+def study_recorders(protocol: dict) -> list[str]:
+    """The recorders the study needs besides StudyLoop's own instruments. StudyGaze
+    films the screen whenever it records, so its recorders bring the screen video."""
+    named = list((protocol.get("instruments") or {}).get("recorders") or [])
+    if "screen" not in named and any(name in RECORDERS for name in named):
+        named.append("screen")
+    return named
+
+
+#: What StudyCode records, and the runners that work on its sessions. Questionnaires
+#: are not among them: StudyGaze asks them in a study without StudyCode.
+STUDYCODE_INSTRUMENTS = (
+    "tern",
+    "kite",
+    "metrics",
+    "agentCapture",
+    "taskHarness",
+)
+
+
+def uses_studycode(protocol: dict) -> bool:
+    """Whether participants work with StudyCode, not only beside StudyGaze."""
+    instruments = protocol.get("instruments") or {}
+    return any(name in instruments for name in STUDYCODE_INSTRUMENTS) or (
+        bool(instruments.get("surveys")) and not instruments.get("recorders")
+    )
+
+
+def gives_links(protocol: dict) -> bool:
+    """Whether participants join with a link, unless StudyGaze records everything."""
+    return uses_studycode(protocol) or not study_recorders(protocol)
+
+
+#: The source of the answers to questionnaires StudyGaze asked.
+STUDYGAZE_SURVEYS = "studytrace-questionnaires"
+
+
+def survey_source(protocol: dict) -> str:
+    """Who asks the questionnaires: StudyCode if the study uses it, else StudyGaze."""
+    return "tern" if uses_studycode(protocol) else STUDYGAZE_SURVEYS
+
+
+def recorder_name(name: str) -> str:
+    return RECORDERS[name][0] if name in RECORDERS else name
+
+
 def producer_capabilities(protocol: dict) -> dict[str, dict]:
     """Describe every producer and capability without claiming unverified work."""
     instruments = protocol.get("instruments") or {}
@@ -145,10 +240,10 @@ def producer_capabilities(protocol: dict) -> dict[str, dict]:
         "source": "tern",
         **_status(
             tern_state,
-            "TERN applies this configuration in the editor",
+            "StudyCode applies this configuration in the editor",
             configured=tern is not None,
         ),
-        "executor": "TERN extension",
+        "executor": "StudyCode extension",
         "capabilities": {
             "cognitive": _capability(
                 tern_state, "experience sampling and stuck probes"
@@ -179,7 +274,7 @@ def producer_capabilities(protocol: dict) -> dict[str, dict]:
                 metrics_state, "end-of-session metric upload"
             ),
             "live_hooks": _capability(
-                "unsupported", "metrics are not executed by TERN"
+                "unsupported", "metrics are not executed by StudyCode"
             ),
         },
     }
@@ -236,7 +331,7 @@ def producer_capabilities(protocol: dict) -> dict[str, dict]:
                 ),
                 "post_session_import": _capability(agent_state, "transcript backstop"),
                 "editor_lifecycle": _capability(
-                    "unsupported", "editor lifecycle belongs to TERN"
+                    "unsupported", "editor lifecycle belongs to StudyCode"
                 ),
             },
         }
@@ -344,7 +439,7 @@ def required_producers(
     if isinstance(explicit, list):
         return [str(p) for p in explicit if str(p) in _PRODUCER_SOURCES]
     producers = producers or producer_capabilities(protocol)
-    # TERN is the live participant boundary when it is configured. All other
+    # StudyCode is the live participant boundary when it is configured. All other
     # producers remain optional until the researcher marks them required.
     required = ["tern"] if producers["tern"]["configured"] else []
     instruments = protocol.get("instruments") or {}
@@ -378,16 +473,7 @@ def session_manifest(
     raw_number = "".join(c for c in participant_id if c.isdigit())
     if raw_number:
         participant_index = max(0, int(raw_number) - 1)
-    between_condition = (
-        condition
-        if protocol.get("participants", {}).get("design") == "between-subjects"
-        else None
-    )
-    blocks = assign(
-        protocol,
-        participant_index,
-        between_condition=between_condition,
-    )
+    blocks = sessions_given(protocol, participant_index, condition)
     chosen = None
     if task_id:
         chosen = next(
@@ -453,86 +539,3 @@ def session_manifest(
             "condition": chosen.condition,
         }
     return manifest
-
-
-def validate_manifest(
-    manifest: dict,
-    protocol: dict | None = None,
-    *,
-    study_id: str | None = None,
-) -> list[str]:
-    """Return all manifest contract errors without inspecting any content."""
-    errors: list[str] = []
-    required = (
-        "manifestVersion",
-        "studyId",
-        "protocolVersion",
-        "participantId",
-        "condition",
-        "taskId",
-        "sessionId",
-        "captureConfigVersion",
-        "endpoints",
-        "producers",
-        "privacyPolicy",
-        "requiredProducers",
-        "optionalProducers",
-        "timing",
-    )
-    for key in required:
-        if key not in manifest:
-            errors.append(f"missing {key}")
-    if manifest.get("manifestVersion") != MANIFEST_VERSION:
-        errors.append(f"manifestVersion must be {MANIFEST_VERSION}")
-    if protocol:
-        expected_study_id = study_id or protocol.get("study", {}).get("id")
-        if manifest.get("studyId") != expected_study_id:
-            errors.append("studyId does not match protocol")
-        if manifest.get("protocolVersion") != protocol.get("protocolVersion"):
-            errors.append("protocolVersion does not match protocol")
-        if manifest.get("condition") not in protocol.get("conditions", []):
-            errors.append("condition is not declared by the protocol")
-        if manifest.get("captureConfigVersion") != capture_config_version(protocol):
-            errors.append("captureConfigVersion does not match protocol")
-    if manifest.get("sessionId") == "":
-        errors.append("sessionId must not be empty")
-    producers = (
-        manifest.get("producers") if isinstance(manifest.get("producers"), dict) else {}
-    )
-    for producer in (
-        manifest.get("requiredProducers", [])
-        if isinstance(manifest.get("requiredProducers"), list)
-        else []
-    ):
-        state = (producers.get(producer) or {}).get("state")
-        if state in {"unavailable", "unsupported", "disabled"}:
-            errors.append(f"required producer {producer!r} is {state}")
-    forbidden = {
-        "rawCode",
-        "sourceCode",
-        "conversation",
-        "transcript",
-        "secret",
-        "token",
-        "clipboardText",
-    }
-
-    def walk(value: Any, path: str = "manifest") -> None:
-        if isinstance(value, dict):
-            for key, child in value.items():
-                metadata_key = path == "manifest.privacyPolicy" and key in {
-                    "rawCode",
-                    "clipboardText",
-                }
-                metadata_key = metadata_key or (
-                    path.startswith("manifest.producers.") and key == "transcript"
-                )
-                if key in forbidden and not metadata_key:
-                    errors.append(f"{path}.{key} is not allowed in a session manifest")
-                walk(child, f"{path}.{key}")
-        elif isinstance(value, list):
-            for i, child in enumerate(value):
-                walk(child, f"{path}[{i}]")
-
-    walk(manifest)
-    return errors

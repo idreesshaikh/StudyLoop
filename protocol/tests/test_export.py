@@ -1,4 +1,4 @@
-"""Replication-kit tests (FR-PROT-7, NFR-6)."""
+"""Replication-kit tests."""
 
 import json
 import os
@@ -65,7 +65,7 @@ def _dataset() -> dict:
                     "type": "fatigue_response",
                     "source": "tern",
                     "flags": [],
-                    "payload": {"score": score + j, "latencyMs": 3000},
+                    "payload": {"value": score + j, "msToAnswer": 3000},
                 }
             )
     return {"studyId": "kit-test", "rows": rows}
@@ -76,7 +76,7 @@ def kit(tmp_path) -> Path:
     proto = tmp_path / "protocol.yaml"
     proto.write_text(MINI_PROTOCOL)
     out = tmp_path / "kit.tar.gz"
-    build_kit(proto, _dataset(), out, repo_root=Path.cwd())
+    build_kit(proto, _dataset(), out)
     return out
 
 
@@ -92,8 +92,7 @@ def test_kit_contents_complete(kit, tmp_path):
         "dataset.json",
         "versions.json",
         "literature.json",
-        "uv.lock",
-        ".python-version",
+        "requirements.txt",
         "schema/study-protocol.schema.json",
         "report/kit-test/report.md",
     ):
@@ -108,7 +107,7 @@ def test_kit_contents_complete(kit, tmp_path):
 
 
 def test_reproduction_is_byte_identical(kit, tmp_path):
-    """FR-PROT-7 acceptance: kit dataset -> analysis run -> same report.md."""
+    """Kit dataset -> analysis run -> the same report.md."""
     extract = tmp_path / "x"
     with tarfile.open(kit) as tar:
         tar.extractall(extract, filter="data")
@@ -141,11 +140,11 @@ def test_reproduction_is_byte_identical(kit, tmp_path):
 
 
 def test_export_is_deterministic(tmp_path):
-    """NFR-6: same protocol + dataset -> byte-identical archives."""
+    """The same protocol and dataset give byte-identical archives."""
     proto = tmp_path / "protocol.yaml"
     proto.write_text(MINI_PROTOCOL)
     a = tmp_path / "a.tar.gz"
     b = tmp_path / "b.tar.gz"
-    build_kit(proto, _dataset(), a, repo_root=Path.cwd())
-    build_kit(proto, _dataset(), b, repo_root=Path.cwd())
+    build_kit(proto, _dataset(), a)
+    build_kit(proto, _dataset(), b)
     assert a.read_bytes() == b.read_bytes()

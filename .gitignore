@@ -1,102 +1,68 @@
-# Python (uv-managed)
+# Python
 __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
-
-# Node / VS Code extension
-node_modules/
-out/
-out-tests/
-*.vsix
-
-# Platform (web app) build output
-platform/dist/
-
-# Study data & generated study artifacts (never commit participant data)
-.study-data/
-*.sqlite3
-results/
-shadow.git/
-
-# Environment & secrets
-.env
-.env.*
-!.env.example
-.phoenix/
-*.sqlite3-*
-*.tsbuildinfo
-
-# OS / editor noise
-.DS_Store
-.idea/
-.vscode/*
-# Workspace-local settings inside packages/examples are machine-specific too.
-**/.vscode/*
-!.vscode/extensions.json
-!.vscode/launch.json
-!.vscode/tasks.json
-
-# Local tooling state (never commit)
-.claude/
-.codex/
-.agents/
-.impeccable/
-.playwright-mcp/
-skills-lock.json
-
-# Coverage artifacts (pytest-cov, CI metrics gate)
 .coverage
 .coverage.*
 htmlcov/
 
-# Literature PDFs (docs/papers/README.md is the tracked index)
-docs/papers/*.pdf
-
-# Corpus harvest cache; the paper index is tracked separately.
-.corpus-cache/
-
-# Generated evaluation outputs, annotations and model artifacts are local data.
-.research-artifacts/
-
-# Local design previews
-.design-sync/
-.ds-sync/
-ds-bundle/
-platform/.ds-shipped.css
-
-# Local planning scratch
-.superpowers/
-docs/superpowers/
-requirements/
-
-# Generated figures and tables from the archived pilot example.
-docs/examples/pilot-2026/*/
-
-# Documentation site build output
-documentation/site/
-
-# Playwright CLI session logs/snapshots
+# Node
+node_modules/
+*.tsbuildinfo
+*.vsix
 .playwright-cli/
 
-# Local work products that must never be staged by a blanket `git add`:
-# presentation builds (large pptx/pdf/zip), research notes and reports from
-# investigations, and one-off browser screenshot scripts. Use `git add -f` to track
-# one deliberately.
-artifacts/
-reports/
-research_notes/
-/QA-*.md
-platform/.shots.mjs
+# Builds
+/site/
+dist/
+dist-next/
+out/
+out-tests/
+/studygaze/recorder/
+/studygaze/help/
 
-# Private project administration and unfinished research work
-docs/private/
+# What a study records never enters the repository
+.study-data/
+recordings/
+codegrits_out/
+results/
+shadow.git/
+*.sqlite3
+*.sqlite3-*
+*.mov
+*.mp4
+*.h5
+*.npz
+*.cal
+
+# Settings and secrets
+.env
+.env.*
+!.env.example
+
+# Private and unfinished work
+.research-artifacts/
+artifacts/
 experiments/
-docs/finalization.md
-docs/interview-study.md
-docs/project-report-draft.md
-# Project report (tool paper in the WSESE format) until results are final
+/docs/private/
+/docs/examples/
 paper/
-docs/wsese-2027-readiness.md
+reports/
+requirements/
+research_notes/
+
+# Papers and caches of the literature tools
+/docs/papers/*.pdf
+.corpus-cache/
+
+# Editors and systems
+.DS_Store
+.idea/
+**/.vscode/*
+!**/.vscode/extensions.json
+!**/.vscode/launch.json
+!**/.vscode/tasks.json
+*.log

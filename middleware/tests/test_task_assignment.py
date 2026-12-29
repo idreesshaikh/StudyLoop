@@ -23,7 +23,9 @@ def client(tmp_path) -> TestClient:
         port=8000,
         spa_dist=tmp_path / "no-dist",
     )
-    return TestClient(create_app(settings))
+    client = TestClient(create_app(settings))
+    client.post("/studies", json={"name": STUDY})
+    return client
 
 
 def _ask(client, text):
@@ -53,9 +55,7 @@ def _designed_study(client) -> dict:
             "counterbalanced",
         ),
     )
-    result = client.post(
-        f"/studies/{STUDY}/conversation/compile", json={}
-    ).json()
+    result = client.post(f"/studies/{STUDY}/conversation/compile", json={}).json()
     assert result["valid"], (result["errors"], result["unresolved"])
     r = client.post(
         f"/studies/{STUDY}/conversation/approve",
@@ -95,9 +95,7 @@ def test_a_session_is_assigned_a_task_and_the_editor_receives_it(client):
     token = _mint(client, 1)[0]
     redeemed = _pair(client, token["connectionString"].rsplit("#", 1)[1])
     assert redeemed["captureConfig"]["block"]["taskId"]
-    cred = redeemed[
-        "sessionCredential"
-    ]
+    cred = redeemed["sessionCredential"]
 
     config = _capture_config(client, cred, "s-1")
     block = config["block"]
@@ -212,3 +210,24 @@ def test_a_session_without_an_id_reports_a_block_without_consuming_one(client):
     assert r.json()["block"]["index"] == 0
 
     assert _capture_config(client, cred, "s-1")["block"]["index"] == 0
+
+
+def test_redeeming_again_after_assignment_uses_one_condition_everywhere(client):
+    """Redeeming a participant link again after a session prepares the next session.
+    The response, StudyCode's settings, the block and the manifest name one condition,
+    and that session's config pull assigns the same block. The response and the
+    settings used to keep the previous session's condition."""
+    _designed_study(client)
+    token = _mint(client, 1)[0]
+    connection_token = token["connectionString"].rsplit("#", 1)[1]
+    cred = _pair(client, connection_token)["sessionCredential"]
+    first = _capture_config(client, cred, "s-1")["block"]
+
+    again = _pair(client, connection_token)
+    config = again["captureConfig"]
+    condition = config["block"]["condition"]
+    assert again["condition"] == condition
+    assert config["settings"]["tern.condition"] == condition
+    assert config["sessionManifest"]["condition"] == condition
+    assert condition != first["condition"]
+    assert _capture_config(client, cred, "s-2")["block"] == config["block"]

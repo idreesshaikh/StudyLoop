@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -74,13 +75,47 @@ class Harness:
         *,
         clock: Clock | None = None,
         session_start: datetime | None = None,
+        state_file: str | Path | None = None,
     ):
         self.keys = keys
         self.tests_dir = Path(tests_dir)
         self.clock = clock or (lambda: datetime.now(UTC))
-        self.session_start = session_start or self.clock()
-        self._seq = 0
-        self._first_green: datetime | None = None
+        # The CLI runs once per trigger. The state file carries the session's
+        # start, its next seq and its first green moment from one run to the next.
+        self.state_file = Path(state_file) if state_file else None
+        state = self._read_state()
+        self.session_start = session_start or state.get("start") or self.clock()
+        self._seq = state.get("seq", 0)
+        self._first_green: datetime | None = state.get("green")
+
+    def _read_state(self) -> dict:
+        if self.state_file is None or not self.state_file.is_file():
+            return {}
+        try:
+            raw = json.loads(self.state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if raw.get("sessionId") != self.keys.session_id:
+            return {}
+        when = {
+            key: datetime.fromisoformat(raw[name])
+            for key, name in (("start", "sessionStart"), ("green", "firstGreen"))
+            if raw.get(name)
+        }
+        return {**when, "seq": int(raw.get("seq", 0))}
+
+    def _write_state(self) -> None:
+        if self.state_file is None:
+            return
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        green = self._first_green.isoformat() if self._first_green else None
+        state = {
+            "sessionId": self.keys.session_id,
+            "sessionStart": self.session_start.isoformat(),
+            "seq": self._seq,
+            "firstGreen": green,
+        }
+        self.state_file.write_text(json.dumps(state), encoding="utf-8")
 
     def run(self, trigger: str = "session-end") -> dict:
         """Run the suite and return one ``task_outcome`` StudyEvent."""
@@ -108,4 +143,5 @@ class Harness:
             payload=payload,
         )
         self._seq += 1
+        self._write_state()
         return event

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://masters-project.local/schemas/study-protocol.schema.json",
+  "$id": "urn:studyframework:study-protocol",
   "title": "Study Protocol",
   "description": "Machine-readable requirements specification of a study (study-as-code). Glossary terms: participant, condition, instrument, phase, gate, recipe.",
   "type": "object",
@@ -18,7 +18,7 @@
   "additionalProperties": false,
   "properties": {
     "protocolVersion": {
-      "description": "Schema version of this protocol document. Consumers branch on it, never guess (FR-PROT-2, NFR-4). v1 = live-capture human study; v2 = adds the optional curated: mining section (FR-CUR); v3 = agent participants (FR-PROT-9): kite optional, agent leg + task harness are the instruments; v4 = the kite->tern rename (2026-07-21): instruments.tern replaces instruments.kite, agent-participant studies use anyOf(tern, agentCapture, taskHarness). v5 = declared tasks (`tasks[]`): what participants actually do, as addressable units rather than one prose sentence, so a session can be assigned one and the data can be attributed to it. v6 = typed measures, declared surveys, covariate and version/lineage metadata.",
+      "description": "Schema version of this protocol document. Consumers branch on it, never guess. v1 = live-capture human study; v2 = adds the optional curated: mining section; v3 = agent participants: kite optional, agent leg + task harness are the instruments; v4 = the kite->tern rename (2026-07-21): instruments.tern replaces instruments.kite, agent-participant studies use anyOf(tern, agentCapture, taskHarness). v5 = declared tasks (`tasks[]`): what participants actually do, as addressable units rather than one prose sentence, so a session can be assigned one and the data can be attributed to it. v6 = typed measures, declared surveys, covariate and version/lineage metadata. v7 = balanced task and condition order (tasks cross with positions), several tasks per condition, and any recorder or none.",
       "type": "integer",
       "enum": [
         1,
@@ -26,7 +26,8 @@
         3,
         4,
         5,
-        6
+        6,
+        7
       ]
     },
     "study": {
@@ -92,6 +93,27 @@
         "minLength": 1
       }
     },
+    "conditionsDiffer": {
+      "description": "What isn't the same in the conditions, in the researcher's words: what one has that another doesn't, what happens between them, such as a training, or how existing groups are told apart.",
+      "type": "string",
+      "minLength": 1
+    },
+    "factors": {
+      "description": "The two things a factorial study varies, each as its two levels. The conditions are then their four combinations, named \"level + level\", with the levels of the first factor changing last.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "participants": {
       "type": "object",
       "required": [
@@ -120,7 +142,7 @@
           "minLength": 1
         },
         "agents": {
-          "description": "Agent participants (FR-PROT-9): anonymized agent-configuration IDs recording tool + model. Optional; each entry is one agent config run under the task harness (FR-INST-16). Human and agent participants are mutually intelligible \u2014 'participant' is the glossary term for both.",
+          "description": "Agent participants: anonymized agent-configuration IDs recording tool + model. Optional; each entry is one agent config run under the task harness. Human and agent participants are mutually intelligible \u2014 'participant' is the glossary term for both.",
           "type": "array",
           "items": {
             "type": "object",
@@ -145,6 +167,33 @@
               }
             }
           }
+        },
+        "groups": {
+          "description": "v7: the conditions of a between-subjects study are groups people belong to already, such as novices and experts, or the second factor's levels are (secondFactor). The researcher states each participant's; nothing is drawn.",
+          "const": true
+        },
+        "secondFactor": {
+          "description": "v7: with two factors, each participant has one level of the second and works under both levels of the first. Which one is drawn, or they belong to it already (groups). Without it, everyone works under all four combinations.",
+          "const": "between-subjects"
+        },
+        "tasksPerCondition": {
+          "description": "v7: how many different tasks each participant does under each condition they meet. Without it, a within-subjects participant does one and a between-subjects participant does every task their condition can run.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "places": {
+          "description": "v7: where the study runs, such as its labs. With several, StudyGaze asks for each session's and gives each place participant numbers of its own (planned_numbers in assignment.py).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$"
+          }
         }
       }
     },
@@ -158,7 +207,8 @@
       "properties": {
         "durationMinutes": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 1440
         },
         "taskDescription": {
           "type": "string",
@@ -195,7 +245,8 @@
           "minutes": {
             "description": "Expected working time for this task. The session's own durationMinutes remains the hard cap.",
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 1440
           },
           "materials": {
             "description": "Where the work lives - a repository URL, a path, or an archive. Recorded so a replication starts from the same code, not a description of it.",
@@ -275,6 +326,11 @@
                   "raw",
                   "log"
                 ]
+              },
+              "rq": {
+                "description": "The research question this measure answers. Without it, every question whose analysis covers the measure.",
+                "type": "string",
+                "pattern": "^RQ-[A-Za-z0-9]+$"
               }
             },
             "required": [
@@ -293,7 +349,7 @@
       "type": "object",
       "properties": {
         "tern": {
-          "description": "Config for the TERN VS Code extension; nested keys mirror the real tern.* settings.",
+          "description": "Config for the StudyCode VS Code extension; nested keys mirror the real tern.* settings.",
           "type": "object",
           "required": [
             "session",
@@ -312,7 +368,8 @@
               "properties": {
                 "durationMinutes": {
                   "type": "integer",
-                  "minimum": 1
+                  "minimum": 1,
+                  "maximum": 1440
                 }
               }
             },
@@ -386,7 +443,7 @@
               }
             },
             "ideHealth": {
-              "description": "Content-free IDE health/diagnostics stream (FR-INST-18). Optional \u2014 when absent the stream is disabled.",
+              "description": "Content-free IDE health/diagnostics stream. Optional \u2014 when absent the stream is disabled.",
               "type": "object",
               "required": [
                 "enabled",
@@ -404,7 +461,7 @@
               }
             },
             "behavior": {
-              "description": "The behavioral telemetry leg (FR-INST-5/8/9/10). Optional \u2014 when absent the leg is disabled. Streams record sizes, timings, and salted hashes, never content.",
+              "description": "The behavioral telemetry leg. Optional \u2014 when absent the leg is disabled. Streams record sizes, timings, and salted hashes, never content.",
               "type": "object",
               "additionalProperties": false,
               "properties": {
@@ -488,7 +545,7 @@
               }
             },
             "comprehensionProbe": {
-              "description": "Comprehension probe cadence (FR-DASH-12, FR-INST-19). Optional \u2014 when absent probes are disabled.",
+              "description": "Comprehension probe cadence. Optional \u2014 when absent probes are disabled.",
               "type": "object",
               "required": [
                 "enabled",
@@ -532,7 +589,7 @@
           }
         },
         "metrics": {
-          "description": "Static metrics are an external producer and are never implied by TERN settings.",
+          "description": "Static metrics are an external producer and are never implied by StudyCode settings.",
           "type": "object",
           "properties": {
             "enabled": {
@@ -624,9 +681,27 @@
                 "minLength": 1
               },
               "timing": {
+                "description": "pre-task and post-task are asked with every session, before-study and after-study once per participant (v7). during-task (v7): StudyGaze asks it while it records. each-picture (v7): only a study's own statements, rated in StudyGaze as soon as a picture has gone.",
                 "enum": [
+                  "before-study",
                   "pre-task",
-                  "post-task"
+                  "during-task",
+                  "post-task",
+                  "after-study",
+                  "each-picture"
+                ]
+              },
+              "minutes": {
+                "description": "How long after the start of the session a during-task questionnaire opens, 0 for at once (v7); without it the researcher opens it.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 600
+              },
+              "answeredBy": {
+                "description": "Who answers, if not the participant (v7): the researcher enters the results in StudyGaze once the session has ended, and the gaze gives the areas of interest theirs.",
+                "enum": [
+                  "researcher",
+                  "gaze"
                 ]
               },
               "conditions": {
@@ -637,10 +712,26 @@
                   "minLength": 1
                 }
               },
-              "items": {
+              "tasks": {
+                "description": "The IDs of the tasks it is asked with (v7); without them it is asked with every one.",
                 "type": "array",
                 "minItems": 1,
                 "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "language": {
+                "description": "The language its texts are in, such as en (v7).",
+                "type": "string",
+                "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+              },
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 300,
+                "items": {
+                  "description": "A question, with `page` the start of a page, or with `passage` a text to read. How a question is answered is what it has: a scale, options, number or write (all but scale: v7).",
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
@@ -649,6 +740,9 @@
                       "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
                     },
                     "text": {
+                      "type": "string"
+                    },
+                    "help": {
                       "type": "string",
                       "minLength": 1
                     },
@@ -673,6 +767,15 @@
                         "highLabel": {
                           "type": "string",
                           "minLength": 1
+                        },
+                        "labels": {
+                          "description": "What answers between the ends mean, by their number.",
+                          "type": "object",
+                          "minProperties": 1,
+                          "additionalProperties": {
+                            "type": "string",
+                            "minLength": 1
+                          }
                         }
                       },
                       "required": [
@@ -682,14 +785,233 @@
                         "highLabel"
                       ]
                     },
+                    "options": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 60,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "alone": {
+                            "description": "It rules out the others, such as \u201cNone of these\u201d.",
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text"
+                        ]
+                      }
+                    },
+                    "several": {
+                      "description": "Any number of the options can be chosen.",
+                      "const": true
+                    },
+                    "other": {
+                      "description": "A last option that asks for its own words.",
+                      "const": true
+                    },
+                    "number": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "min": {
+                          "type": "number"
+                        },
+                        "max": {
+                          "type": "number"
+                        },
+                        "unit": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    },
+                    "write": {
+                      "description": "Own words, on one line or several.",
+                      "enum": [
+                        "line",
+                        "lines"
+                      ]
+                    },
+                    "page": {
+                      "const": true
+                    },
+                    "before": {
+                      "description": "On a page: nobody can go back from it to change an answer. With `shown` the page before stays above it.",
+                      "enum": [
+                        "closed",
+                        "shown"
+                      ]
+                    },
+                    "random": {
+                      "description": "On a page: it changes places at random with the other pages that say so, each with those that close it, for every participant and session anew. On a question: its statements do, or its answers.",
+                      "const": true
+                    },
+                    "passage": {
+                      "description": "A text to read, without an answer.",
+                      "const": true
+                    },
+                    "conditions": {
+                      "description": "The conditions a text to read stands in; without them it stands in all. The questions are the same in every condition.",
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "rows": {
+                      "description": "Statements that are answered in the same way, each a question of its own.",
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                          },
+                          "text": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "reverse": {
+                            "type": "boolean"
+                          },
+                          "correct": {
+                            "description": "An answer: a number, an option's ID, or several of them.",
+                            "oneOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "minItems": 1
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text"
+                        ]
+                      }
+                    },
                     "reverse": {
                       "type": "boolean"
+                    },
+                    "correct": {
+                      "description": "An answer: a number, an option's ID, or several of them.",
+                      "oneOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "minItems": 1
+                        }
+                      ]
+                    },
+                    "attention": {
+                      "description": "Its right answer shows that people read the questions; it is no part of a score.",
+                      "const": true
+                    },
+                    "blank": {
+                      "description": "What happens without an answer: nothing, or people can't go on. Otherwise they are reminded once.",
+                      "enum": [
+                        "free",
+                        "never"
+                      ]
+                    },
+                    "showIf": {
+                      "description": "Shown only after one of these answers to an earlier question. A page takes its questions with it.",
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "item": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+                        },
+                        "is": {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "type": [
+                              "number",
+                              "string"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "is"
+                      ]
                     }
                   },
                   "required": [
                     "id",
-                    "text",
-                    "scale"
+                    "text"
+                  ],
+                  "oneOf": [
+                    {
+                      "required": [
+                        "scale"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "options"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "number"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "write"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "page"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "passage"
+                      ]
+                    }
                   ]
                 }
               },
@@ -715,6 +1037,13 @@
                         "type": "string",
                         "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
                       }
+                    },
+                    "rule": {
+                      "description": "Otherwise the mean. right counts the right answers.",
+                      "enum": [
+                        "sum",
+                        "right"
+                      ]
                     }
                   },
                   "required": [
@@ -744,6 +1073,19 @@
               "validation": {
                 "type": "string",
                 "minLength": 1
+              },
+              "translations": {
+                "description": "Its texts in other languages (v7), by language and by key: /title, /instructions, an item's or row's ID, ID/help, ID/unit, and ID/answer for an option's ID or a point of the scale. They are no part of the questionnaire's hash, because every language asks the same questions.",
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -754,6 +1096,17 @@
               "items",
               "scoring"
             ]
+          }
+        },
+        "recorders": {
+          "description": "v7: recorders the study needs besides the instruments above. StudyGaze runs them and says which are off. 'gaze', 'screen', 'browser', 'intellij' and 'agents' are StudyGaze's own; any other name is the recorder's own name in its recorder.json.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,39}$"
           }
         }
       },
@@ -923,7 +1276,7 @@
       }
     },
     "literature": {
-      "description": "Papers justifying protocol elements (FR-LIT-3); consumed by the knowledge layer.",
+      "description": "Papers justifying protocol elements; consumed by the knowledge layer.",
       "type": "array",
       "items": {
         "type": "object",
@@ -949,7 +1302,7 @@
       }
     },
     "curated": {
-      "description": "Curated-dataset sampling frame (FR-CUR). Present when the study mines an existing dataset instead of running live sessions; the mining adapter refuses to run without it (F2.2). Additive section \u2014 its presence does not change any live-path validation.",
+      "description": "Curated-dataset sampling frame. Present when the study mines an existing dataset instead of running live sessions; the mining adapter refuses to run without it. Additive section \u2014 its presence does not change any live-path validation.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -966,7 +1319,7 @@
           ]
         },
         "contentPolicy": {
-          "description": "Reused FR-AGENT-5 vocabulary governing whether any raw text may enter mined payloads.",
+          "description": "The agent content-policy vocabulary, governing whether any raw text may enter mined payloads.",
           "type": "string",
           "enum": [
             "metadata-only",
@@ -1085,6 +1438,20 @@
         "instrument",
         "field",
         "timing"
+      ]
+    },
+    "mainMeasure": {
+      "description": "The id of the measure the study's conclusion rests on (its primary outcome). The others are secondary.",
+      "type": "string",
+      "minLength": 1
+    },
+    "mainAnswer": {
+      "description": "With two factors, the answer the conclusion rests on: whether the difference one factor makes depends on the other, or the difference the first or the second makes. It is tested at the full significance level and the other two are secondary. With 'all', or without it, the three share the level.",
+      "enum": [
+        "interaction",
+        "first",
+        "second",
+        "all"
       ]
     },
     "controlConditions": {
@@ -1275,7 +1642,10 @@
       "if": {
         "properties": {
           "protocolVersion": {
-            "const": 6
+            "enum": [
+              6,
+              7
+            ]
           }
         }
       },
@@ -1324,6 +1694,11 @@
                     "raw",
                     "log"
                   ]
+                },
+                "rq": {
+                  "description": "The research question this measure answers. Without it, every question whose analysis covers the measure.",
+                  "type": "string",
+                  "pattern": "^RQ-[A-Za-z0-9]+$"
                 }
               },
               "required": [
@@ -1343,6 +1718,32 @@
             "items": {
               "type": "string",
               "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "protocolVersion": {
+            "maximum": 6
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "participants": {
+            "properties": {
+              "groups": false,
+              "secondFactor": false,
+              "tasksPerCondition": false,
+              "places": false
+            }
+          },
+          "instruments": {
+            "properties": {
+              "recorders": false
             }
           }
         }

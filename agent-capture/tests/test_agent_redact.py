@@ -1,10 +1,8 @@
 """Content-policy choke point (FR-AGENT-5)."""
 
 from agent_capture.redact import (
-    POLICY_DESCRIPTIONS,
     apply_policy,
     normalize_policy,
-    policy_description,
     redact_text,
 )
 
@@ -51,9 +49,3 @@ def test_unknown_policy_collapses_to_safe_default():
 
 def test_none_text_yields_none_at_any_policy():
     assert apply_policy(None, "full") is None
-
-
-def test_descriptions_exist_for_the_consent_form():
-    for policy in ("metadata-only", "redacted", "full"):
-        assert policy_description(policy) == POLICY_DESCRIPTIONS[policy]
-        assert len(policy_description(policy)) > 20

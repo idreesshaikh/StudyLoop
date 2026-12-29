@@ -31,7 +31,6 @@ CODE_QUALITY_METRICS = {
     "mean_scope_distance",
 }
 
-DEFAULT_TARGET = Path(__file__).resolve().parents[1] / "corpus"
 SKIP_DIRS = {"venv", ".venv", "__pycache__", "node_modules", ".git"}
 ALL_METRICS = "cognitive-load-9"
 
@@ -249,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
         nargs="?",
         default=None,
         type=Path,
-        help=f"directory to analyze (default: {DEFAULT_TARGET})",
+        help="directory to analyze (default: the manifest's workspace)",
     )
     parser.add_argument("--out", default=Path("results"), type=Path)
     parser.add_argument("--sonar-url", default="http://localhost:9000")
@@ -273,9 +272,10 @@ def main(argv: list[str] | None = None) -> int:
 
     manifest = _load_manifest(args.manifest) if args.manifest else {}
     manifest_workspace = (manifest.get("runner") or {}).get("workspace", "")
-    target = args.target or (
-        Path(manifest_workspace) if manifest_workspace else DEFAULT_TARGET
-    )
+    target = args.target or (Path(manifest_workspace) if manifest_workspace else None)
+    if target is None:
+        print("error: give a directory to analyze, or --manifest", file=sys.stderr)
+        return 1
     if not target.is_dir():
         print(f"error: target {target} is not a directory", file=sys.stderr)
         return 1

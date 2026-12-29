@@ -62,8 +62,8 @@ def synthetic_rows() -> list[dict]:
 
             emit(0, "session_start", {"plannedDurationMinutes": 60})
             f1, f2 = FATIGUE[participant][cond_i]
-            emit(15, "fatigue_response", {"score": f1, "latencyMs": 3000})
-            emit(40, "fatigue_response", {"score": f2, "latencyMs": 3500})
+            emit(15, "fatigue_response", {"value": f1, "latencyMs": 3000})
+            emit(40, "fatigue_response", {"value": f2, "latencyMs": 3500})
             if condition == "ai-assisted":
                 emit(10, "ai_suggestion", {"suggestionId": "sg1", "action": "shown"})
                 emit(

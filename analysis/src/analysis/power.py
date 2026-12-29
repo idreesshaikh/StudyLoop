@@ -1,34 +1,22 @@
-"""Sample-size planning: the power/sensitivity curve (P2-2)."""
+"""Exact power of the tests behind sample-size planning that need no simulation."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
-from numbers import Integral
+from itertools import count
 
+import numpy as np
 from scipy import stats as sps
-
-DEFAULT_EFFECT_SIZES = (0.2, 0.5, 0.8)
-DEFAULT_ALPHA = 0.05
-DEFAULT_POWER_TARGET = 0.8
-DEFAULT_MAX_TOTAL_N = 120
+from scipy.special import gammaln
 
 
-def _validate(alpha: float, power_target: float, max_total_n: int) -> None:
-    if not 0.0 < alpha < 1.0:
-        raise ValueError(f"alpha must be in (0, 1), got {alpha!r}")
-    if not 0.0 < power_target < 1.0:
-        raise ValueError(f"power_target must be in (0, 1), got {power_target!r}")
-    if max_total_n < 4:
-        raise ValueError(f"max_total_n must be >= 4, got {max_total_n!r}")
-
-
-def _two_sided_power(t_crit: float, df: int, noncentrality: float) -> float:
+def _two_sided_power(df: int, noncentrality: float, alpha: float) -> float:
     """
     Two-sided power from the non-central t, clipped to [0, 1]. scipy's nct can return
     NaN or garbage for large df/noncentrality, so a non-finite result falls back to the
     normal approximation (accurate in exactly that regime).
     """
+    t_crit = sps.t.ppf(1.0 - alpha / 2.0, df)
     p = float(
         sps.nct.sf(t_crit, df, noncentrality) + sps.nct.cdf(-t_crit, df, noncentrality)
     )
@@ -39,155 +27,90 @@ def _two_sided_power(t_crit: float, df: int, noncentrality: float) -> float:
     return min(1.0, max(0.0, p))
 
 
-def _power_at(n_per_group: int, d: float, alpha: float) -> float:
+def two_sample_power(n_per_group: int, d: float, alpha: float) -> float:
+    """Power of a two-sample t-test with equal groups."""
+    return _two_sided_power(2 * n_per_group - 2, d * (n_per_group / 2) ** 0.5, alpha)
+
+
+def paired_power(n: int, d: float, alpha: float) -> float:
+    """Power of a paired t-test on ``n`` within-person differences."""
+    return _two_sided_power(n - 1, d * n**0.5, alpha)
+
+
+def relation_power(n: int, rho: float, alpha: float) -> float:
     """
-    Exact power of a two-sample t-test (equal groups, two-sided) via the non-central t
-    distribution.
+    Power of the test of Spearman's correlation on ``n`` people, on Fisher's z scale
+    with the variance that the interval has.
     """
-    df = 2 * n_per_group - 2
-    noncentrality = d * (n_per_group / 2) ** 0.5
-    t_crit = sps.t.ppf(1.0 - alpha / 2.0, df)
-    return _two_sided_power(t_crit, df, noncentrality)
+    if n < 4:
+        return 0.0
+    spread, shift = math.sqrt(1 + rho**2 / 2), math.atanh(rho) * math.sqrt(n - 3)
+    limit = sps.norm.ppf(1 - alpha / 2)
+    return float(
+        sps.norm.sf((limit - shift) / spread) + sps.norm.cdf((-limit - shift) / spread)
+    )
 
 
-def two_sample_power_curve(
-    effect_sizes: Iterable[float] = DEFAULT_EFFECT_SIZES,
-    *,
-    alpha: float = DEFAULT_ALPHA,
-    power_target: float = DEFAULT_POWER_TARGET,
-    max_total_n: int = DEFAULT_MAX_TOTAL_N,
-) -> dict:
-    """The power/sensitivity curve as JSON-friendly planning data."""
-    sizes = [float(d) for d in effect_sizes]
-    if not sizes:
-        raise ValueError("at least one effect size is required")
-    if any(d <= 0 or d != d for d in sizes):
-        raise ValueError(f"effect sizes must be positive numbers, got {effect_sizes!r}")
-    _validate(alpha, power_target, max_total_n)
-
-    max_per_group = max_total_n // 2
-    ns = list(range(2, max_per_group + 1))
-    curves: list[dict] = []
-    required: list[dict] = []
-    for d in sizes:
-        powers = [_power_at(n, d, alpha) for n in ns]
-        curves.append(
-            {
-                "effectSize": d,
-                "points": [
-                    {"nPerGroup": n, "totalN": 2 * n, "power": round(p, 6)}
-                    for n, p in zip(ns, powers, strict=True)
-                ],
-            }
-        )
-        reached = next(
-            ((n, p) for n, p in zip(ns, powers, strict=True) if p >= power_target), None
-        )
-        required.append(
-            {
-                "effectSize": d,
-                "nPerGroup": reached[0] if reached else None,
-                "totalN": 2 * reached[0] if reached else None,
-                "powerAtTargetN": round(reached[1], 6) if reached else None,
-                "reachesTarget": reached is not None,
-            }
-        )
-
-    return {
-        "model": ("two-sample t-test, independent means, equal per-group n, two-sided"),
-        "assumption": "Cohen's d is an exploration input, not an observed result.",
-        "alpha": alpha,
-        "powerTarget": power_target,
-        "maxTotalN": max_total_n,
-        "curves": curves,
-        "requiredN": required,
-    }
+#: What Cohen's conventions call a medium correlation.
+MEDIUM_RELATION = 0.3
 
 
-def _paired_power_at(n: int, d: float, alpha: float) -> float:
-    """Exact two-sided power for a paired t-test on within-person differences."""
-    df = n - 1
-    noncentrality = d * n**0.5
-    t_crit = sps.t.ppf(1.0 - alpha / 2.0, df)
-    return _two_sided_power(t_crit, df, noncentrality)
+def weakest_relation(n: int, relations: int = 1) -> float | None:
+    """The weakest relation that ``n`` people show four times in five, to the next
+    hundredth, when the study tests this many; None when they can't show any."""
+    return next(
+        (
+            hundredths / 100
+            for hundredths in range(1, 100)
+            if relation_power(n, hundredths / 100, 0.05 / relations) >= 0.8
+        ),
+        None,
+    )
 
 
-def paired_power_curve(
-    effect_sizes: Iterable[float] = DEFAULT_EFFECT_SIZES,
-    *,
-    alpha: float = DEFAULT_ALPHA,
-    power_target: float = DEFAULT_POWER_TARGET,
-    max_total_n: int = DEFAULT_MAX_TOTAL_N,
-) -> dict:
-    """Power planning for a within-subjects comparison."""
-    sizes = [float(d) for d in effect_sizes]
-    if not sizes:
-        raise ValueError("at least one effect size is required")
-    if any(d <= 0 or d != d for d in sizes):
-        raise ValueError(f"effect sizes must be positive numbers, got {effect_sizes!r}")
-    _validate(alpha, power_target, max_total_n)
-
-    ns = list(range(2, max_total_n + 1))
-    curves: list[dict] = []
-    required: list[dict] = []
-    for d in sizes:
-        powers = [_paired_power_at(n, d, alpha) for n in ns]
-        curves.append(
-            {
-                "effectSize": d,
-                "points": [
-                    {"nPerGroup": n, "totalN": n, "power": round(p, 6)}
-                    for n, p in zip(ns, powers, strict=True)
-                ],
-            }
-        )
-        reached = next(
-            ((n, p) for n, p in zip(ns, powers, strict=True) if p >= power_target), None
-        )
-        required.append(
-            {
-                "effectSize": d,
-                "nPerGroup": reached[0] if reached else None,
-                "totalN": reached[0] if reached else None,
-                "powerAtTargetN": round(reached[1], 6) if reached else None,
-                "reachesTarget": reached is not None,
-            }
-        )
-
-    return {
-        "model": "paired t-test, within-subjects differences, two-sided",
-        "assumption": "Cohen's d is an exploration input, not an observed result.",
-        "alpha": alpha,
-        "powerTarget": power_target,
-        "maxTotalN": max_total_n,
-        "curves": curves,
-        "requiredN": required,
-    }
+def people_to_relate(relations: int = 1) -> int:
+    """How many people show a medium one as often, to the next five."""
+    return next(
+        n
+        for n in count(5, 5)
+        if relation_power(n, MEDIUM_RELATION, 0.05 / relations) >= 0.8
+    )
 
 
-def minimum_detectable_d(
-    n: int, design: str, *, power: float = 0.8, alpha: float = DEFAULT_ALPHA
-) -> float | None:
+def mcnemar_power(n: int, share_a: float, share_b: float, alpha: float) -> float:
     """
-    Cohen's d (between) or d_z standardized by the difference SD (within),
-    reachable at ``power`` with ``n`` per arm or paired participants respectively.
-    None when even d=5 is not enough.
-    A property of the design, not of any observed effect.
+    Power of McNemar's exact test on ``n`` people who each give one of two answers in
+    both conditions. A person's two answers are taken as unrelated: when they go
+    together, fewer people change their answer and the power is higher.
     """
-    if design not in {"between", "within"}:
-        raise ValueError(f"design must be 'between' or 'within', got {design!r}")
-    if isinstance(n, bool) or not isinstance(n, Integral) or n < 2:
-        raise ValueError(f"n must be an integer of at least 2, got {n!r}")
-    if not 0 < power < 1 or not 0 < alpha < 1:
-        raise ValueError("power and alpha must lie strictly between 0 and 1")
-    curve = _power_at if design == "between" else _paired_power_at
-    lo, hi = 0.01, 5.0
-    if curve(n, hi, alpha) < power:
-        return None
-    for _ in range(40):
-        mid = (lo + hi) / 2
-        if curve(n, mid, alpha) >= power:
-            hi = mid
-        else:
-            lo = mid
-    return round(hi, 3)
+    only_a, only_b = share_a * (1 - share_b), share_b * (1 - share_a)
+    changed = only_a + only_b
+    if not changed:
+        return 0.0
+    m = np.arange(n + 1)
+    # Up to ``low`` changes in one direction, the two-sided p-value is below alpha.
+    low = sps.binom.ppf(alpha / 2, m, 0.5) - 1
+    found = sps.binom.cdf(low, m, only_b / changed)
+    found += sps.binom.sf(m - low - 1, m, only_b / changed)
+    return float(np.sum(sps.binom.pmf(m, n, changed) * found))
+
+
+def fisher_power(
+    n_per_group: int, share_a: float, share_b: float, alpha: float
+) -> float:
+    """Power of Fisher's exact test on two equal groups, over every possible result."""
+    n = n_per_group
+    k = np.arange(n + 1)
+    a, b = sps.binom.pmf(k, n, share_a), sps.binom.pmf(k, n, share_b)
+    ways = gammaln(n + 1) - gammaln(k + 1) - gammaln(n - k + 1)
+    power = 0.0
+    for total in range(2 * n + 1):
+        x = k[max(0, total - n) : min(n, total) + 1]
+        chance = np.exp(ways[x] + ways[total - x] - np.max(ways[x] + ways[total - x]))
+        chance /= chance.sum()
+        ordered = np.sort(chance)
+        # Two-sided: every result at most as likely, ties told apart from rounding.
+        at_most = np.searchsorted(ordered, chance * (1 + 1e-9), side="right")
+        p = np.cumsum(ordered)[at_most - 1]
+        power += float(np.sum((a[x] * b[total - x])[p < alpha]))
+    return power

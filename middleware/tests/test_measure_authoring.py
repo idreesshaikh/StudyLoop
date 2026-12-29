@@ -6,6 +6,7 @@ from middleware.app import create_app
 from middleware.settings import Settings
 from protocol.loader import validate_protocol
 from protocol.measure_catalog import measure_catalog
+from study_helpers import design
 
 from middleware import compiler
 
@@ -23,9 +24,7 @@ def client(tmp_path):
 
 
 def study(client):
-    return client.post(
-        "/projects/implicit/studies", json={"name": "Catalog study"}
-    ).json()["id"]
+    return client.post("/studies", json={"name": "Catalog study"}).json()["id"]
 
 
 def test_catalog_and_suggestions_are_read_only_and_work_before_a_protocol(client):
@@ -48,7 +47,7 @@ def test_catalog_and_suggestions_are_read_only_and_work_before_a_protocol(client
     assert result.json()["suggestions"][0]["id"] == "S36"
     assert result.json()["calibrated"] is False
     assert client.get(f"/studies/{sid}/conversation").json()["turns"] == []
-    assert client.get("/projects/implicit").json()["studies"][0]["hasProtocol"] is False
+    assert client.get("/studies").json()[0]["hasProtocol"] is False
 
 
 @pytest.mark.parametrize(
@@ -111,7 +110,7 @@ def test_confirmed_measures_compile_with_their_capture_and_analysis(template, id
     ]
     result = compiler.compile_moves(moves)
     assert result.valid, (result.errors, result.unresolved)
-    assert result.draft["protocolVersion"] == 6
+    assert result.draft["protocolVersion"] == 7
     assert [row["id"] for row in result.draft["measures"]] == [
         ident for ident in ids if ident != "S10"
     ]
@@ -210,11 +209,7 @@ def test_manual_edits_keep_existing_measure_scale_wording_covariate_and_audit(cl
 
     from protocol.measures import shipped_instruments
 
-    from middleware import template_registry
-
-    protocol = template_registry.instantiate_template(
-        "within-subjects-crossover-v2", {}
-    )["protocol"]
+    protocol = design("with-and-without-ai")
     legacy = next(
         row for row in shipped_instruments() if row["id"] == "legacy-tlx-inspired"
     )
@@ -243,7 +238,7 @@ def test_manual_edits_keep_existing_measure_scale_wording_covariate_and_audit(cl
     ]
     protocol["researchQuestions"] = [protocol["researchQuestions"][0]]
     sid = client.post(
-        "/projects/implicit/studies",
+        "/studies",
         json={"name": "Existing scales", "protocol": protocol},
     ).json()["id"]
     result = client.post(

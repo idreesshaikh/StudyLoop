@@ -1,37 +1,39 @@
-"""Study-scoped evidence maps and proposals, reusing researcher approval."""
+"""Evidence maps: published designs a researcher imports, compares and uses."""
 
 import json
 import secrets
 
-from fastapi import Depends, HTTPException
+from fastapi import HTTPException
 from protocol.evidence import validate_evidence_map
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from middleware import design_dialogue, study_advice, study_plan
 from middleware.db import ConversationTurn, DesignMoveRow, EvidenceMapRow
 from middleware.evidence_mapping import (
+    EvidenceChoice,
     EvidenceContext,
-    EvidenceProposal,
     digest,
     latest_map,
     rank_candidates,
 )
+from middleware.route_helpers import draft_base_yaml
 
 
-def register_routes(app, db, require_study, now, conversation_seq, current_draft):
+def register_routes(app, db, study_access, now, conversation_seq, conversation_moves):
     path = "/studies/{study_id}/evidence-map"
 
-    @app.get(path, dependencies=[Depends(require_study("view"))])
-    def get_map(study_id: str, s: Session = Depends(db)):
+    @app.get(path, dependencies=[study_access])
+    def get_map(study_id: str, s: Session = db):
         row = latest_map(s, study_id)
         return {
             "document": row.document if row else None,
             "digest": row.digest if row else None,
         }
 
-    @app.put(path, dependencies=[Depends(require_study("contribute"))])
-    def import_map(study_id: str, document: dict, s: Session = Depends(db)):
+    @app.put(path, dependencies=[study_access])
+    def import_map(study_id: str, document: dict, s: Session = db):
         if len(json.dumps(document)) > 1_000_000:
             raise HTTPException(413, "Evidence maps must be smaller than 1 MB.")
         errors = validate_evidence_map(document)
@@ -76,15 +78,16 @@ def register_routes(app, db, require_study, now, conversation_seq, current_draft
                 ) from exc
         return {"document": document, "digest": fingerprint}
 
-    @app.post(path + "/candidates", dependencies=[Depends(require_study("view"))])
-    def candidates(study_id: str, body: EvidenceContext, s: Session = Depends(db)):
+    @app.post(path + "/candidates", dependencies=[study_access])
+    def candidates(study_id: str, body: EvidenceContext, s: Session = db):
         row = latest_map(s, study_id)
         if not row:
             raise HTTPException(409, "Import an evidence map first.")
         return {"digest": row.digest, "candidates": rank_candidates(row.document, body)}
 
-    @app.post(path + "/propose", dependencies=[Depends(require_study("contribute"))])
-    def propose(study_id: str, body: EvidenceProposal, s: Session = Depends(db)):
+    @app.post(path + "/use", dependencies=[study_access])
+    def use(study_id: str, body: EvidenceChoice, s: Session = db):
+        """Take a published design into the plan, with the sources it rests on."""
         row = latest_map(s, study_id)
         if not row or row.digest != body.mapDigest:
             raise HTTPException(409, "The evidence map changed. Compare methods again.")
@@ -102,37 +105,9 @@ def register_routes(app, db, require_study, now, conversation_seq, current_draft
         if not candidate or candidate["status"] not in ("compatible", "conditional"):
             raise HTTPException(
                 409,
-                "This method needs more evidence or does not meet your constraints.",
+                "This method doesn’t fit your study yet.",
             )
         fingerprint = digest(body.model_dump(by_alias=True))
-        draft = current_draft(s, study_id)
-        recipes = list(
-            dict.fromkeys(
-                measure["analysisRecipe"]
-                for measure in candidate["study"]["measures"]
-                if measure["analysisRecipe"]
-            )
-        )
-        target_rq = next(
-            (
-                rq["id"]
-                for rq in draft.get("researchQuestions", [])
-                if rq["text"].strip().casefold() == body.query.strip().casefold()
-            ),
-            None,
-        )
-        changes_design = (
-            draft.get("participants", {}).get("design") != candidate["designFamily"]
-        )
-        if changes_design and (not recipes or not target_rq):
-            raise HTTPException(
-                409,
-                "A design change needs mapped analysis recipes and an exact "
-                "draft research-question match. Review the map and draft first.",
-            )
-        analysis = (
-            {"rq": target_rq, "recipes": recipes} if recipes and target_rq else None
-        )
         request_id = "evidence:" + body.requestId
         prior = s.scalar(
             select(ConversationTurn).where(
@@ -158,8 +133,8 @@ def register_routes(app, db, require_study, now, conversation_seq, current_draft
             source="scripted",
             created_at=now(),
             request_id=request_id,
-            text="Review this evidence-linked choice. Accepting it updates "
-            "the draft, not the running protocol.",
+            text=f"You chose a {candidate['designFamily']} design from the evidence "
+            "map.",
         )
         s.add(turn)
         try:
@@ -179,21 +154,23 @@ def register_routes(app, db, require_study, now, conversation_seq, current_draft
             "context": context.model_dump(by_alias=True),
             "candidate": candidate,
         }
+        moves = conversation_moves(s, study_id)
+        plan = study_plan.plan_state(moves, draft_base_yaml(s, study_id))
+        before = dict(plan.values)
+        plan.state("design", candidate["designFamily"])
+        study_advice.settle(plan, finish=not plan.missing())
+        changed = design_dialogue.changes(before, plan.values)
         s.add(
             DesignMoveRow(
                 id=move_id,
                 study_id=study_id,
                 turn_id=turn.id,
                 seq=1,
-                kind="set-field",
+                kind=study_plan.PLAN_KIND,
                 target="participants.design",
-                proposal=f"Use a {candidate['designFamily']} design.",
-                patch={
-                    "op": "set-field",
-                    "path": ["participants", "design"],
-                    "value": candidate["designFamily"],
-                    "evidenceAnalysis": analysis,
-                },
+                proposal=". ".join(f"{name}: {text}" for name, text in changed.items())
+                or f"Use a {candidate['designFamily']} design",
+                patch=plan.patch(study_id),
                 grounding=[
                     {
                         "ref": "evidence:" + row.map_id,
@@ -202,7 +179,9 @@ def register_routes(app, db, require_study, now, conversation_seq, current_draft
                         "evidence": snapshot,
                     }
                 ],
-                status="proposed",
+                status="accepted",
+                decided_by="Researcher",
+                decided_at=now(),
             )
         )
         s.commit()

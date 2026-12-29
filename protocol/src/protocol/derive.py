@@ -1,4 +1,4 @@
-"""Derive TERN VS Code settings from a study protocol."""
+"""Derive StudyCode VS Code settings from a study protocol."""
 
 from protocol.errors import ProtocolError
 
@@ -7,7 +7,7 @@ _PREFIX = "tern"
 _AGENT_HOOK_EVENTS = ("SessionStart", "PostToolUse", "Stop", "SessionEnd")
 
 # Hooks are fire-and-forget with a short timeout - a down middleware must never stall
-# the participant's agent (NFR-1 applies to the agent too).
+# the participant's agent: capture must never block it either.
 _AGENT_HOOK_TIMEOUT_S = 10
 
 AGENT_HOOK_ENV_VARS = (
@@ -37,7 +37,7 @@ def derive_overlay_settings(
     if instrument is None:
         raise ProtocolError(
             "this protocol declares no tern instrument  -  it is an "
-            "agent-participant study (FR-PROT-9). Use `derive agent-hooks` for "
+            "agent-participant study. Use `derive agent-hooks` for "
             "its harness-oriented config; there is no overlay to derive."
         )
     conditions = protocol["conditions"]
@@ -59,21 +59,20 @@ def derive_overlay_settings(
         settings[f"{_PREFIX}.session.taskId"] = task["id"]
     _flatten(_PREFIX, instrument, settings)
 
+    # task.minutes is the expected working time for one task; the session's own
+    # durationMinutes is the hard cap StudyCode counts down to. Clamping the session
+    # countdown to a task's expected time ended long sessions early.
     settings.setdefault(
         f"{_PREFIX}.session.durationMinutes",
         protocol["session"]["durationMinutes"],
     )
-    if task and task.get("minutes"):
-        settings[f"{_PREFIX}.session.durationMinutes"] = min(
-            settings[f"{_PREFIX}.session.durationMinutes"], task["minutes"]
-        )
     return settings
 
 
 def derive_agent_hooks(protocol: dict, *, command: str = "agent-capture-hook") -> dict:
     """
     Return the ``.claude/settings.json`` hooks section for the task workspace, derived
-    from the protocol alone (FR-AGENT-2, extends FR-PROT-4's no-side-channel rule).
+    from the protocol alone: no setting reaches the hooks by another channel.
     """
     instruments = protocol.get("instruments", {})
     agent = instruments.get("agentCapture")
@@ -86,8 +85,7 @@ def derive_agent_hooks(protocol: dict, *, command: str = "agent-capture-hook") -
     if adapter != "claude-code":
         raise ProtocolError(
             f"agent adapter {adapter!r} has no hook pack; only 'claude-code' "
-            "is supported here (others are behind the FR-AGENT-4 extension "
-            "point)"
+            "is supported here"
         )
     capture_policy = ((protocol.get("capture") or {}).get("privacy") or {}).get(
         "agentContentPolicy"

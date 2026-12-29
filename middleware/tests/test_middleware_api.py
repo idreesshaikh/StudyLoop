@@ -304,7 +304,7 @@ def test_dataset_retains_collected_fields_after_toggle_disable(client):
 def test_session_listing_merges_legs(client):
     client.post("/ingest/events", json=[event(0)])
     client.post("/ingest/metrics", json=[metric_row()])
-    sessions = client.get("/studies/pilot-2026/sessions").json()
+    sessions = client.get("/studies/pilot-2026/status").json()["sessions"]
     assert len(sessions) == 1
     assert sessions[0]["events"] == 1
     assert sessions[0]["metricRows"] == 1
@@ -316,54 +316,52 @@ def test_event_type_filter(client):
     assert [e["seq"] for e in only] == [1]
 
 
-def test_file_upload_is_content_addressed(client, tmp_path):
-    upload = {"file": ("consent-form.pdf", b"pdf-bytes", "application/pdf")}
-    first = client.post(
-        "/ingest/files", data={"sessionId": "S1", "studyId": "pilot-2026"}, files=upload
-    )
+def test_session_event_pages_report_total_and_truncation(client):
+    batch = {"source": "tern", "events": [event(i) for i in range(12)]}
+    assert client.post("/ingest/events", json=batch).status_code == 200
+
+    first = client.get("/sessions/S1/events", params={"limit": 5})
     assert first.status_code == 200
-    assert first.json()["duplicate"] is False
-    again = client.post(
-        "/ingest/files", data={"studyId": "pilot-2026"}, files=upload
-    ).json()
-    assert again["duplicate"] is True
-    assert again["sha256"] == first.json()["sha256"]
+    assert [e["seq"] for e in first.json()] == [0, 1, 2, 3, 4]
+    assert first.headers["X-Total-Count"] == "12"
+    assert first.headers["X-Offset"] == "0"
+    assert first.headers["X-Limit"] == "5"
+    assert first.headers["X-Truncated"] == "true"
 
+    second = client.get("/sessions/S1/events", params={"limit": 5, "offset": 5})
+    assert [e["seq"] for e in second.json()] == [5, 6, 7, 8, 9]
+    assert second.headers["X-Offset"] == "5"
+    assert second.headers["X-Truncated"] == "true"
 
-@pytest.mark.parametrize(
-    "filename", ["../notes.txt", "nested/notes.txt", "..\\notes.txt", "x" * 256]
-)
-def test_file_upload_rejects_unsafe_names_without_writing(client, tmp_path, filename):
-    response = client.post(
-        "/ingest/files",
-        data={"studyId": "pilot-2026"},
-        files={"file": (filename, b"synthetic notes", "text/plain")},
+    last = client.get("/sessions/S1/events", params={"limit": 5, "offset": 10})
+    assert [e["seq"] for e in last.json()] == [10, 11]
+    assert last.headers["X-Truncated"] == "false"
+
+    filtered = client.get(
+        "/sessions/S1/events", params={"type": "fatigue_response", "limit": 5}
     )
-    assert response.status_code == 400, response.text
-    assert not list((tmp_path / "data").rglob("*notes*"))
+    assert filtered.headers["X-Total-Count"] == "12"
+
+    assert client.get("/sessions/S1/events", params={"limit": 0}).status_code == 422
+    assert client.get("/sessions/S1/events", params={"offset": -1}).status_code == 422
 
 
-def test_unicode_upload_keeps_metadata_and_exports_content_with_safe_name(client):
-    import io
-    import zipfile
-
-    filename = "研究 notes 🧪.txt"
-    content = "Synthetic observations: naïve – fine".encode()
-    response = client.post(
-        "/ingest/files",
-        data={"studyId": "pilot-2026"},
-        files={"file": (filename, content, "text/plain")},
-    )
-    assert response.status_code == 200, response.text
-    metadata = client.get("/files").json()
-    assert metadata[0]["filename"] == filename
-    exported = client.get("/studies/pilot-2026/data-bundle")
-    assert exported.status_code == 200
-    with zipfile.ZipFile(io.BytesIO(exported.content)) as bundle:
-        name = next(n for n in bundle.namelist() if n.startswith("files/"))
-        assert name.endswith("_notes_.txt")
-        assert ".." not in name and "\\" not in name
-        assert bundle.read(name) == content
+def test_session_events_default_page_is_not_a_silent_truncation(client):
+    total = 10_005
+    for start in range(0, total, 2500):
+        batch = [
+            event(i, ts=f"2026-07-11T10:00:00.{i:06d}Z")
+            for i in range(start, min(start + 2500, total))
+        ]
+        r = client.post("/ingest/events", json={"source": "tern", "events": batch})
+        assert r.status_code == 200, r.text
+    first = client.get("/sessions/S1/events")
+    assert len(first.json()) == 10_000
+    assert first.headers["X-Total-Count"] == str(total)
+    assert first.headers["X-Truncated"] == "true"
+    rest = client.get("/sessions/S1/events", params={"offset": 10_000})
+    assert [e["seq"] for e in rest.json()] == list(range(10_000, total))
+    assert rest.headers["X-Truncated"] == "false"
 
 
 @pytest.mark.parametrize("version", [None, "invalid", 1.5, True, [], {}, 2**63])
@@ -371,7 +369,7 @@ def test_invalid_metric_schema_rejects_whole_batch_and_allows_retry(client, vers
     rows = [metric_row(), {**metric_row(file="bad.py"), "schemaVersion": version}]
     response = client.post("/ingest/metrics", json=rows)
     assert response.status_code == 422, response.text
-    assert client.get("/studies/pilot-2026/sessions").json() == []
+    assert client.get("/studies/pilot-2026/dataset").json()["rows"] == []
     response = client.post("/ingest/metrics", json=[metric_row()])
     assert response.status_code == 200, response.text
     assert response.json()["inserted"] == 1
@@ -383,16 +381,6 @@ def test_missing_metric_schema_is_retained_with_an_integrity_flag(client):
     response = client.post("/ingest/metrics", json=[row])
     assert response.status_code == 200, response.text
     assert response.json()["flagged"] == 1
-
-
-def upload(
-    client, filename: str, content: bytes = b"x", study: str = "pilot-2026"
-) -> dict:
-    return client.post(
-        "/ingest/files",
-        data={"studyId": study},
-        files={"file": (filename, content, "text/plain")},
-    ).json()
 
 
 def test_protocol_summary_merges_analysis_plan(client):
@@ -407,6 +395,20 @@ def test_protocol_summary_merges_analysis_plan(client):
     assert [p["name"] for p in doc["phases"]][:2] == ["design", "ethics"]
 
 
+def test_dataset_reads_only_the_types_asked_for_and_every_metric(client):
+    client.post("/ingest/events", json=[event(0), event(1, type_="task_outcome")])
+    client.post("/ingest/metrics", json=[metric_row()])
+
+    def types(query=""):
+        rows = client.get(f"/studies/pilot-2026/dataset{query}").json()["rows"]
+        return sorted(row["source"] + ":" + row["type"] for row in rows)
+
+    assert len(types()) == 3
+    only = types("?types=task_outcome,survey_response")
+    assert len(only) == 2
+    assert "tern:task_outcome" in only and only[0].startswith("metrics:")
+
+
 def test_status_document_reports_sessions_gaps_and_rq_coverage(client):
     client.post("/ingest/events", json=[event(i) for i in [0, 1, 4]])
     client.post("/ingest/metrics", json=[metric_row()])
@@ -418,9 +420,7 @@ def test_status_document_reports_sessions_gaps_and_rq_coverage(client):
     assert session["sessionId"] == "S1"
     assert session["events"] == 3
     assert session["metricRows"] == 1
-    assert session["gapCount"] == 1
     assert session["missingEvents"] == 2
-    assert session["complete"] is False
 
     rqs = {rq["id"]: rq for rq in doc["researchQuestions"]}
     assert rqs["RQ-P5"]["recipes"] == [
@@ -428,6 +428,37 @@ def test_status_document_reports_sessions_gaps_and_rq_coverage(client):
         "task-outcome-by-condition",
     ]
     assert all(rq["recipeRuns"] == [] for rq in rqs.values())
+
+
+def test_a_session_is_done_when_it_ended_not_when_nothing_is_missing(client):
+    """A session read as done from its first event, and one lost event kept a
+    finished session from ever counting."""
+    client.post("/ingest/events", json=[event(0), event(1)])
+    client.post(
+        "/ingest/events",
+        json=[
+            event(0, session="S2", type_="session_start", ts="2026-07-11T09:00:00Z"),
+            event(3, session="S2", type_="session_end"),
+        ],
+    )
+    sessions = {
+        s["sessionId"]: s
+        for s in client.get("/studies/pilot-2026/status").json()["sessions"]
+    }
+    assert not sessions["S1"]["missingEvents"] and not sessions["S1"]["ended"]
+    assert sessions["S2"]["ended"] and sessions["S2"]["missingEvents"]
+    # Start times, not ids, say which session came first.
+    assert sessions["S2"]["startedAt"] < sessions["S1"]["startedAt"]
+    live = client.get("/studies/pilot-2026/live").json()["sessions"]
+    assert {s["sessionId"]: s["ended"] for s in live} == {"S1": False, "S2": True}
+
+
+def test_a_session_that_names_two_tasks_is_counted_whole(client):
+    rows = [event(0), {**event(1, type_="session_end"), "taskId": "other"}, event(2)]
+    client.post("/ingest/events", json=rows)
+    (session,) = client.get("/studies/pilot-2026/status").json()["sessions"]
+    assert session["events"] == 3 and session["ended"]
+    assert session["startedAt"] == "2026-07-11T10:00:00.000Z"
 
 
 def test_status_flags_surface_per_session(client):
@@ -462,7 +493,7 @@ def test_live_reports_recent_sessions_with_rate_buckets(client):
     assert live["lastEventType"] == "fatigue_response"
     assert sum(live["rate"]) == 3
     assert len(live["rate"]) == 30
-    assert live["gapCount"] == 0
+    assert live["missingEvents"] == 0
 
 
 def test_live_survives_a_session_whose_received_at_is_in_the_future(client, tmp_path):
@@ -507,12 +538,12 @@ def test_bearer_token_gates_views_but_not_ingest(tmp_path):
         token="s3cret",
     )
     client = TestClient(create_app(settings, clock=lambda: FROZEN_NOW))
-    # Sensors keep working unauthenticated (NFR-1: never block a session).
+    # Sensors keep working unauthenticated: never block a session.
     assert client.post("/ingest/events", json=[event(0)]).status_code == 200
     assert client.get("/health").status_code == 200
-    assert client.get("/studies/pilot-2026/sessions").status_code == 401
+    assert client.get("/studies/pilot-2026/dataset").status_code == 401
     ok = client.get(
-        "/studies/pilot-2026/sessions", headers={"Authorization": "Bearer s3cret"}
+        "/studies/pilot-2026/dataset", headers={"Authorization": "Bearer s3cret"}
     )
     assert ok.status_code == 200
 
@@ -532,18 +563,23 @@ def test_spa_is_served_when_built(tmp_path):
     res = client.get("/")
     assert "mission control" in res.text
     assert res.headers["cache-control"] == "no-cache"
-    deep = client.get("/p/my-lab/studies/pilot-2026")
+    deep = client.get("/studies/pilot-2026", headers={"Accept": "text/html"})
     assert "mission control" in deep.text
     assert deep.headers["cache-control"] == "no-cache"
-    assert "mission control" in client.get("/invitations/abc123").text
     assert client.get("/assets/app.js").status_code == 200
     assert client.get("/health").json()["status"] == "ok"
+
+    cut = client.get(
+        "/studies", headers={"Accept": "text/html"}, follow_redirects=False
+    )
+    assert (cut.status_code, cut.headers["location"]) == (303, "/home")
+    assert client.get("/studies").json()[0]["id"] == "pilot-2026"
 
     # Every top-level client route App.tsx renders must be enumerated here too  -
     # a route missing from this allowlist is invisible to the SPA fallback and a
     # direct navigation, refresh, or bookmark 404s on the *server*, even though
     # the client-side router would have handled it fine from a soft navigation.
-    for route in ("/home", "/start", "/settings", "/repertoire", "/signin"):
+    for route in ("/home", "/repertoire", "/signin"):
         res = client.get(route)
         assert res.status_code == 200, f"{route} should serve the SPA shell"
         assert "mission control" in res.text, route
@@ -586,14 +622,14 @@ def test_no_protocol_means_accept_all(tmp_path):
         "/ingest/events", json=[event(0, participant="X", condition="weird")]
     ).json()
     assert res["flagged"] == 0
-    assert client.get("/studies/anything/dataset").status_code == 200
+    assert len(client.get("/sessions/S1/events").json()) == 1
 
 
 def test_stale_database_schema_fails_loudly_at_startup(tmp_path):
     """
     A database created by an older middleware (e.g. a database from before
     events.source existed) must be rejected AT STARTUP with a remediation message - not
-    pass /health and then 500 on the first ingest (NFR-1/NFR-2: sensor-facing failures
+    pass /health and then 500 on the first ingest (sensor-facing failures
     are never quiet).
     """
     import sqlite3

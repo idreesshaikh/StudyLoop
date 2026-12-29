@@ -13,6 +13,7 @@ def test_s2_key_resolution(monkeypatch, key, expected):
     monkeypatch.setenv("MIDDLEWARE_S2_API_KEY", key)
     monkeypatch.delenv("S2_API_KEY", raising=False)
     script = Path(__file__).resolve().parents[2] / "scripts" / "corpus_harvest.py"
+    monkeypatch.syspath_prepend(script.parent)
     spec = importlib.util.spec_from_file_location("corpus_harvest", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -1,14 +1,61 @@
+# What researchers install: one wheel with the server, the built web app, the guide and
+# the templates. scripts/build_release.py builds and tries it.
 [project]
-name = "human-ai-studies-framework"
-version = "0.1.0"
-description = "Framework for Conducting Human-AI Studies - workspace root"
+name = "studyloop"
+version = "1.1.0"
+description = "Design, run and analyse studies of people at a computer, with or without AI"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Idrees Razak" }]
 requires-python = ">=3.12"
+# Everything the bundled packages need; scripts/check_workspace_config.py compares them.
+dependencies = [
+    "fastapi>=0.139.0",
+    "httpx>=0.28.1",
+    "jsonschema>=4.26.0",
+    "matplotlib>=3.11.0",
+    "packaging>=24.0",
+    "pandas>=3.0.3",
+    "psycopg[binary]>=3.1.0",
+    "pypdf>=6.0",
+    "python-multipart>=0.0.32",
+    "pyyaml>=6.0.3",
+    "scipy>=1.18.0",
+    "sqlalchemy>=2.0.51",
+    "uvicorn>=0.51.0",
+]
+
+[project.scripts]
+studyloop = "middleware.launch:main"
+
+[project.urls]
+Repository = "https://github.com/idreesshaikh/StudyLoop"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.targets.wheel.force-include]
+"protocol/src/protocol" = "protocol"
+"analysis/src/analysis" = "analysis"
+"middleware/src/middleware" = "middleware"
+# What the server looks for beside itself: settings.ROOT.
+"platform/dist" = "middleware/shipped/platform/dist"
+"site" = "middleware/shipped/site"
+"templates" = "middleware/shipped/templates"
+"docs/papers/README.md" = "middleware/shipped/docs/papers/README.md"
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
 members = ["metrics", "protocol", "middleware", "analysis", "agent-capture"]
+# These have an environment of their own: Tobii's software needs Python 3.10.
+exclude = ["studytrace", "studyagent"]
 
 [dependency-groups]
 dev = [
@@ -20,14 +67,13 @@ dev = [
     "ruff>=0.8",
 ]
 docs = [
-    "mkdocs>=1.6",
+    "mkdocs>=1.6,<2",
     "mkdocs-material>=9.5",
 ]
 
 [tool.ruff]
 line-length = 88
 target-version = "py312"
-extend-exclude = ["metrics/corpus", "artifacts"]  # presentation tooling, not product code
 
 [tool.ruff.lint]
 select = [
@@ -58,7 +104,7 @@ ignore = [
 
 # Tests: `assert` is how they assert, fixture credentials are synthetic, and
 # several shell out to the repo's own CLIs.
-"*/tests/*" = ["S101", "S105", "S106", "S603"]
+"*/tests/*" = ["S101", "S105", "S106", "S310", "S603"]
 
 # Outbound HTTP to fixed https roots or operator-set endpoints.
 "middleware/src/middleware/semantic_scholar.py" = ["S310"]
@@ -73,9 +119,11 @@ ignore = [
 "protocol/src/protocol/export.py" = ["S310", "S603"]
 "agent-capture/src/agent_capture/harness.py" = ["S603"]
 "agent-capture/src/agent_capture/gitutil.py" = ["S603", "S607"]
+"brand/marks.py" = ["E501", "E731"]
 "metrics/src/analyzers/sonar_metrics.py" = ["S603"]
 
 "middleware/src/middleware/__main__.py" = ["S603", "S104"]
+"middleware/src/middleware/launch.py" = ["S310"]
 "middleware/src/middleware/paper_index.py" = ["S608"]
 
 [tool.pytest.ini_options]

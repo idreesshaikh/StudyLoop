@@ -1,4 +1,4 @@
-"""`analysis` CLI (FR-ANA-4)."""
+"""`analysis` CLI."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         "--out", default="results", type=Path, help="output root (default results/)"
     )
 
-    p_val = sub.add_parser("validate", help="check recipe requirements only (FR-ANA-2)")
+    p_val = sub.add_parser("validate", help="check recipe requirements only")
     add_data_args(p_val)
 
     p_notebook = sub.add_parser(

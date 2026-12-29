@@ -1,5 +1,5 @@
 """
-End-to-end runner test on a synthetic dataset with known answers (FR-ANA-3): recipes
+End-to-end runner test on a synthetic dataset with known answers: recipes
 produce the constructed effect, the report is organized by RQ, and a recipe with missing
 data fails at validation naming the missing event type.
 """
@@ -8,6 +8,7 @@ import analysis.recipes  # noqa: F401
 import pytest
 from analysis.dataset import Dataset
 from analysis.runner import run_plan
+from protocol.conduct import EXAMPLE_NOTE
 from tests_support import synthetic_rows
 
 PROTOCOL = {
@@ -50,15 +51,21 @@ def test_run_plan_end_to_end(tmp_path, dataset):
     assert (fdir / "by_condition.svg").exists()
     summary = (fdir / "summary.md").read_text()
     assert "Wilcoxon" in summary
-    assert "hypothesis-generating" in summary
+    assert "Small sample: the estimate is imprecise." in summary
 
     report = (tmp_path / "synthetic-study" / "report.md").read_text()
     assert "## RQ-P1" in report
-    assert "### `fatigue-by-condition` (answers RQ-P1)" in report
-    assert "### `ziegler-acceptance-rate` (answers RQ-P4)" in report
-    assert "Plan validation failures" in report
+    assert (
+        "![Self-reported fatigue by condition](fatigue-by-condition/by_condition.png)"
+        in report
+    )
+    assert (
+        "Tables: [`per_condition.csv`](fatigue-by-condition/per_condition.csv)"
+        in report
+    )
+    assert "## Analyses that did not run" in report
     assert "event type 'agent_turn'" in report
-    assert "**Not run**" in report
+    assert "**Not run.**" in report
 
 
 def test_recipe_metadata_changes_do_not_leak_into_the_next_recipe(
@@ -98,10 +105,8 @@ def test_recipe_metadata_changes_do_not_leak_into_the_next_recipe(
     dataset = Dataset(rows=[], meta={"label": "original"})
     outcome = run_plan(protocol, dataset, "test", out_root=tmp_path)
     assert outcome.ok
-    assert seen == [
-        {"label": "original"},
-        {"label": "original"},
-    ]
+    given = {"label": "original", "protocol": protocol, "control_conditions": []}
+    assert seen == [given, given]
     assert dataset.meta == {"label": "original"}
 
 
@@ -111,8 +116,8 @@ def test_fatigue_recipe_recovers_the_constructed_effect(dataset):
     result = REGISTRY["fatigue-by-condition"].run(dataset)
     test_table = result.tables["test"]
     assert test_table.iloc[0]["effect"] == pytest.approx(-1.0)
-    assert test_table.iloc[0]["p_exact"] == pytest.approx(0.125)
-    assert "hypothesis-generating" in result.summary
+    assert test_table.iloc[0]["p_value"] == pytest.approx(0.125)
+    assert "Small sample: the estimate is imprecise." in result.summary
 
 
 def test_ai_review_recipe_reports_captured_actions_without_claiming_latency(dataset):
@@ -130,7 +135,6 @@ def test_ai_review_recipe_reports_captured_actions_without_claiming_latency(data
 
 def test_task_outcome_recipe_on_constructed_verdicts():
     from analysis.core import REGISTRY
-    from tests_support import synthetic_rows
 
     rows = synthetic_rows()
     for session, participant, condition in sorted(
@@ -156,7 +160,8 @@ def test_task_outcome_recipe_on_constructed_verdicts():
     rates = result.tables["pass_rates"].set_index("condition")
     assert rates.loc["ai-assisted", "passRate"] == 1.0
     assert rates.loc["unassisted", "passRate"] == 0.0
-    assert "Fisher" in result.tables["pass_rate_test"].iloc[0]["test"]
+    # The same people in both conditions: McNemar, not Fisher's test for two groups.
+    assert "McNemar" in result.tables["pass_rate_test"].iloc[0]["test"]
     assert "fatigue_by_outcome" in result.tables
 
 
@@ -195,6 +200,30 @@ def test_dataset_records_why_each_session_is_excluded():
     assert kept == set(sessions) - {pilot, simulated, dropped}
 
 
+def test_a_studygaze_export_says_itself_what_counts_until_studyloop_does():
+    rows = [
+        {"sessionId": "P01-S01", "payload": {"excluded": "not finished"}},
+        {"sessionId": "P901-S01", "payload": {"pilot": True}},
+    ]
+    assert Dataset(rows).exclusions == {
+        "P01-S01": ["researcher-excluded"],
+        "P901-S01": ["pilot"],
+    }
+    decided = [{**row, "pilot": False, "inclusionDecision": "include"} for row in rows]
+    assert Dataset(decided).exclusions == {}
+
+
+def test_an_example_of_only_simulated_sessions_is_analysed_and_labelled(tmp_path):
+    rows = synthetic_rows()
+    for r in rows:
+        r["payload"] = {**(r.get("payload") or {}), "synthetic": True}
+    ds = Dataset(rows=rows, study_id="synthetic-study")
+    assert ds.simulated and ds.exclusions == {}
+    run_plan(PROTOCOL, ds, "synthetic-study", out_root=tmp_path)
+    report = (tmp_path / "synthetic-study" / "report.md").read_text()
+    assert EXAMPLE_NOTE in report
+
+
 def test_report_states_how_many_sessions_were_excluded_and_why(tmp_path):
     rows, sessions, (pilot, simulated, dropped) = _rows_with_three_exclusions()
     outcome = run_plan(
@@ -217,4 +246,4 @@ def test_report_says_so_when_nothing_was_excluded(tmp_path, dataset):
     report = (tmp_path / "synthetic-study" / "report.md").read_text()
     sessions = {r["sessionId"] for r in dataset.rows}
     assert f"Analysed: {len(sessions)} of {len(sessions)} sessions" in report
-    assert "No sessions were excluded." in report
+    assert "No session was left out by a pilot mark or a decision." in report

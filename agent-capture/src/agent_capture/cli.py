@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 from agent_capture.correlate import correlate_session
@@ -83,7 +84,10 @@ def _cmd_snapshot(args) -> int:
 
 
 def _cmd_harness(args) -> int:
-    harness = Harness(_keys(args), args.tests_dir)
+    start = datetime.fromisoformat(args.session_start) if args.session_start else None
+    harness = Harness(
+        _keys(args), args.tests_dir, session_start=start, state_file=args.state
+    )
     return _emit([harness.run(trigger=args.trigger)], args)
 
 
@@ -215,6 +219,15 @@ def _build_parser() -> argparse.ArgumentParser:
     harn = sub.add_parser("harness", help="run acceptance tests -> task_outcome")
     _add_keys(harn)
     harn.add_argument("--tests-dir", required=True, help="task-tests/ directory")
+    harn.add_argument(
+        "--session-start",
+        help="ISO-8601 time the session started; firstGreenMs counts from it",
+    )
+    harn.add_argument(
+        "--state",
+        default=".study-data/harness-state.json",
+        help="keeps the session's seq and first green moment between runs",
+    )
     harn.add_argument(
         "--trigger", default="session-end", choices=["save", "session-end"]
     )

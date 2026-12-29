@@ -1,30 +1,20 @@
-# Reviewing candidate templates
+# Finding designs in the literature
 
-The mining script groups corpus papers by recurring design vocabulary and
-proposes YAML templates. A title or abstract match does not establish that the
-papers share a valid study design. Read the supporting methods before promotion.
+The mining script groups the papers of the literature library by recurring design words. It
+shows which designs people use that StudyLoop doesn't offer yet. A matching title or abstract
+doesn't show that the papers share a valid design, so read their methods before you use one.
 
 From the repository root:
 
 ```bash
-uv run python -m middleware corpus-import
+uv run python -m middleware literature
 uv run python scripts/mine_templates.py
 uv run python scripts/mine_templates.py --gaps
 ```
 
-These commands report candidates and uncovered vocabulary. Add `--write` to
-write qualifying candidates under `templates/drafts/`.
+These commands report candidates and design words that no design of StudyLoop covers
+(`COVERED` in `mine_designs.py`). Add `--write` to write the candidates under
+`templates/drafts/`.
 
-Review the research question, comparison, sampling assumptions, instruments,
-recipes, and cited papers. Check the resulting protocol with the schema and the
-analysis plan against appropriate synthetic data. A schema pass checks structure,
-not scientific validity.
-
-Promote a reviewed candidate by adding its YAML to `templates/registry/` in a
-normal contribution. Validate the registry with:
-
-```bash
-uv run python -m middleware templates
-```
-
-There is no automatic promotion command or moderation service.
+A candidate is a starting point for reading. To offer a design, describe it in
+`templates/designs.yaml`: [Add a study design](../../docs/reference/designs.md).
