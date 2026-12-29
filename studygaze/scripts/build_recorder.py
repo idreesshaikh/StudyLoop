@@ -43,7 +43,9 @@ def requirements(*extra, project=TRACE):
 def carry_python(out, version, packages):
     """A Python of its own in out/python, with these packages in it. Returns its program."""
     shutil.rmtree(out, ignore_errors=True)
-    managed = Path(run("uv", "python", "find", "--managed-python", version, stdout=subprocess.PIPE).stdout.strip()).resolve()
+    # --system: never the Python of a project's .venv, which may be the computer's own and can't be moved.
+    find = ("uv", "python", "find", "--managed-python", "--system", version)
+    managed = Path(run(*find, stdout=subprocess.PIPE).stdout.strip()).resolve()
     shutil.copytree(managed.parents[1], out / "python", symlinks=True, ignore=UNUSED)
     python = out / "python" / "bin" / f"python{version}"
     listed = out / "base.txt"
