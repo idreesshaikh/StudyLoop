@@ -273,7 +273,10 @@ export default async function run({ base, api, post, study, open, check, expect,
       const ended = new Promise((resolve) => (end = resolve));
       await early.route("**/live?*", async (route) => { await ended; await route.continue(); });
       await early.goto(`${base}/studies/${id}?tab=run`);
-      const page = await open(`/studies/${id}?tab=run`);
+      const page = await open();
+      const live = page.waitForResponse("**/live?*"); // the end is only news to a page that saw it run
+      await page.goto(`${base}/studies/${id}?tab=run`);
+      await live;
       const recorded = (n) => page.getByRole("heading", { name: new RegExp(`^${n} of \\d+ sessions recorded$`) });
       const first = rows(page).filter({ hasText: "P01 Session 1" });
       await expect(first).toContainText("running");
