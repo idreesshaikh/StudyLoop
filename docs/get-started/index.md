@@ -43,7 +43,7 @@ This is the same StudyLoop in your browser. It works on a Mac and on Linux, too.
 2. Install StudyLoop:
 
     ```bash
-    uv tool install https://github.com/idreesshaikh/StudyLoop/releases/download/v1.1.1/studyloop-1.1.1-py3-none-any.whl
+    uv tool install https://github.com/idreesshaikh/StudyLoop/releases/download/v1.2.0/studyloop-1.2.0-py3-none-any.whl
     ```
 
 3. Open it:

@@ -2,7 +2,7 @@
 # the templates. scripts/build_release.py builds and tries it.
 [project]
 name = "studyloop"
-version = "1.1.1"
+version = "1.2.0"
 description = "Research how people work with AI, from plan to results"
 readme = "README.md"
 license = "MIT"
