@@ -61,7 +61,7 @@ function chooseAppearance(appearance: Appearance): void {
 
 const send = (command: MenuCommand, folder?: string): void => mainWindow?.webContents.send('study:command', command, folder)
 
-const guide = (): string => app.isPackaged ? join(process.resourcesPath, 'help/running-a-study.html') : join(app.getAppPath(), 'docs/running-a-study.md')
+const guide = (page: string): string => app.isPackaged ? join(process.resourcesPath, `help/${page}.html`) : join(app.getAppPath(), `docs/${page}.md`)
 const acknowledgements = (): string => join(app.isPackaged ? join(process.resourcesPath, 'licences') : app.getAppPath(), 'THIRD-PARTY-NOTICES.md')
 
 function buildMenu(): void {
@@ -111,7 +111,10 @@ function buildMenu(): void {
     {
       role: 'help',
       submenu: [
-        { label: 'StudyGaze Help', accelerator: 'Cmd+?', click: () => void shell.openPath(guide()) },
+        { label: 'StudyGaze Help', accelerator: 'Cmd+?', click: () => void shell.openPath(guide('running-a-study')) },
+        { label: 'Your First Session', click: () => void shell.openPath(guide('first-session')) },
+        { label: 'Open Example Study', click: () => send('open-example') },
+        { type: 'separator' },
         { label: 'Acknowledgements', click: () => void shell.openPath(acknowledgements()) }
       ]
     }

@@ -11,6 +11,9 @@ extraResources:
   # StudyTrace and the Python that runs it, from scripts/build_recorder.py.
   - from: recorder
     to: recorder
+  # The example study, from scripts/build_example.py.
+  - from: example
+    to: example
   # The guide, from scripts/build_help.ts.
   - from: help
     to: help

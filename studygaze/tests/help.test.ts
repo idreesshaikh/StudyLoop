@@ -9,6 +9,7 @@ it('makes a page of every part of the guide, with no link that leads nowhere', (
   try {
     buildHelp(out)
     expect(readdirSync(out)).toContain('running-a-study.html')
+    expect(readdirSync(join(out, 'first-session'))).toContain('setup.webp')
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

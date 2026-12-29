@@ -45,6 +45,23 @@ beforeEach(async () => { root = await fs.mkdtemp(join(tmpdir(), 'studygaze-test-
 afterEach(async () => { windows.length = 0; await fs.rm(root, { recursive: true, force: true }) })
 
 describe('StudyTrace integration', () => {
+  it('opens a copy of the example study, keeps what was changed in it, and starts anew once it was deleted', async () => {
+    const example = join(root, 'app', 'example'), settings = join(root, 'user', 'settings.json'), copy = join(root, 'user', 'Example Study')
+    await fs.mkdir(example, { recursive: true })
+    await writeStudy(example, { name: 'Example Study' })
+    await put(join(example, 'P01', 'S01', 'metadata.json'), { created_unix_ms: 1000, ended_unix_ms: 2000 })
+    await fs.mkdir(dirname(settings), { recursive: true })
+    const controller = new StudyController({} as BrowserWindow, settings, '', { snapshot: () => ({}), setAllowlist: (_: string[]) => {} } as BrowserBridge, { initialize: async () => {} } as Recorder, { example })
+    await controller.initialize()
+    expect((await controller.openExample()).study).toMatchObject({ name: 'Example Study' })
+    await controller.renameStudy('Mine')
+    expect((await controller.openExample()).study).toMatchObject({ name: 'Mine' })
+    expect(JSON.parse(await fs.readFile(settings, 'utf8')).studies).toHaveLength(1)
+    await fs.rm(copy, { recursive: true })
+    expect((await controller.openExample()).study).toMatchObject({ name: 'Example Study' })
+    expect(await fs.readdir(join(example, 'P01'))).toEqual(['S01'])
+  })
+
   it('surfaces browser capture events and warnings in a saved session', async () => {
     await put(join(root, 'P032', 'S01', 'metadata.json'), { created_unix_ms: 1000, ended_unix_ms: 2000 })
     await put(join(root, 'P032', 'S01', 'browser', 'session.json'), {

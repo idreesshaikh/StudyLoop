@@ -659,6 +659,13 @@ StudyTrace, the questionnaires and the recorder format are the same in several t
 commit now changes them together, and the tests compare every copy with its original. Whoever wants one tool still installs only
 that one.
 
+## Decision 25: an example comes before an explanation
+
+StudyGaze opened with an empty list, and its first user after us didn't know what to do with it. Now the first screen offers a
+finished study: four simulated sessions of two people, small enough to come with the app, which open like real ones and can be
+changed. A page with pictures then leads through a short recording of one's own. Neither needs an eye tracker or a participant.
+Simulated sessions stay out of every analysis.
+
 ## Not built yet
 
 - Prompts to assistants other than ChatGPT, Claude, Claude Code, Codex and a study's own prototype. They are in the screen video, but nobody counts them.

@@ -22,7 +22,7 @@ export default function App(): React.JSX.Element | null {
 
   useEffect(() => window.lab.onCommand((command: MenuCommand, folder?: string) => {
     const actions: Partial<Record<MenuCommand, () => Promise<unknown>>> = {
-      'open-study': () => window.lab.openStudy(folder), 'new-study': () => window.lab.newStudy(false), 'new-study-from-protocol': () => window.lab.newStudy(true),
+      'open-study': () => window.lab.openStudy(folder), 'open-example': window.lab.openExample, 'new-study': () => window.lab.newStudy(false), 'new-study-from-protocol': () => window.lab.newStudy(true),
       'import-protocol': window.lab.importProtocol, 'import-trials': () => window.lab.importTrials().finally(refresh), 'import-results': () => window.lab.importResults().finally(refresh), 'show-study': window.lab.showStudy, 'remove-study': window.lab.removeStudy,
       'export-study': () => window.lab.exportStudy().finally(refresh), 'export-prompts': () => window.lab.exportPrompts().finally(refresh), 'export-for-studyloop': () => window.lab.exportForStudyLoop().finally(refresh)
     }
@@ -46,6 +46,7 @@ export default function App(): React.JSX.Element | null {
             <Button disabled={lab.busy} onClick={() => void act(() => window.lab.newStudy(true))}>New from StudyLoop…</Button>
             <Button variant="primary" disabled={lab.busy} onClick={() => void act(() => window.lab.newStudy(false))}>New Study…</Button>
           </div>
+          <Button variant="plain" disabled={lab.busy} onClick={() => void act(window.lab.openExample)}>Look at an example first</Button>
         </div>
         <Activity activity={null} message={lab.message} onDismiss={lab.dismiss} tell={lab.tell} />
       </main>

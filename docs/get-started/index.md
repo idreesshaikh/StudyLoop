@@ -10,7 +10,7 @@ browser. It needs no account.
 2. Install StudyLoop:
 
     ```bash
-    uv tool install https://github.com/idreesshaikh/StudyLoop/releases/download/v1.1.0/studyloop-1.1.0-py3-none-any.whl
+    uv tool install https://github.com/idreesshaikh/StudyLoop/releases/download/v1.1.1/studyloop-1.1.1-py3-none-any.whl
     ```
 
 3. Open it:
@@ -48,7 +48,7 @@ tool that fits the work you study, and a study can use several.
 
 | You want to record | Tool | Where it runs |
 | --- | --- | --- |
-| Eye movements and the screen, on a Mac beside you | **StudyGaze** | A Mac app ([install](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze#install)) |
+| Eye movements and the screen, on a Mac beside you | **StudyGaze** | A Mac app ([install](https://github.com/idreesshaikh/StudyLoop/tree/main/studygaze#install), [your first session](https://github.com/idreesshaikh/StudyLoop/blob/main/studygaze/docs/first-session.md)) |
 | The same, started from scripts | **StudyTrace** | The terminal of a Mac ([install](https://github.com/idreesshaikh/StudyLoop/tree/main/studytrace#install)) |
 | Programming in VS Code, on each participant's own computer | **StudyCode** | An extension that [participants install](../extension/install.md) |
 

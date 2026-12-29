@@ -11,6 +11,7 @@ const on = (channel: string) => (callback: (...args: any[]) => void): (() => voi
 
 const lab: StudyApi = {
   openStudy: call('open-study'),
+  openExample: call('open-example'),
   newStudy: call('new-study'),
   renameStudy: call('rename-study'),
   removeStudy: call('remove-study'),

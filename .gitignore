@@ -23,6 +23,7 @@ out/
 out-tests/
 /studygaze/recorder/
 /studygaze/help/
+/studygaze/example/
 
 # What a study records never enters the repository
 .study-data/

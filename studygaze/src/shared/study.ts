@@ -375,6 +375,8 @@ export interface QuestionnaireAnswer {
 export interface StudyApi {
   /** One of the known studies or, without a folder, one the researcher chooses. Null when they cancel. */
   openStudy: (folder?: string) => Promise<StudySnapshot | null>
+  /** A study of made-up people with finished sessions, to look around in. */
+  openExample: () => Promise<StudySnapshot>
   /** Asks for a name and a place and makes the folder; from a StudyLoop protocol when asked for one first. */
   newStudy: (fromProtocol: boolean) => Promise<StudySnapshot | null>
   renameStudy: (name: string) => Promise<StudySnapshot>
@@ -455,7 +457,7 @@ export interface StudyApi {
 }
 
 /** What a menu asks the window to do. */
-export type MenuCommand = 'new-session' | 'setup' | 'find' | 'new-study' | 'new-study-from-protocol' | 'open-study' | 'rename-study' |
+export type MenuCommand = 'new-session' | 'setup' | 'find' | 'open-example' | 'new-study' | 'new-study-from-protocol' | 'open-study' | 'rename-study' |
   'import-protocol' | 'import-trials' | 'import-results' | 'show-study' | 'remove-study' | 'export-study' | 'export-prompts' | 'export-for-studyloop'
 
 export const PARTICIPANT_ID = /^P[0-9]{2,}$/

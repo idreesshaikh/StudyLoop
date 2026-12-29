@@ -2,16 +2,7 @@
 
 How to set up StudyGaze on the study Mac, pilot, and record participants. The app has this guide under **Help → StudyGaze Help**.
 
-## Try it in five minutes
-
-You need neither an eye tracker nor a participant to see a whole session.
-
-1. Choose **New Study…** and name it.
-2. Choose **New Session**, switch on **Pilot** and **Consent**, and leave **Eye tracking** off.
-3. **Start Recording.** The first time, macOS asks whether StudyGaze may record the screen: allow it, open StudyGaze again and start once more. Then use any program for a minute.
-4. **Stop Recording.** The session shows its video above a timeline of the apps in front.
-
-The bin at the top moves the session to the Trash.
+New to StudyGaze? Start with [Your first session](first-session.md), which needs neither an eye tracker nor a participant.
 
 ## Set up the Mac once
 

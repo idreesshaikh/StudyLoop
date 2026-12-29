@@ -1,0 +1,90 @@
+{
+  "format": "studygaze-study",
+  "version": 1,
+  "name": "Example Study",
+  "plan": {
+    "studyId": "example",
+    "title": "Example Study",
+    "protocolVersion": 7,
+    "sha256": "4726d2750c362ad508297678902ebb7507fd01a29b922859a9d237f93376b7f0",
+    "conditions": [
+      "With a figure",
+      "Text only"
+    ],
+    "tasks": [
+      {
+        "id": "headphones",
+        "title": "Headphones"
+      },
+      {
+        "id": "tides",
+        "title": "Tides"
+      }
+    ],
+    "participants": {
+      "design": "within-subjects",
+      "counterbalanced": true,
+      "planned": 4,
+      "tasksPerCondition": 1
+    },
+    "recorders": [
+      "gaze"
+    ],
+    "surveys": [
+      {
+        "id": "about-the-text",
+        "version": "1.0",
+        "title": "About the text",
+        "timing": "post-task",
+        "language": "en",
+        "scoring": "none",
+        "items": [
+          {
+            "id": "easy",
+            "text": "The text was easy to understand.",
+            "scale": {
+              "min": 1,
+              "max": 7,
+              "lowLabel": "Strongly disagree",
+              "highLabel": "Strongly agree"
+            }
+          },
+          {
+            "id": "enjoyed",
+            "text": "I enjoyed reading it.",
+            "scale": {
+              "min": 1,
+              "max": 7,
+              "lowLabel": "Strongly disagree",
+              "highLabel": "Strongly agree"
+            }
+          }
+        ],
+        "sha256": "c6932ad5dc8227ac97eb15922a6bd5e4f311d50e0f2a2f7c1249bd9169c821b0"
+      },
+      {
+        "id": "results",
+        "version": "1.0",
+        "title": "Results",
+        "timing": "post-task",
+        "answeredBy": "researcher",
+        "scoring": "none",
+        "items": [
+          {
+            "id": "correct_answers_out_of_3",
+            "text": "Correct answers (out of 3)",
+            "scale": {
+              "min": 0,
+              "max": 3,
+              "step": 0.01,
+              "lowLabel": "Lowest",
+              "highLabel": "Highest"
+            }
+          }
+        ],
+        "sha256": "7d61db0a80d3ec703fa440ad7809b07a6deb475568a811e216c51562cd6779a7"
+      }
+    ],
+    "local": true
+  }
+}

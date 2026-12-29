@@ -5,6 +5,9 @@ that records the screen, eye movements if you have a tracker, and the questionna
 study uses it unless its protocol records in [VS Code alone](participants.md). Nobody needs
 a link.
 
+New to StudyGaze? [Your first session](https://github.com/idreesshaikh/StudyLoop/blob/main/studygaze/docs/first-session.md) takes ten
+minutes: an example to look at, then a short recording of your own.
+
 The study goes to StudyGaze as one file, and the sessions come back as another.
 
 ## 1. Take the study to StudyGaze

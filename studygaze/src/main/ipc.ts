@@ -41,7 +41,7 @@ export async function setupIpc(win: BrowserWindow, parts: AppParts): Promise<Ipc
     ),
     browser,
     recorder(),
-    { badge: (text) => app.dock?.setBadge(text), ...parts }
+    { example: join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'example'), badge: (text) => app.dock?.setBadge(text), ...parts }
   )
   await study.initialize().catch(console.error)
   const unregisterStudy = study.register()

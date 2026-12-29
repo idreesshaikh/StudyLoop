@@ -160,7 +160,7 @@ function checkSameAssignment(session: StudySession, input: StudyInput, condition
 }
 
 /** What the app does around a study: the Dock badge, the menu bar, the Settings window and the one for pictures. */
-export interface AppParts { badge?: (text: string) => void; changed?: () => void; settings?: () => void; pictures?: () => BrowserWindow }
+export interface AppParts { /** The example study's folder. */ example?: string; badge?: (text: string) => void; changed?: () => void; settings?: () => void; pictures?: () => BrowserWindow }
 
 export class StudyController {
   private preferences: Preferences = { studies: [], extensions: [] }
@@ -278,6 +278,22 @@ export class StudyController {
         if (await fs.realpath(known.folder).catch(() => null) === chosen) return this.enter(known.folder)
       }
       return this.enter(chosen)
+    })
+  }
+
+  /** Opens a copy of the example study, which can be changed. Once its folder was deleted, it starts anew. */
+  openExample(): Promise<StudySnapshot> {
+    return this.alone(async () => {
+      await this.leave()
+      const folder = join(dirname(this.settingsFile), 'Example Study')
+      if (!await hasStudyFile(folder)) {
+        await fs.rm(folder, { recursive: true, force: true })
+        await fs.cp(this.app.example!, folder, { recursive: true }).catch(async (error) => {
+          await fs.rm(folder, { recursive: true, force: true })
+          throw new Error(`Could not copy the example study. ${String(error)}`)
+        })
+      }
+      return this.enter(await fs.realpath(folder))
     })
   }
 
@@ -1328,6 +1344,7 @@ export class StudyController {
     screen.on('display-metrics-changed', publishDisplay)
     const handlers: Record<string, (...args: any[]) => unknown> = {
       'open-study': (folder) => this.openStudy(folder),
+      'open-example': () => this.openExample(),
       'new-study': (fromProtocol) => this.newStudy(fromProtocol === true),
       'rename-study': (name) => this.renameStudy(name),
       'remove-study': () => this.removeStudy(),

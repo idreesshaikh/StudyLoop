@@ -27,7 +27,7 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/), which brings
 Python:
 
 ```sh
-uv tool install https://github.com/idreesshaikh/StudyLoop/releases/download/v1.1.0/studyloop-1.1.0-py3-none-any.whl
+uv tool install https://github.com/idreesshaikh/StudyLoop/releases/download/v1.1.1/studyloop-1.1.1-py3-none-any.whl
 studyloop
 ```
 
@@ -105,7 +105,8 @@ nobody used AI. Simulated sessions never enter a real study.
 - **Participants:** [install StudyCode](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/extension/install.md) and
   [what it records](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/extension/captured-data.md)
 - **Whoever runs a server:** [run StudyLoop on a server](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/reference/configuration.md)
-- **People who record with StudyGaze:** [run a study](https://github.com/idreesshaikh/StudyLoop/blob/main/studygaze/docs/running-a-study.md)
+- **People who record with StudyGaze:** [your first session](https://github.com/idreesshaikh/StudyLoop/blob/main/studygaze/docs/first-session.md), then
+  [run a study](https://github.com/idreesshaikh/StudyLoop/blob/main/studygaze/docs/running-a-study.md)
 - **Developers:** [architecture](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/develop/architecture.md),
   [design decisions](https://github.com/idreesshaikh/StudyLoop/blob/main/docs/develop/decisions.md) and
   [contributing](https://github.com/idreesshaikh/StudyLoop/blob/main/CONTRIBUTING.md)

@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://github.com/idreesshaikh/StudyLoop/releases/latest/download/StudyGaze.dmg">Download for Mac</a> ·
   <a href="#install">Install</a> ·
+  <a href="docs/first-session.md">Your first session</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="https://github.com/idreesshaikh/StudyLoop">StudyLoop</a>
 </p>
@@ -48,6 +49,7 @@ software under Tobii's licence for research use, and needs 2 GB of free space.
 
 ## Documentation
 
+- [Your first session](docs/first-session.md): an example to look at, then a short session of your own, in ten minutes.
 - [Running a study](docs/running-a-study.md): preparing the Mac, piloting and recording participants.
 - [Study design](docs/study-design.md): the known problems of such studies, what StudyGaze does about each, and what it
   leaves to you.
