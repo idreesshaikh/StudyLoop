@@ -21,6 +21,7 @@ import time
 import urllib.error
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterator
+from itertools import combinations
 
 from protocol.assignment import combined
 from protocol.capture import RECORDERS
@@ -264,6 +265,16 @@ Measures
 {_menu()}"""
 
 
+_FOR_ONE = """In a study, one person does the same work once for each of the conditions.
+The tasks you are given name several conditions. Write them for ONE of them, without
+naming it, as one JSON object: {"tasks": [{"title": 2 to 6 words, "description": what
+one person does, "minutes": number, if there was one}]}
+- A number for all conditions together is divided: with two of them, "Rate 40 pictures,
+  half old and half new" is "Rate 20 pictures". A number for each stays as it is.
+- Tasks that differ only in the condition are one task.
+- Keep everything else, and the language."""
+
+
 def understand(client, text: str, plan: Plan, turns: list[dict]) -> dict:
     """What the message adds to the plan, field by field, as the model read it."""
     last = next((t for t in reversed(turns) if t["role"] == "platform"), None)
@@ -283,7 +294,7 @@ def understand(client, text: str, plan: Plan, turns: list[dict]) -> dict:
         if outside
         else ""
     )
-    return _ask(
+    heard = _ask(
         client,
         _UNDERSTAND,
         f"<plan>\n{plan_text(plan)}\n</plan>\n{asked}"
@@ -292,6 +303,23 @@ def understand(client, text: str, plan: Plan, turns: list[dict]) -> dict:
         'language of the message, only "search" in English.',
         effort="low",
     )
+    conditions = _lines(heard.get("conditions"), 80, _MAX_CONDITIONS)
+    conditions = conditions or plan.values.get("conditions") or []
+    tasks = _tasks(heard.get("tasks"))
+    if tasks and _names_several(tasks, conditions):
+        known = {"conditions": conditions, "tasks": tasks}
+        known = json.dumps(known, ensure_ascii=False)
+        one = _ask(client, _FOR_ONE, known, effort="low").get("tasks")
+        heard["tasks"] = one if _tasks(one) else tasks
+    return heard
+
+
+def _names_several(tasks: list[dict], conditions: list[str]) -> bool:
+    """Whether the tasks name what sets two conditions apart, as "40 pictures, half
+    human and half AI" does. Their numbers may then cover both."""
+    said = set(re.findall(r"\w+", json.dumps(tasks, ensure_ascii=False).casefold()))
+    names = [set(re.findall(r"\w+", name.casefold())) for name in conditions]
+    return any(said & (a - b) and said & (b - a) for a, b in combinations(names, 2))
 
 
 def note(plan: Plan, heard: dict) -> bool:

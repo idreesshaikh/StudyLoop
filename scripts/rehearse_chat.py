@@ -267,6 +267,9 @@ def misfits(person: dict, compiled: dict) -> list[str]:
         low, high = expect.get(name, [0, 10**6])
         if not low <= value <= high:
             out.append(f"{name}: {value}, not {low} to {high}")
+    said = " ".join(task.get("description", "") for task in plan.get("tasks") or [])
+    if expect.get("tasks", "") not in said:
+        out.append(f"the tasks don't say {expect['tasks']}")
     names = json.dumps(plan.get("measures") or [], ensure_ascii=False).lower()
     out += [
         f"doesn't measure {kind}"

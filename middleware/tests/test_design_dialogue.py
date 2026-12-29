@@ -248,6 +248,26 @@ def test_the_length_of_the_visit_is_not_the_length_of_a_task():
     assert plan.values["tasks"][0]["minutes"] == 20
 
 
+@pytest.mark.parametrize(
+    ("task", "asked_again"),
+    [
+        ("Rate 40 pictures, half labelled human and half labelled AI", True),
+        ("Rate 20 pictures", False),
+        ("Rate 40 pictures made by AI", False),
+    ],
+)
+def test_a_task_that_names_several_conditions_is_written_for_one(task, asked_again):
+    heard = {
+        "conditions": ["Human-made", "AI-made"],
+        "tasks": [{"title": "Rate pictures", "description": task}],
+    }
+    for_one = [{"title": "Rate pictures", "description": "Rate 20 pictures"}]
+    model = Model([heard, {"tasks": for_one}])
+    noted = design_dialogue.understand(model, task, Plan(), [])
+    assert noted["tasks"] == (for_one if asked_again else heard["tasks"])
+    assert len(model.asked("understand")) == 1 + asked_again
+
+
 def test_starting_over_forgets_the_old_study():
     plan = Plan()
     note(plan, HEARD)

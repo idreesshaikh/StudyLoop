@@ -56,7 +56,7 @@ SUGGESTED = {
 def job(body: dict) -> str:
     """Which of the three things a request asks for."""
     system = body["messages"][0]["content"]
-    if system == design_dialogue._UNDERSTAND:
+    if system in (design_dialogue._UNDERSTAND, design_dialogue._FOR_ONE):
         return "understand"
     return "suggest" if system == design_dialogue._SUGGEST else "say"
 
