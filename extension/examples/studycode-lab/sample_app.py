@@ -1,7 +1,7 @@
-"""A tiny task board for exercising TERN's editor signals.
+"""A tiny task board for exercising StudyCode's editor signals.
 
 It is intentionally ordinary code: open it, move around, make a few edits,
-and let TERN observe the shape of the session without reading the source.
+and let StudyCode observe the shape of the session without reading the source.
 """
 
 from dataclasses import dataclass
@@ -52,7 +52,7 @@ def prioritize_tasks(tasks: list[Task]) -> list[Task]:
 
 
 def render_board(tasks: list[Task]) -> str:
-    lines = ["TERN lab — today's queue", "=" * 26]
+    lines = ["StudyCode lab — today's queue", "=" * 29]
     for index, task in enumerate(tasks, start=1):
         state = "blocked" if task.blocked else "ready"
         lines.append(f"{index}. {task.title:<28} {state:>7}")

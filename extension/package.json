@@ -1,24 +1,24 @@
 {
-  "name": "tern",
-  "displayName": "StudyLoop Capture",
-  "description": "Zero-distraction in-IDE overlay for developer studies: fatigue Likert sampling, stuck detection with inline code prompts, and session telemetry.",
-  "version": "1.0.1",
+  "name": "studycode",
+  "displayName": "StudyCode",
+  "description": "Developer studies in VS Code: protocol-run sessions with consent, questions and content-free editor events for StudyLoop, or VS Code recorded beside a StudyGaze or StudyTrace session.",
+  "version": "1.0.0",
   "publisher": "idreesrazak",
   "repository": {
     "type": "git",
-    "url": "https://github.com/idreesshaikh/human-ai-studies-framework.git",
+    "url": "https://github.com/idreesshaikh/StudyLoop.git",
     "directory": "extension"
   },
-  "homepage": "https://github.com/idreesshaikh/human-ai-studies-framework#readme",
+  "homepage": "https://github.com/idreesshaikh/StudyLoop#readme",
   "license": "MIT",
-  "author": "StudyLoop contributors",
+  "author": "Idrees Razak",
   "keywords": [
-    "tern",
+    "studycode",
     "developer-study",
     "experience-sampling",
     "telemetry",
     "research",
-    "cognitive-load"
+    "eye-tracking"
   ],
   "engines": {
     "vscode": "^1.134.0",
@@ -43,8 +43,8 @@
       "activitybar": [
         {
           "id": "tern",
-          "title": "StudyLoop study",
-          "icon": "media/tern.svg"
+          "title": "StudyCode",
+          "icon": "media/studycode.svg"
         }
       ]
     },
@@ -67,43 +67,51 @@
     "commands": [
       {
         "command": "tern.startSession",
-        "title": "StudyLoop: Start Study Session"
+        "title": "StudyCode: Start Study Session"
       },
       {
         "command": "tern.endSession",
-        "title": "StudyLoop: End Study Session"
+        "title": "StudyCode: End Study Session"
       },
       {
         "command": "tern.pauseSession",
-        "title": "StudyLoop: Pause Study Session"
+        "title": "StudyCode: Pause Study Session"
       },
       {
         "command": "tern.resumeSession",
-        "title": "StudyLoop: Resume Study Session"
+        "title": "StudyCode: Resume Study Session"
       },
       {
         "command": "tern.logFatigueNow",
-        "title": "StudyLoop: Log Fatigue Now"
+        "title": "StudyCode: Log Fatigue Now"
       },
       {
         "command": "tern.openDataFolder",
-        "title": "StudyLoop: Open Study Data Folder"
+        "title": "StudyCode: Open Study Data Folder"
       },
       {
         "command": "tern.statusMenu",
-        "title": "StudyLoop: Session Menu"
+        "title": "StudyCode: Session Menu"
       },
       {
         "command": "tern.respondStuck",
-        "title": "StudyLoop: Respond to Stuck Prompt"
+        "title": "StudyCode: Respond to Stuck Prompt"
       },
       {
         "command": "tern.connectToStudy",
-        "title": "StudyLoop: Connect to Study"
+        "title": "StudyCode: Connect to Study"
       },
       {
         "command": "tern.disconnectStudy",
-        "title": "StudyLoop: Disconnect from Study"
+        "title": "StudyCode: Disconnect from Study"
+      },
+      {
+        "command": "tern.followSession",
+        "title": "StudyCode: Follow a StudyGaze or StudyTrace Recording"
+      },
+      {
+        "command": "tern.stopFollowing",
+        "title": "StudyCode: Stop Following the Recording"
       }
     ],
     "keybindings": [
@@ -137,7 +145,7 @@
       }
     ],
     "configuration": {
-      "title": "StudyLoop",
+      "title": "StudyCode",
       "properties": {
         "tern.participantId": {
           "type": "string",
@@ -438,7 +446,7 @@
     "test": "node --test \"out-tests/test/**/*.test.js\"",
     "validate": "npm run pretest && node out-tests/test/validation/run.js",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
-    "package": "npm run check && vsce package",
+    "package": "npm run check && vsce package --baseContentUrl https://github.com/idreesshaikh/StudyLoop/blob/HEAD/extension --baseImagesUrl https://github.com/idreesshaikh/StudyLoop/raw/HEAD/extension",
     "package:check": "vsce ls",
     "vscode:prepublish": "npm run compile"
   },

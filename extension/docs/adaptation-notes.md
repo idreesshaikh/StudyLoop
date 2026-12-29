@@ -48,7 +48,7 @@ dataset.
 
 The passive provider was removed because VS Code can query it during ordinary
 typing, and its public API does not reveal whether another provider returned or
-displayed a suggestion. TERN records keybinding accept/dismiss actions only;
+displayed a suggestion. StudyCode records keybinding accept/dismiss actions only;
 these actions are incomplete measures of all suggestion use.
 
 **Blind spots:**

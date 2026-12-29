@@ -94,6 +94,8 @@ export type StuckReason = 'dwell' | 'scroll-thrash';
 
 /** A code region the detector believes the participant is stuck on. */
 export interface StuckRegion {
+  /** The file's full path in memory; `recordedRegion` makes it relative
+   *  before it is written. */
   file: string;
   startLine: number;
   endLine: number;

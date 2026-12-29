@@ -5,6 +5,7 @@ import { EditBurst } from '../core/behavior';
 import { Recorder, recoveryMonoOffset } from '../core/recorder';
 import { newSessionId, StudySession } from '../core/session';
 import { conditionForSessionBlock } from '../core/sessionCondition';
+import { recordedRegion } from '../core/recordedRegion';
 import { DEFAULT_STUCK_CONFIG, StuckDetector } from '../core/stuckDetector';
 import {
   FATIGUE_ITEM,
@@ -54,6 +55,8 @@ import { CompositeSink, HttpSink, JsonlSink } from './sinks';
 import { SessionStatusBar } from './statusBar';
 import { registerSidebar, SidebarSession } from './sidebar';
 import { StuckPromptController } from './stuckPrompt';
+import { FollowController } from './follow';
+import { workspaceRelativePath } from './workspacePath';
 import { shouldRetryFatiguePrompt } from '../core/fatiguePrompt';
 
 const SNAPSHOT_KEY = 'tern.activeSession';
@@ -93,6 +96,8 @@ interface RunningStudy {
 let statusBar: SessionStatusBar;
 let sidebar: { refresh: () => void; dispose: () => void };
 let study: RunningStudy | undefined;
+/** Follow mode: recording VS Code beside a StudyGaze or StudyTrace session. */
+let follow: FollowController;
 let extContext: vscode.ExtensionContext;
 let sinkErrorShown = false;
 /** Upload state of the most recent session, so the Data view stays truthful
@@ -105,7 +110,12 @@ let lastSend: SendState | undefined;
 function sidebarSession(): SidebarSession {
   const s = study;
   if (!s) {
-    return { active: false, paused: false, send: lastSend };
+    return {
+      active: false,
+      paused: false,
+      send: lastSend,
+      following: follow?.followed,
+    };
   }
   return {
     active: true,
@@ -136,6 +146,11 @@ export function activate(context: vscode.ExtensionContext): void {
   // The sidebar is the primary surface (FR-INST-22); the status bar stays as
   // the compact session indicator beside it.
   sidebar = registerSidebar(context, sidebarSession);
+  follow = new FollowController(
+    () => Boolean(study),
+    () => sidebar?.refresh(),
+  );
+  context.subscriptions.push(follow);
   context.subscriptions.push({ dispose: () => sidebar.dispose() });
   const pairedOnActivation = getPairedIdentity(context);
   if (pairedOnActivation) void reapplyPairedSettings(context);
@@ -177,10 +192,14 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('tern.statusMenu', statusMenu),
     vscode.commands.registerCommand('tern.openDataFolder', openDataFolder),
+    vscode.commands.registerCommand('tern.followSession', () => follow.start()),
+    vscode.commands.registerCommand('tern.stopFollowing', () =>
+      follow.stop('user'),
+    ),
     // Clipboard / inline-suggestion wrappers: bound only while a session is
     // active (see the sessionActive context); always delegate to the
     // built-in command even when no study is running.
-    registerBehaviorCommands(() => study?.behavior),
+    registerBehaviorCommands(() => study?.behavior ?? follow.capture),
     registerPairing(
       context,
       () => sidebar.refresh(),
@@ -223,6 +242,10 @@ export function activate(context: vscode.ExtensionContext): void {
         const c = params.get('c');
         if (uri.path === '/pair' && c)
           void pairFromConnectionString(context, c, () => sidebar.refresh());
+        // StudyGaze sends this when it starts to record; the dialog that
+        // follows names the session, so no other page starts one unseen.
+        const session = params.get('session');
+        if (uri.path === '/follow' && session) void follow.start(session);
       },
     }),
   );
@@ -288,6 +311,12 @@ async function startSession(): Promise<void> {
   if (study) {
     void vscode.window.showWarningMessage(
       'A study session is already running. End it first.',
+    );
+    return;
+  }
+  if (follow.following) {
+    void vscode.window.showWarningMessage(
+      'StudyCode is following a recording. Stop it before starting a study session.',
     );
     return;
   }
@@ -544,7 +573,7 @@ function bootSession(boot: BootConfig): void {
     },
     (region) => {
       if (!study || study.ending || study.session.paused) return;
-      study.recorder.record('stuck_detected', { ...region });
+      study.recorder.record('stuck_detected', { ...forRecord(region) });
       study.stuckPrompt.show(region);
       detector.notePromptShown();
     },
@@ -1064,17 +1093,30 @@ function armResumptionLag(promptType: string): void {
 // Prompts
 // ---------------------------------------------------------------------------
 
+/** A stuck region as recorded: the file relative to the workspace, never its
+ *  full path, which names the participant's home folder. */
+function forRecord(region: StuckRegion): StuckRegion {
+  return recordedRegion(region, (file) =>
+    workspaceRelativePath(vscode.Uri.file(file)),
+  );
+}
+
 function onStuckResolved(
   answer: StuckAnswer,
   msToAnswer: number,
   region: StuckRegion,
 ): void {
   if (!study) return;
-  study.recorder.record('stuck_response', { answer, msToAnswer, region });
+  const recorded = forRecord(region);
+  study.recorder.record('stuck_response', {
+    answer,
+    msToAnswer,
+    region: recorded,
+  });
   study.detector.notePromptShown();
   armResumptionLag('stuck');
   if (answer === 'hint') {
-    study.recorder.record('hint_requested', { region });
+    study.recorder.record('hint_requested', { region: recorded });
     void vscode.window.showInformationMessage(
       'Hint request logged - the study facilitator has been notified.',
     );
@@ -1219,7 +1261,7 @@ async function statusMenu(): Promise<void> {
   let pick: (typeof items)[number] | undefined;
   try {
     pick = await vscode.window.showQuickPick(items, {
-      title: 'StudyLoop - session menu',
+      title: 'StudyCode - session menu',
     });
   } finally {
     if (study === s) s.statusMenuOpen = false;
@@ -1249,7 +1291,7 @@ function reportSinkError(err: unknown): void {
   if (sinkErrorShown) return;
   sinkErrorShown = true;
   void vscode.window.showErrorMessage(
-    `StudyLoop: a data write failed (${String(err)}). ` +
+    `StudyCode: a data write failed (${String(err)}). ` +
       'The extension switched to a fallback write path - check disk space ' +
       'and the data folder before the next session.',
   );

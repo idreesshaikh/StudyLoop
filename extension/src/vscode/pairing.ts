@@ -117,7 +117,7 @@ async function bestEffort(write: () => Promise<void>): Promise<void> {
   try {
     await write();
   } catch (e) {
-    console.warn('TERN: could not write workspace settings:', e);
+    console.warn('StudyCode: could not write workspace settings:', e);
   }
 }
 
@@ -402,7 +402,7 @@ export async function pairFromConnectionString(
       .map((i) => i.label)
       .join(', ') || 'nothing';
   void vscode.window.showInformationMessage(
-    `Study connected for ${result.participantId}. This study will capture: ${on}. Run “StudyLoop: Start Study Session” when you're ready.`,
+    `Study connected for ${result.participantId}. This study will capture: ${on}. Run “StudyCode: Start Study Session” when you're ready.`,
   );
 }
 
@@ -531,7 +531,7 @@ export function registerPairing(
     async () => {
       if (getPairedIdentity(context)) {
         void vscode.window.showInformationMessage(
-          'This editor is already connected to a study. Use “StudyLoop: Disconnect from Study” first if you need to switch.',
+          'This editor is already connected to a study. Use “StudyCode: Disconnect from Study” first if you need to switch.',
         );
         return;
       }

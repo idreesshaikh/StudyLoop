@@ -1,6 +1,6 @@
 # Troubleshooting
 
-TERN is built to never interrupt the participant, which means most failures
+StudyCode is built to never interrupt the participant, which means most failures
 are quiet: nothing pops up, the session just doesn't capture what you
 expected. So the habit that saves you is checking early rather than waiting
 for the end of a session to find that one of your data streams captured
@@ -21,7 +21,7 @@ When something looks wrong, run through these before digging in:
 
 1. Is a session actually running? The status bar shows a countdown while a
    session is active; if it says `Study: idle`, nothing is being captured.
-2. Open the data folder (_StudyLoop: Open Study Data Folder_) and check the JSONL
+2. Open the data folder (_StudyCode: Open Study Data Folder_) and check the JSONL
    file is there and growing.
 3. Are you working in a captured language? By default the behavioral capture
    only watches Python (`tern.behavior.languages`). Editing a Markdown or JSON
@@ -33,19 +33,19 @@ When something looks wrong, run through these before digging in:
 
 Almost always one of the first checks above.
 
-- **No session running.** Start one with _StudyLoop: Start Study Session_.
+- **No session running.** Start one with _StudyCode: Start Study Session_.
 - **Wrong language.** The pilot config captures Python only. If the
   participant is working in another language, either that's expected (the
   study is Python-only) or you need to add the language to
   `tern.behavior.languages` _and_ `tern.stuck.languages`.
 - **File outside the workspace.** Open the task folder as the workspace so
   its files are counted as internal.
-- **The study folder didn't open after pairing.** TERN shows why: the path is
+- **The study folder didn't open after pairing.** StudyCode shows why: the path is
   relative or a web address, the folder doesn't exist on this computer, the
   download didn't match what the researcher uploaded, or this is VS Code for the
   web (no local file system). In a WSL, SSH or container window the path must
   exist on that window's machine. Use **Open Folder…** to open the task folder yourself, or
-  **Try again**. TERN never clones repositories.
+  **Try again**. StudyCode never clones repositories.
 - **Behavioral capture switched off.** `tern.behavior.enabled` is the master
   switch; if it's `false`, none of the behavioral streams run.
 
@@ -114,7 +114,7 @@ file and nudge it occasionally without typing.
   `tern.fatigue.intervalMinutes` randomised by `tern.fatigue.jitterPercent`,
   so the exact timing moves session to session by design.
 
-To trigger one on demand, run _StudyLoop: Log Fatigue Now_.
+To trigger one on demand, run _StudyCode: Log Fatigue Now_.
 
 ## Some events are missing / sequence numbers have gaps
 
@@ -146,7 +146,7 @@ things that look like bugs are intended:
 
 ## I couldn't connect to a study
 
-The pairing step (_StudyLoop: Connect to Study_) can refuse for a few specific
+The pairing step (_StudyCode: Connect to Study_) can refuse for a few specific
 reasons:
 
 - **"No protocol for this study."** Pairing is blocked until the study has a
@@ -164,8 +164,8 @@ reasons:
 
 ## I need to switch study or reconnect
 
-Once connected, _StudyLoop: Connect to Study_ refuses to run again. Run
-_StudyLoop: Disconnect from Study_ (also available as a row in the Session view
+Once connected, _StudyCode: Connect to Study_ refuses to run again. Run
+_StudyCode: Disconnect from Study_ (also available as a row in the Session view
 while no session is running), confirm the prompt, then connect with the new
 connection string. Disconnecting is blocked while a session is running; end
 it first. It removes the stored credential, the paired identity, the frozen

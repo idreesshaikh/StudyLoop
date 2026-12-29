@@ -1,13 +1,13 @@
 # Configuring the extension for a study
 
-This is the guide for whoever sets up a study and has to decide what TERN
+This is the guide for whoever sets up a study and has to decide what StudyCode
 captures and how it behaves. It assumes you already know what the extension
 is (see the [README](../README.md)); the goal here is to make the settings
 make sense, so you can tune them for your study instead of guessing.
 
 The one thing to keep in mind: **while a session is paired, capture settings
 come from the study protocol, not from the field**. When a participant
-connects to a study, TERN resolves the effective `tern.*` capture
+connects to a study, StudyCode resolves the effective `tern.*` capture
 configuration once, at session start, from the protocol and the extension's
 own defaults, and freezes it for the session - every capture decision reads
 that frozen configuration, never live settings. A participant can still open
@@ -30,14 +30,14 @@ any other. The assigned condition is not a setting at all: it comes from the
 study server, is held internally, and is never written to settings, because
 doing so would disclose the arm.
 
-**The boundary.** TERN's lock covers only its own `tern.*` settings. It has
+**The boundary.** StudyCode's lock covers only its own `tern.*` settings. It has
 no reach into the rest of the editor: a participant in the `unassisted`
 condition can still enable GitHub Copilot, and one in `ai-assisted` can still
 turn off `editor.inlineSuggest.enabled`. Keeping a condition as assigned is
 facilitator procedure, not something this extension enforces.
 
 None of this applies outside a paired session. Testing locally, or in the
-[`examples/tern-lab`](../examples/tern-lab) sample workspace, nothing is
+[`examples/studycode-lab`](../examples/studycode-lab) sample workspace, nothing is
 locked and every setting below behaves exactly as its description says.
 
 ## Where settings come from
@@ -45,7 +45,7 @@ locked and every setting below behaves exactly as its description says.
 There are two ways a setting gets its value, and they don't fight:
 
 - **From the protocol (enrollment).** The researcher generates a connection
-  string; the participant runs _StudyLoop: Connect to Study_ and the settings
+  string; the participant runs _StudyCode: Connect to Study_ and the settings
   arrive with it, resolved once and frozen for the session as described
   above. This is how real sessions run. See the README's "Connecting to a
   study" section.
@@ -74,8 +74,8 @@ real session's configuration.
 | `tern.session.durationMinutes` | `60`    | Session length. When the clock runs out the end-of-study survey opens on its own.                      |
 
 The condition is not configured here. In a paired study the server assigns
-it and TERN stamps it on every event row; when you start an unpaired local
-session, TERN asks you to pick one (`ai-assisted`, `unassisted` or
+it and StudyCode stamps it on every event row; when you start an unpaired local
+session, StudyCode asks you to pick one (`ai-assisted`, `unassisted` or
 `unspecified`). The `tern.condition` setting is not read.
 
 The clock is wall-clock based and survives a laptop sleeping or the window
@@ -85,7 +85,7 @@ paused time is kept out of the study clock.
 
 ## Fatigue probes
 
-TERN samples fatigue with a short Likert prompt during the session. Four
+StudyCode samples fatigue with a short Likert prompt during the session. Four
 settings shape when it appears.
 
 | Setting                            | Default | What it decides                                                  |
@@ -107,7 +107,7 @@ It waits for a real pause; if the participant never pauses it gives up after
 
 ## Stuck detection
 
-TERN watches for two patterns that suggest the participant is stuck -
+StudyCode watches for two patterns that suggest the participant is stuck -
 dwelling on the same lines without editing while still active, or scrolling
 back and forth over the same region - and draws a soft prompt around the
 code when it sees one.
@@ -235,7 +235,7 @@ close to this:
 ```
 
 Everything else stays at its default. For a local run of either arm, choose
-the condition when TERN asks at session start; in a paired study the server
+the condition when StudyCode asks at session start; in a paired study the server
 assigns it.
 
 ## Privacy

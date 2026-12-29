@@ -28,6 +28,8 @@ import {
  *  own and cannot keep a finished session alive. */
 export interface SidebarSession {
   active: boolean;
+  /** A StudyGaze or StudyTrace recording StudyCode is following, and the file it writes. */
+  following?: { label: string; file: string };
   /** The session is closed to capture while the end survey is on screen. */
   ending?: boolean;
   paused: boolean;
@@ -121,12 +123,29 @@ export class SessionView extends BaseProvider {
 
   protected roots(): Row[] {
     const s = this.probe();
+    if (s.following) {
+      return [
+        new Row(
+          `Following ${s.following.label}`,
+          'Recording VS Code with this session',
+          'record',
+        ),
+        new Row('Stop following', undefined, 'debug-stop').runs(
+          'tern.stopFollowing',
+          'Stop following',
+        ),
+      ];
+    }
     if (!s.active) {
       const idle = [
         new Row('No session running', undefined, 'circle-outline'),
         new Row('Start a session', undefined, 'play').runs(
           'tern.startSession',
           'Start session',
+        ),
+        new Row('Follow a StudyGaze recording', undefined, 'eye').runs(
+          'tern.followSession',
+          'Follow a StudyGaze or StudyTrace recording',
         ),
       ];
       if (pairingState<boolean>(this.context, STATE_PAIRED)) {
@@ -296,6 +315,12 @@ export class DataView extends BaseProvider {
 
   protected roots(): Row[] {
     const s = this.probe();
+    if (s.following) {
+      return [
+        new Row('Stored with the recording', s.following.file, 'folder'),
+        new Row('Sent to a server', 'never in follow mode', 'circle-slash'),
+      ];
+    }
     if (pairingState<boolean>(this.context, STATE_PAIRED)) {
       const rows: Row[] = [
         new Row('Study data', 'Managed by the researcher', 'shield'),

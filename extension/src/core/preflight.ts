@@ -15,14 +15,14 @@ export interface PreflightItem {
 /** The capture toggles worth surfacing, in display order. Extend as instruments
  * are added; unknown flags in the config are ignored, missing ones read off. */
 const TRACKED: { key: string; label: string }[] = [
-  { key: 'stuck.enabled', label: 'Stuck detection' },
-  { key: 'behavior.captureEditBursts', label: 'Edit bursts' },
-  { key: 'behavior.captureAiLifecycle', label: 'Inline suggestion actions' },
-  { key: 'behavior.captureClipboard', label: 'Paste events' },
-  { key: 'behavior.captureVisibleRanges', label: 'Scroll coverage' },
-  { key: 'behavior.captureFocus', label: 'Focus switches' },
-  { key: 'behavior.captureHeartbeat', label: 'Active/idle time' },
-  { key: 'behavior.captureAttention', label: 'Time-on-code' },
+  { key: 'stuck.enabled', label: 'Questions when stuck' },
+  { key: 'behavior.captureEditBursts', label: 'Edits' },
+  { key: 'behavior.captureAiLifecycle', label: 'Inline suggestions' },
+  { key: 'behavior.captureClipboard', label: 'Pastes' },
+  { key: 'behavior.captureVisibleRanges', label: 'Lines on screen' },
+  { key: 'behavior.captureFocus', label: 'Window and file switches' },
+  { key: 'behavior.captureHeartbeat', label: 'Active and idle time' },
+  { key: 'behavior.captureAttention', label: 'Time on code' },
 ];
 
 export function preflightSummary(

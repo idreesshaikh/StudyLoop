@@ -13,7 +13,7 @@ const CFG: CaptureConfigLike = {
   legs: [
     {
       leg: 'metrics',
-      label: 'Static metrics',
+      label: 'Code',
       description: 'Measures the shape of the code you produce.',
       state: 'enabled',
       toggles: [
@@ -33,21 +33,21 @@ const CFG: CaptureConfigLike = {
     },
     {
       leg: 'behavioral',
-      label: 'Behavioral',
+      label: 'Editor',
       description: 'Records what you did.',
       state: 'enabled',
       toggles: [],
     },
     {
       leg: 'cognitive',
-      label: 'Cognitive',
+      label: 'Questions',
       description: 'Asks how you are finding the work.',
       state: 'disabled',
       toggles: [],
     },
     {
       leg: 'agent',
-      label: 'Agent interaction',
+      label: 'AI assistant',
       description: 'Records agent turns.',
       state: 'unavailable',
       toggles: [],

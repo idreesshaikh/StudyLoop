@@ -81,6 +81,9 @@ function showSurvey(
   });
 }
 
+/** More points than this are marks on one line without numbers, as the NASA-TLX is printed, and not a key each. */
+const KEYS = 11;
+
 function renderHtml(
   items: LikertItem[],
   nonce: string,
@@ -90,19 +93,23 @@ function renderHtml(
   note?: string,
 ): string {
   const rows = items
-    .map(
-      (item) => `
+    .map((item) => {
+      const line = item.points > KEYS;
+      const lowest = item.minimum ?? 1;
+      // Two answers are their words: there is nothing between them to count.
+      const two = item.points === 2 ? [item.lowLabel, item.highLabel] : null;
+      return `
       <fieldset class="q" data-id="${item.id}">
         <legend>${escapeHtml(item.question)}</legend>
-        <div class="scale" aria-describedby="${item.id}-scale">
+        <div class="scale${line ? ' line' : ''}" aria-describedby="${item.id}-scale">
           ${Array.from({ length: item.points }, (_, i) => {
-            const v = (item.minimum ?? 1) + i * (item.step ?? 1);
-            return `<label><input type="radio" name="${item.id}" value="${v}" aria-describedby="${item.id}-scale"><span>${v}</span></label>`;
+            const v = lowest + i * (item.step ?? 1);
+            return `<label><input type="radio" name="${item.id}" value="${v}" aria-label="${two ? escapeHtml(two[i]) : v}" aria-describedby="${item.id}-scale"><span>${two ? escapeHtml(two[i]) : line ? '' : v}</span></label>`;
           }).join('')}
         </div>
-        <p class="scale-labels" id="${item.id}-scale"><span>${item.minimum ?? 1} · ${escapeHtml(item.lowLabel)}</span><span>${(item.minimum ?? 1) + (item.points - 1) * (item.step ?? 1)} · ${escapeHtml(item.highLabel)}</span></p>
-      </fieldset>`,
-    )
+        <p class="scale-labels" id="${item.id}-scale">${two ? '' : `<span>${escapeHtml(item.lowLabel)}</span><span>${escapeHtml(item.highLabel)}</span>`}</p>
+      </fieldset>`;
+    })
     .join('\n');
 
   return `<!DOCTYPE html>
@@ -137,14 +144,15 @@ function renderHtml(
     border-radius: 12px;
     background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
   }
-  legend { font-weight: 500; padding: 0 4px; }
-  .scale { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  legend { float: left; width: 100%; padding: 0; margin-bottom: 12px; font-weight: 500; line-height: 1.5; }
+  legend + * { clear: both; }
+  .scale { display: flex; gap: 8px; }
   .scale-labels { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin: 8px 0 0; font-size: 0.9em; color: var(--vscode-descriptionForeground); }
-  .scale label { position: relative; cursor: pointer; }
+  .scale label { position: relative; flex: 1; cursor: pointer; }
   .scale input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
   .scale label span {
     display: flex; align-items: center; justify-content: center;
-    width: 44px; height: 44px; border-radius: 50%;
+    height: 44px; border-radius: 8px;
     border: 1px solid color-mix(in srgb, var(--vscode-foreground) 25%, transparent);
     font-size: 1em;
   }
@@ -157,6 +165,15 @@ function renderHtml(
   .scale input:focus-visible + span, textarea:focus-visible, button:focus-visible {
     outline: 2px solid var(--vscode-focusBorder); outline-offset: 3px;
   }
+  .scale.line { gap: 0; margin: 0 -12px; }
+  .line label { display: grid; place-items: center; height: 44px; }
+  .line label::before { content: ''; position: absolute; top: 50%; left: 0; right: 0; border-top: 1px solid var(--vscode-descriptionForeground); }
+  .line label:first-child::before { left: 50%; }
+  .line label:last-child::before { right: 50%; }
+  .line label span { position: relative; width: 0; height: 12px; border-width: 0 0 0 1px; border-radius: 0; border-color: var(--vscode-descriptionForeground); }
+  .line label:nth-child(11) span, .line label:hover span { height: 24px; }
+  .line label:hover span { border-left-width: 3px; }
+  .line input:checked + span, .line label:hover input:checked + span { width: 20px; height: 20px; border-width: 0; border-radius: 50%; }
   @media (forced-colors: active) {
     .scale input:checked + span { border: 3px solid Highlight; font-weight: bold; }
     .scale input:focus-visible + span, textarea:focus-visible, button:focus-visible { outline-color: Highlight; }

@@ -77,7 +77,7 @@ export interface CaptureConfig {
   legs?: unknown;
   /** Producer capability state; configuration is not receipt. */
   producers?: unknown;
-  /** Shared session contract consumed by TERN and external producers. */
+  /** Shared session contract consumed by StudyCode and external producers. */
   sessionManifest?: unknown;
 }
 

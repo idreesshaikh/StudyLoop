@@ -38,21 +38,18 @@ export interface Leg {
  *  minimal and non-committal: it names the leg without claiming what this
  *  particular study captures, which is exactly what we don't know here. */
 const FALLBACK: Record<LegId, { label: string; description: string }> = {
-  metrics: {
-    label: 'Static metrics',
-    description: 'Measures the shape of the code you produce.',
-  },
+  metrics: { label: 'Code', description: 'Numbers about the code you write.' },
   behavioral: {
-    label: 'Behavioral',
-    description: 'Records what you did in the editor  -  never what you wrote.',
+    label: 'Editor',
+    description: 'What you do in the editor, never what you type.',
   },
   cognitive: {
-    label: 'Cognitive',
-    description: 'Asks how you are finding the work, in short probes.',
+    label: 'Questions',
+    description: 'Short questions about how the work is going.',
   },
   agent: {
-    label: 'Agent interaction',
-    description: 'Records your coding-agent turns on the same timeline.',
+    label: 'AI assistant',
+    description: 'When you use it, on the same timeline.',
   },
 };
 

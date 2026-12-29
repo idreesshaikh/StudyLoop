@@ -1,9 +1,9 @@
-# TERN development
+# StudyCode development
 
-TERN captures editor behavior and self-report measures during a configured study
-session. It records locally and can mirror events to PHOENIX.
+StudyCode captures editor behavior and self-report measures during a configured study
+session. It records locally and can mirror events to StudyLoop.
 See the [extension overview](../README.md) and
-[framework architecture](../../docs/architecture.md).
+[framework architecture](../../docs/develop/architecture.md).
 
 ## Architecture
 
@@ -36,7 +36,7 @@ npm run check
 ```
 
 Open this directory in VS Code and press F5 to launch the Extension Development
-Host. Open `examples/tern-lab/` in that host and connect using a participant
+Host. Open `examples/studycode-lab/` in that host and connect using a participant
 link. `npm run watch` rebuilds changes; reload the development host to use them.
 `npm run package` produces the installable VSIX.
 
@@ -53,7 +53,7 @@ Version changes to event meaning or shape and update their consumers.
 configuration; participant-side settings cannot silently override the assigned
 condition or capture scope.
 
-TERN excludes raw source, keystrokes, and clipboard contents. Signals such as
+StudyCode excludes raw source, keystrokes, and clipboard contents. Signals such as
 edit origin and stuck detection are heuristics, with limitations documented in
 [adaptation notes](adaptation-notes.md). Do not present them as ground truth.
 

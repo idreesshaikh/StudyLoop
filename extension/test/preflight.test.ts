@@ -10,7 +10,7 @@ test('summarizes the known capture toggles as on/off', () => {
   });
   const byKey = Object.fromEntries(items.map((i) => [i.key, i]));
   assert.equal(byKey['stuck.enabled'].on, true);
-  assert.equal(byKey['stuck.enabled'].label, 'Stuck detection');
+  assert.equal(byKey['stuck.enabled'].label, 'Questions when stuck');
   assert.equal(byKey['behavior.captureClipboard'].on, false);
 });
 

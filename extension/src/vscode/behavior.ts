@@ -14,6 +14,7 @@ import { CaptureFilterConfig, shouldCapture } from '../core/captureFilter';
 import { FirstLastDebouncer, TrailingDebouncer } from '../core/debounce';
 import { DEFAULT_IDLE_CONFIG, IdleDetector } from '../core/idle';
 import { captureSetting } from './configLock';
+import { workspaceRelativePath } from './workspacePath';
 
 /**
  * Maps VS Code signals to content-free behavioral events. Selection hashes stay
@@ -45,14 +46,9 @@ interface FileMeta {
 }
 
 function fileMeta(doc: vscode.TextDocument): FileMeta {
-  const inWorkspace =
-    doc.uri.scheme === 'file' &&
-    vscode.workspace.getWorkspaceFolder(doc.uri) !== undefined;
   return {
     languageId: doc.languageId,
-    workspaceRelativePath: inWorkspace
-      ? vscode.workspace.asRelativePath(doc.uri, false)
-      : undefined,
+    workspaceRelativePath: workspaceRelativePath(doc.uri),
   };
 }
 
@@ -79,9 +75,13 @@ export class BehaviorCapture implements vscode.Disposable {
 
   private readonly erroredSources = new Set<string>();
 
-  constructor(private readonly port: BehaviorPort) {
+  constructor(
+    private readonly port: BehaviorPort,
+    /** Languages to capture instead of the setting; empty means all. */
+    languages?: string[],
+  ) {
     this.filterCfg = {
-      languages: cfg('languages', ['python']),
+      languages: languages ?? cfg('languages', ['python']),
       workspaceInternalOnly: cfg('workspaceInternalOnly', true),
     };
     this.visibleRangeDebounceMs = cfg('visibleRangeDebounceMs', 500);

@@ -82,7 +82,7 @@ test('extensionDefaults parses a realistic package.json shape', () => {
   const packageJSON = {
     contributes: {
       configuration: {
-        title: 'TERN',
+        title: 'StudyCode',
         properties: {
           'tern.participantId': { type: 'string', default: '' },
           'tern.stuck.enabled': { type: 'boolean', default: true },
