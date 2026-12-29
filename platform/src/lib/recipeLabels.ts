@@ -1,13 +1,16 @@
-/* Plain titles for the analysis recipes the protocol can name. Keep this in
- * step with analysis/src/analysis/recipes/*.py (each module declares
- * `id="..."`); scripts/verify-conversation-polish.mjs reads those files and
- * fails when an id has no label here. */
-export const RECIPE_LABELS: Record<string, string> = {
+import { upperFirst } from "./uiText.ts";
+
+/* Plain titles for the analysis recipes the protocol can name. The analysis tests
+ * (test_analysis_recipes.py) fail when a recipe has none here. */
+const RECIPE_LABELS: Record<string, string> = {
   "agent-interaction-dynamics": "Agent interaction dynamics",
   "ai-review-behavior": "Captured inline-suggestion actions",
   "code-quality-by-condition": "Code quality by condition",
-  correlation: "Correlation",
+  control_arm_audit: "Check for AI use",
+  correlation: "Relations with the main measure",
   "fatigue-by-condition": "Fatigue by condition",
+  "gaze-by-condition": "Time and gaze",
+  "mean-comparison": "Mean comparison (t-test or ANCOVA)",
   "meyer-fragmentation": "Work fragmentation",
   "paired-nonparametric": "Paired comparison (non-parametric)",
   "paste-behavior": "Paste behavior",
@@ -16,6 +19,7 @@ export const RECIPE_LABELS: Record<string, string> = {
   "tlx-debrief": "Workload debrief (NASA-TLX)",
   "two-group-nonparametric": "Two-group comparison (non-parametric)",
   "two-proportion": "Two-proportion comparison",
+  "typed-measures": "Questionnaires, results and areas",
   "ziegler-acceptance-rate": "Captured inline-suggestion accept counts",
 };
 
@@ -23,6 +27,5 @@ export const RECIPE_LABELS: Record<string, string> = {
 export function recipeLabel(id: string): string {
   const known = RECIPE_LABELS[id];
   if (known) return known;
-  const words = id.replace(/[-_]+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return upperFirst(id.replace(/[-_]+/g, " ").trim());
 }

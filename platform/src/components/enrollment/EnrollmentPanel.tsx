@@ -1,493 +1,459 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { Copy, Check, ExternalLink } from "lucide-react";
-import { useApi } from "@/lib/session";
-import { studyApi } from "@/lib/studyApi";
-import { SYNTHETIC_EXAMPLE_LABEL } from "@/lib/syntheticExample";
-import { hasRole, type Role } from "@/lib/capabilities";
-import type { EnrollmentTokenView, ToggleCatalogEntry } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Ellipsis } from "lucide-react";
+import { api, type EnrollmentTokenView, type StudySummary, type ToggleCatalogEntry } from "@/lib/api";
+import { studyApi, type StudyStatusDoc } from "@/lib/studyApi";
+import { plannerApi, type AuditResult, type SessionDecision } from "@/lib/plannerApi";
+import { firstToLookAt, studySessions } from "@/lib/studySessions";
+import { count, inclusionOf, isDecided, isRunning, reviewSession } from "@/lib/sessionReview";
+import { announce } from "@/lib/announce";
+import { timeLabel, whenLabel } from "@/lib/dates";
+import { EXTENSION_NAME, EXTENSION_RELEASES_URL, onlyOnThisComputer } from "@/lib/extension";
+import { isMissingProtocolError, plainErrorMessage, upperFirst } from "@/lib/uiText";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field } from "@/components/ui/field";
-import { Pagination, paginate } from "@/components/ui/pagination";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ActionError, Loading, Notice } from "@/components/ui/notice";
 import { Surface } from "@/components/shell/Surface";
 import { EmptyState } from "@/components/shell/EmptyState";
-import { Notice } from "@/components/ui/notice";
-import { LiveSessions } from "./LiveSessions";
+import { NoProtocol } from "@/components/shell/NoProtocol";
+import { PageHeader } from "@/components/shell/PageHeader";
+import { SPLIT, SplitView } from "@/components/shell/SplitView";
+import { ImportRecordings } from "./ImportRecordings";
+import { SessionList } from "./SessionList";
+import { SessionPane, type DecisionDraft } from "./SessionPane";
+import { useLiveSessions } from "./useLiveSessions";
 import { MintDialog } from "./MintDialog";
-import { TogglePopover } from "./TogglePopover";
-import { summarizeProducerStates } from "./captureSummary";
-import {
-  EXTENSION_NAME,
-  EXTENSION_RELEASES_URL,
-  vscodeDeepLink,
-} from "@/lib/extension";
-import { cn } from "@/lib/cn";
-import {
-  APPLY_PROTOCOL_FIRST,
-  captureTokenLabel,
-  enrollmentHeading,
-  isMissingProtocolError,
-  plainErrorMessage,
-  conditionLabel,
-} from "@/lib/uiText";
+import { CaptureForNewLinks } from "./CaptureSettings";
+import { CopyInvitation } from "./CopyInvitation";
+import { LinkMenu } from "./LinkMenu";
+import { useUrlState } from "@/lib/useUrlState";
+import { saveFile } from "./clipboard";
+import { byParticipant, linksCsv, shareable, statusLabel } from "./roster";
 
-/* What the roster says for each link state. The ids stay as recorded. */
-const STATUS_LABEL: Record<string, string> = {
-  unredeemed: "Not used yet",
-  paired: "Paired",
-  streaming: "Sending data",
-  revoked: "Revoked",
-};
+const POLL_MS = 15_000;
 
-const GRAIN_LABEL: Record<string, string> = {
-  participant: "Per participant",
-  session: "Per session",
-};
+/** Where a participant gets the extension. */
+const Extension = () => (
+  <a href={EXTENSION_RELEASES_URL} target="_blank" rel="noreferrer" className="link">
+    {EXTENSION_NAME}
+  </a>
+);
 
-const STATUS_STYLE: Record<string, string> = {
-  unredeemed: "text-text-muted",
-  paired: "text-accent",
-  streaming: "text-accent",
-  revoked: "superseded",
-};
+/** Before the first session of a study that StudyGaze records on its own: it only needs the study's file. */
+function StudyFile({ studyId }: { studyId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await studyApi.download(studyId, "study-file");
+      announce("Study file downloaded");
+    } catch (e) {
+      setError(plainErrorMessage(e, "The study file couldn’t be downloaded. Try again."));
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="relative flex justify-center">
+      <Button busy={busy} onClick={() => void save()}>Download study file</Button>
+      {/* Out of the flow, so it moves nothing. */}
+      <ActionError className="absolute top-full mt-2 w-80">{error}</ActionError>
+    </div>
+  );
+}
 
-/* The study's enrollment surface (FR-DASH-10): mint pairing links, see who has
- * paired / is streaming with live polling, revoke, and toggle per-metric
- * capture (FR-DASH-11). Lives inside the study workspace  -  running a study is
- * part of the study. */
+/* Run: every session of the study in a list, and the chosen one beside it.
+ * A failed refresh keeps what is on screen. */
 export function EnrollmentPanel({
   studyId,
-  role,
+  active = true,
   hasProtocol,
 }: {
   studyId: string;
-  role: Role | null;
+  /** Whether this section is on screen; it stays mounted while it is not. */
+  active?: boolean;
   hasProtocol: boolean;
 }) {
-  const api = useApi();
-  const [rows, setRows] = useState<EnrollmentTokenView[]>([]);
-  const [catalog, setCatalog] = useState<ToggleCatalogEntry[]>([]);
-  const [copied, setCopied] = useState<string | null>(null);
-  const [revokeError, setRevokeError] = useState("");
-  /* Revoking cuts a participant off and cannot be undone, so it takes a
-   * second, explicit confirmation on the same row. */
-  const [confirmingRevoke, setConfirmingRevoke] = useState<string | null>(null);
+  const [links, setLinks] = useState<EnrollmentTokenView[] | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(0);
-  /* The protocol-dependent reads answer 404 until a protocol is applied. Once
-   * one has, stop asking: polling a study that cannot answer only fills the
-   * console (and the server log) with the same refusal every few seconds. */
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [noProtocol, setNoProtocol] = useState(false);
-  const [ready, setReady] = useState(false);
-  // Imported sessions can contain participants without enrollment tokens.
-  const [dataParticipants, setDataParticipants] = useState<string[]>([]);
-  const synthetic = rows.some((row) => row.illustrative);
-  const canMint = ready && !synthetic && hasRole(role, "mint_token");
-  const canToggle = ready && !synthetic && hasRole(role, "toggle_capture");
-  const roster = paginate(rows.filter((row) =>
-    `${row.participantId} ${row.condition} ${conditionLabel(row.condition)} ${row.status} ${STATUS_LABEL[row.status] ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()),
-  ), page);
+  const [catalog, setCatalog] = useState<ToggleCatalogEntry[]>([]);
+  const [status, setStatus] = useState<StudyStatusDoc | null>(null);
+  const [statusError, setStatusError] = useState("");
+  const [decisions, setDecisions] = useState<Record<string, SessionDecision>>({});
+  /** The protocol's conditions without AI, and what the check for AI use found in their sessions. */
+  const [controlConditions, setControlConditions] = useState<string[]>([]);
+  const [audit, setAudit] = useState<AuditResult | null>(null);
+  const [auditError, setAuditError] = useState("");
+  const [auditTry, setAuditTry] = useState(0);
+  /** Half-written decisions, per session: opening another one never loses them. */
+  const [drafts, setDrafts] = useState<Record<string, DecisionDraft | undefined>>({});
+  const [draftState, setDraftState] = useState<StudySummary["draftState"]>();
+  const [chosen, setChosen] = useState<string | null>(null);
+  /** On a phone the list and the session take turns. */
+  const [reading, setReading] = useState(false);
+  const [settingCapture, setSettingCapture] = useState(false);
+  /** Each link's status at the last answer, to say a new connection once. */
+  const statuses = useRef<Map<string, string> | null>(null);
 
-  const load = useCallback(() => {
+  /** Nobody can take part in the example study, so nothing can be added to it. */
+  const example = Boolean(status?.syntheticExample);
+
+  const load = useCallback(async () => {
     if (!hasProtocol) return;
-    // Tokens first: a study with no applied protocol refuses them, and that
-    // one answer is enough to know the other two reads would be refused too.
-    void api
-      .listEnrollmentTokens(studyId)
-      .then((list) => {
-        setRows(list);
-        setLoadError("");
-        setNoProtocol(false);
-        setReady(true);
-        void api.toggleCatalog(studyId).then(setCatalog).catch(() => {});
-        void studyApi
-          .status(studyId)
-          .then((s) =>
-            setDataParticipants([
-              ...new Set(
-                s.sessions.map((row) => row.participantId).filter(Boolean),
-              ),
-            ]),
-          )
-          .catch(() => setDataParticipants([]));
-      })
-      .catch((e: unknown) => {
-        if (isMissingProtocolError(e)) {
-          setReady(false);
-          setNoProtocol(true);
-          setLoadError(APPLY_PROTOCOL_FIRST);
-          return;
-        }
-        setLoadError(plainErrorMessage(e, "Could not load enrollment."));
-      });
-  }, [studyId, api, hasProtocol]);
-  useEffect(load, [load]);
-  useEffect(() => { setQuery(""); setPage(0); }, [studyId]);
-
-  // Live polling: refresh statuses every 15s, but only once a protocol exists.
-  const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
-  useEffect(() => {
-    if (!ready || !hasProtocol) return;
-    pollRef.current = setInterval(load, 15_000);
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [load, ready, hasProtocol]);
-
-  /* Revoking used to be `void api.revoke(...).then(load)`  -  a rejection
-   * became an unhandled promise and the row simply stayed, which reads as
-   * the button doing nothing. Optimistic, with a rollback and a stated
-   * reason. */
-  const revoke = async (tokenId: string) => {
-    const before = rows;
-    setConfirmingRevoke(null);
-    setRevokeError("");
-    setRows((list) =>
-      list.map((r) => (r.id === tokenId ? { ...r, status: "revoked" } : r)),
-    );
     try {
-      await api.revokeEnrollmentToken(studyId, tokenId);
-      load();
+      const list = await api.listEnrollmentTokens(studyId);
+      const before = statuses.current;
+      if (before) {
+        const joined = list.filter(
+          (row) => before.get(row.id) === "unredeemed" && (row.status === "paired" || row.status === "streaming"),
+        );
+        if (joined.length) announce(joined.map((row) => `${row.participantId} connected.`).join(" "));
+      }
+      statuses.current = new Map(list.map((row) => [row.id, row.status]));
+      setLinks(list);
+      setLoadError("");
+      setNoProtocol(false);
+      setUpdatedAt(new Date());
     } catch (e) {
-      setRows(before);
-      setRevokeError(
-        e instanceof Error ? e.message : "Could not revoke that link.",
-      );
+      if (isMissingProtocolError(e)) setNoProtocol(true);
+      else setLoadError(plainErrorMessage(e, "Check your connection and try again."));
     }
-  };
+  }, [studyId, hasProtocol]);
 
-  const copy = (text: string, id: string) => {
-    setRevokeError("");
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(id);
-      setTimeout(() => setCopied(null), 2000);
-    }).catch(() => setRevokeError("Could not copy the link. Select and copy it manually."));
+  const loadStatus = useCallback(
+    () =>
+      studyApi
+        .status(studyId)
+        .then((doc) => {
+          setStatus(doc);
+          setStatusError("");
+        }, (e: unknown) => setStatusError(plainErrorMessage(e, "Check your connection and try again."))),
+    [studyId],
+  );
+
+  /* What was recorded, what the researcher decided about it, the capture settings, and whether the draft moved on
+   * since it was applied. */
+  const loadContext = useCallback(async () => {
+    if (!hasProtocol) return;
+    await Promise.all([
+      api.toggleCatalog(studyId).then(setCatalog, () => {}),
+      loadStatus(),
+      api.studySummary(studyId).then((summary) => setDraftState(summary.draftState), () => {}),
+      plannerApi.load(studyId).then((plan) => {
+        setDecisions(plan.decisions ?? {});
+        setControlConditions(plan.protocol.controlConditions ?? []);
+      }, () => {}),
+    ]);
+  }, [studyId, hasProtocol, loadStatus]);
+
+  // On first show and on every return to the section.
+  useEffect(() => {
+    if (!active) return;
+    void load();
+    void loadContext();
+  }, [active, load, loadContext]);
+
+  /* Sessions without AI are checked for signs of it, once per change to them or to the conditions. */
+  const toCheck = useMemo(
+    () =>
+      JSON.stringify([
+        controlConditions,
+        (status?.sessions ?? [])
+          .filter((s) => !s.recorder && controlConditions.includes(s.condition))
+          .map((s) => [s.sessionId, s.events, s.missingEvents, s.ended]),
+      ]),
+    [controlConditions, status],
+  );
+  useEffect(() => {
+    if (!active || (JSON.parse(toCheck) as unknown[][])[1].length === 0) return;
+    let live = true;
+    plannerApi.audit(studyId).then(
+      (result) => {
+        if (!live) return;
+        setAudit(result);
+        setAuditError("");
+      },
+      (e: unknown) => live && setAuditError(plainErrorMessage(e, "Check your connection and try again.")),
+    );
+    return () => {
+      live = false;
+    };
+  }, [active, studyId, toCheck, auditTry]);
+
+  // Statuses change while a study runs. Not while the section is hidden.
+  useEffect(() => {
+    if (!active || !hasProtocol || noProtocol) return;
+    const timer = setInterval(() => void load(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [active, hasProtocol, noProtocol, load]);
+  const live = useLiveSessions(studyId, active && Boolean(status), () => void loadStatus());
+
+  const sorted = useMemo(() => [...(links ?? [])].sort(byParticipant), [links]);
+  const producers = useMemo(
+    () => Object.fromEntries(Object.entries(status?.producers ?? {}).map(([id, p]) => [id, p.state])),
+    [status],
+  );
+  const reviews = useMemo(() => {
+    const assessments = new Map(audit?.sessions.map((entry) => [entry.sessionId, entry]));
+    return new Map(
+      (status?.sessions ?? []).map((session) => [
+        session.sessionId,
+        reviewSession(session, {
+          status,
+          // Read under other conditions than the protocol's, an answer says nothing here.
+          assessment: controlConditions.includes(session.condition) ? assessments.get(session.sessionId) : undefined,
+          controlConditions,
+          checked: audit !== null,
+        }),
+      ]),
+    );
+  }, [status, audit, controlConditions]);
+  const study = useMemo(
+    () =>
+      studySessions({
+        links: sorted,
+        stillToCome: status?.stillToCome,
+        sessions: status?.sessions ?? [],
+        plannedParticipants: status?.plannedParticipants,
+        sessionsEach: status?.plannedSessionsPerParticipant,
+        isRunning: (session) => isRunning(session, status),
+        // Once the researcher has decided, there is nothing left to look at.
+        problemOf: (session) => (isDecided(decisions[session.sessionId]) ? "" : (reviews.get(session.sessionId)?.look ?? "")),
+        isExcluded: (session) => decisions[session.sessionId]?.decision === "exclude",
+      }),
+    [sorted, status, decisions, reviews],
+  );
+  // Data asks for a recording in the address: open it once, on a phone in place of the list.
+  const [asked, setAsked] = useUrlState<string>("session", "");
+  const answer = asked ? study.rows.find((row) => row.session?.sessionId === asked)?.key : undefined;
+  const first = status && links ? firstToLookAt(study) : undefined;
+  const open = study.rows.find((row) => row.key === (answer ?? chosen)) ?? first;
+  // Chosen once: what turns up later never takes the place of the session being read.
+  useEffect(() => {
+    if (!chosen && first) setChosen(first.key);
+  }, [chosen, first]);
+  useEffect(() => {
+    if (!active || !answer) return;
+    setChosen(answer);
+    setReading(true);
+    setAsked("");
+  }, [active, answer, setAsked]);
+
+  const refresh = () => Promise.all([load(), loadContext()]);
+  const retry = async () => {
+    setRetrying(true);
+    await refresh();
+    setRetrying(false);
   };
 
   if (!hasProtocol || noProtocol) {
     return (
-      <Surface measure="work" label="Participants">
-        <EmptyState
-          line="Set up and apply a protocol before creating participant links. Each link carries the assigned tasks and capture configuration."
-          action={
-            <Button asChild size="sm">
-              <Link to={{ search: "?tab=conversation" }}>
-                Open Setup
-              </Link>
-            </Button>
-          }
-        />
+      <NoProtocol page="Run" line="Apply a protocol to invite participants." />
+    );
+  }
+
+  const failed = (!links && loadError) || (!status && statusError);
+  if (failed || !links || !status) {
+    return (
+      <Surface label="Run">
+        <PageHeader title="Sessions" note="" />
+        {failed ? (
+          <Notice kind="problem" onRetry={() => void retry()} retrying={retrying}>The sessions couldn’t be loaded. {failed}</Notice>
+        ) : (
+          /* The list's own frame, so the page doesn't jump when the sessions arrive. */
+          <div className={SPLIT}>
+            <Loading className="px-5 py-4">Loading sessions…</Loading>
+          </div>
+        )}
       </Surface>
     );
   }
 
-  const redeemed = rows.filter(
-    (r) => r.status === "paired" || r.status === "streaming",
-  ).length;
-  const revokedCount = rows.filter((r) => r.status === "revoked").length;
-  const heading = enrollmentHeading(rows.length, redeemed, revokedCount);
+  const unused = sorted.filter(shareable);
+  const compared = status.conditions.length > 1;
+  /** Participants join with a link. Otherwise StudyGaze records them, and its exports bring them along. */
+  const linked = status.givesLinks !== false;
+  const hasCapture = linked && catalog.length > 0;
+  const { attention } = study;
+  const nextProblem = () => {
+    const next = attention[(attention.findIndex((row) => row.key === open?.key) + 1) % attention.length];
+    setChosen(next.key);
+    setReading(true);
+  };
+  const download = () => {
+    saveFile(`${studyId}-unused-links.csv`, linksCsv(unused));
+    announce(`${count(unused.length, "unused link")} downloaded`);
+  };
+
+  /** What starts a study StudyGaze records, until its first sessions are here. */
+  const toStart = !linked && !sorted.length && (
+    <>
+      Open the study file in{" "}
+      <a href="/guide/platform/record-with-studygaze/" target="_blank" rel="noreferrer" className="link">StudyGaze</a>{" "}
+      and record there. Then import its export here.
+    </>
+  );
+
+  const session = open?.session;
+  /** Who gets one of several conditions or groups gets it in StudyGaze, when they come. */
+  const groups = Boolean(status.existingGroups?.length);
+  const place = !open || !compared ? "" : status.conditions.includes(open.condition) ? " and condition"
+    : `. It ${groups ? "asks for" : "draws"} their ${groups || open.condition ? "group" : "condition"}`;
+  const planned = open && (
+    <EmptyState
+      className="flex-1 justify-center py-8"
+      title={open.state === "deleted" ? "Data deleted" : open.state === "gone" ? "Won’t be recorded" : "Not recorded yet"}
+      headingLevel={4}
+      line={
+        open.state === "deleted"
+          ? `${upperFirst(whenLabel(open.link!.dataDeletedAt))}. StudyLoop only keeps that ${open.participantId} took part.`
+          : open.state === "gone"
+          ? linked ? `The link is ${statusLabel(open.link!.status).toLowerCase()}. Data already here stays in the study.` : "Data already here stays in the study."
+          : !linked
+            ? toStart || `Run it in StudyGaze under this ID${place}${place.startsWith(".") ? ". Then" : ", then"} import its export here.`
+            : open.link && shareable(open.link)
+              ? (
+                <>
+                  The invitation says how to install <Extension />. Nothing is recorded before they consent.
+                  {onlyOnThisComputer(open.link.connectionString!) && " The link only works on this computer: to invite others, run StudyLoop at an address they can reach."}
+                </>
+              )
+              : "Connected. It appears here as soon as the participant starts."
+      }
+      action={open.state === "deleted" ? undefined : linked ? open.link && shareable(open.link) && <CopyInvitation key={open.link.id} link={open.link} /> : toStart && <StudyFile studyId={studyId} />}
+    />
+  );
 
   return (
-    /* Keep the workspace measure stable; let the roster scroll within it. */
-    <Surface measure="work" label="Participants">
-      {synthetic && (
-        <Notice>
-          <strong>{SYNTHETIC_EXAMPLE_LABEL}</strong> These example links are
-          illustrative and cannot connect an editor. Create a separate study
-          for live capture.
-        </Notice>
-      )}
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="flex-1">
-          {/* Counts enrollment links, so it says "enrolled" only about
-            * enrolment  -  a study holding imported or replayed sessions has
-            * participants without ever having minted one. */}
-          <h2 className="type-section text-text">{heading.title}</h2>
-          {heading.detail && (
-            <p className="type-note text-text-muted">{heading.detail}</p>
-          )}
-          {/* Prose is held to the reading measure even inside a wider column  -
-            * the layout contract has a measure for running text precisely so
-            * a panel does not set its prose to the width its table needs. */}
-          {!synthetic && (
-            <>
-              <p className="mt-1 max-w-work type-body text-text-muted">
-                Share one link per participant. They review the study and capture
-                settings before recording.
-              </p>
-              {/* The deep link can only reach an editor that already has the
-                * extension: {EXTENSION_NAME} ships as a GitHub release artifact,
-                * not on the Marketplace, so VS Code cannot fetch it on demand the
-                * way a Marketplace link would. Say so once, here, rather than
-                * letting a participant click a link that does nothing. */}
-              {/* Same measure, and it matters more here: this sentence ends in a
-                * mono command chip, so at full width the chip was stranded out at
-                * the right edge on its own. VS Code's command really is named
-                * "Extensions: Install from VSIX…"  -  that ellipsis is part of the
-                * name, not a truncation  -  but marooned at the end of a very long
-                * line it read as a string that had been cut off. */}
-              <details className="mt-2 max-w-work type-note text-text-muted">
-                <summary className="cursor-pointer rounded-control py-1 text-text">
-                  Install {EXTENSION_NAME} in VS Code
-                </summary>
-              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 type-caption text-text-muted">
-                <span>Download the extension:</span>{" "}
-                <a
-                  href={EXTENSION_RELEASES_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="touch-link inline-block py-1 -my-1 underline underline-offset-2 hover:text-text"
-                >
-                  Download the .vsix
-                </a>
-                <span>and install it with</span>
-                {/* Verbatim, and in the measurement voice. `type-legend`
-                  * uppercases and tracks its contents, which is right for a
-                  * column head and wrong for a string the participant has to
-                  * find in a menu: this rendered as "EXTENSIONS: INSTALL FROM
-                  * VSIX…", a command that matches nothing they can search for. */}
-                <kbd className="type-quantity whitespace-nowrap rounded-chip border border-border px-1.5 py-0.5 font-mono text-text">
-                  Extensions: Install from VSIX…
-                </kbd>
-              </div>
-              </details>
-            </>
-          )}
-        </div>
-        {/* Only while there is a roster to add to. With none, the same control
-          * moves into the empty state below, next to the sentence telling you
-          * to press it  -  it used to sit a thousand pixels away at the far
-          * right of a `wide` surface, so the instruction and its button were
-          * never in one glance. */}
-        {canMint && !loadError && (
-          <MintDialog studyId={studyId} onMinted={load} />
-        )}
-      </div>
-      {loadError && (
-        <Notice kind="problem">
-          Couldn&apos;t load enrollment. {loadError}
-        </Notice>
-      )}
-      {revokeError && (
-        <p role="alert" className="type-body text-status-critical">
-          {revokeError}
-        </p>
-      )}
-
-      {/* What is happening right now, above the roster of who *could* be
-        * running. A facilitator mid-study is asking "is data arriving?", and
-        * the answer belongs before the enrollment table, not after it. */}
-      {ready && <LiveSessions studyId={studyId} />}
-      {rows.length === 0 ? (
-        /* The one place this absence is stated, and it carries the control
-          * that ends it. The heading above already says "None enrolled"; this
-          * used to repeat it as a sentence in a dashed box with the button
-          * that would fix it parked off at the other end of the row. */
-        <EmptyState
-          line={
-            dataParticipants.length > 0 ? (
+    <Surface label="Run">
+      <PageHeader
+        title={`${study.recorded} of ${study.total} sessions recorded`}
+        note={
+          <>
+            {attention.length > 0 ? (
+              <button type="button" className="link" onClick={nextProblem}>
+                {attention.length === 1 ? "1 needs a look" : `${attention.length} need a look`}
+              </button>
+            ) : study.recorded > 0 && <span>Nothing needs a look</span>}
+            {study.excluded > 0 && <span>{study.excluded} excluded</span>}
+            {example && <span>The example takes no new participants.</span>}
+            {loadError ? (
+              <span role="status">
+                Couldn’t be refreshed{updatedAt ? `, last updated ${timeLabel(updatedAt)}` : ""}.{" "}
+                <button type="button" className="link" onClick={() => void retry()}>Try again</button>
+              </span>
+            ) : live.failed && <span role="status">Can’t check for running sessions right now.</span>}
+          </>
+        }
+        actions={
+          <>
+            {linked ? (
               <>
-                No enrollment links created yet. This study already holds data
-                for {dataParticipants.length} participant
-                {dataParticipants.length === 1 ? "" : "s"} (
-                {dataParticipants.join(", ")}) collected outside the enrollment
-                flow. See the Data tab, or create a link for someone new.
+                <ImportRecordings studyId={studyId} disabled={example} onImported={() => void loadContext()} />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="secondary" size="icon" disabled={example} aria-label="More for links" title="More"><Ellipsis aria-hidden /></Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {hasCapture && <DropdownMenuItem onSelect={() => setSettingCapture(true)}>Capture for new links…</DropdownMenuItem>}
+                    <DropdownMenuItem disabled={!unused.length} onSelect={download}>Download unused links</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <MintDialog
+                  studyId={studyId}
+                  sessionsEach={status.plannedSessionsPerParticipant ?? 0}
+                  groups={status.existingGroups?.length ? status.existingGroups : null}
+                  changed={draftState === "changed"}
+                  disabled={example}
+                  onMinted={() => void refresh()}
+                />
               </>
             ) : (
-              "Create one link per participant. Each row shows its assignment, capture scope, and whether it has been claimed."
-            )
+              <ImportRecordings studyId={studyId} primary={!toStart} onImported={() => void refresh()} />
+            )}
+          </>
+        }
+      />
+
+      {open ? (
+        <SplitView
+          listName="Sessions"
+          reading={reading || Boolean(answer)}
+          onBack={() => setReading(false)}
+          list={
+            <SessionList
+              rows={study.rows}
+              compared={compared}
+              selected={open.key}
+              onSelect={(row) => {
+                setChosen(row.key);
+                setReading(true);
+              }}
+              onFound={(row) => setChosen(row.key)}
+            />
           }
-        />
-      ) : (
-        <div className="flex min-w-0 flex-col gap-3">
-          <Field label="Search participants">
-            <Input type="search" value={query} placeholder="Participant, condition or link status" onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
-          </Field>
-          <p className="type-caption text-text-muted sm:hidden">Scroll sideways to see link and capture settings.</p>
-        <div
-          className="overflow-x-auto"
-          tabIndex={0}
-          role="region"
-          aria-label="Participant links"
-          onKeyDown={(event) => {
-            const region = event.currentTarget;
-            if (event.target !== region || event.altKey || event.metaKey || event.ctrlKey) return;
-            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-            if (region.scrollWidth <= region.clientWidth) return;
-            event.preventDefault();
-            region.scrollBy({ left: region.clientWidth / 4 * (event.key === "ArrowLeft" ? -1 : 1) });
-          }}
         >
-          <table className="w-full min-w-[var(--enrollment-table-min-width)] table-fixed type-body">
-            <colgroup>
-              <col className="w-22 sm:w-24" />
-              <col className="w-22 sm:w-40" />
-              <col className="w-20 sm:w-28" />
-              <col className="w-44" />
-              <col />
-              {canMint && <col className="w-24" />}
-            </colgroup>
-            <thead>
-              <tr className="text-left text-text-muted">
-                <th className="sticky left-0 z-10 whitespace-nowrap bg-bg px-2 py-2 font-medium sm:px-3">Participant</th>
-                <th className="whitespace-nowrap px-2 py-2 font-medium sm:px-3">Condition</th>
-                <th className="whitespace-nowrap px-2 py-2 font-medium sm:px-3">Status</th>
-                <th className="whitespace-nowrap px-3 py-2 font-medium">Link</th>
-                <th className="whitespace-nowrap px-3 py-2 font-medium">Will capture</th>
-                {canMint && <th className="sticky right-0 bg-bg"><span className="sr-only">Actions</span></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {roster.rows.map((t) => (
-                <tr key={t.id} className="border-t border-border">
-                  <td className="sticky left-0 z-10 whitespace-nowrap bg-bg px-2 py-2 align-top type-quantity sm:px-3">
-                    {t.participantId}
-                    {t.grain !== "participant" && <span className="block type-caption text-text-muted">{GRAIN_LABEL[t.grain] ?? t.grain}</span>}
-                  </td>
-                  <td className="break-words px-2 py-2 align-top sm:px-3">{conditionLabel(t.condition)}</td>
-                  <td className={cn("break-words px-2 py-2 align-top sm:px-3", STATUS_STYLE[t.status])}>
-                    {STATUS_LABEL[t.status] ?? t.status}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2 align-top">
-                    {t.status === "unredeemed" && t.connectionString ? (
-                      <div className="flex items-center gap-1">
-                        <Button
-                          size="sm"
-                          variant="subtle"
-                          className="shrink-0 type-caption"
-                          onClick={() => copy(t.connectionString ?? "", t.id)}
-                          title="Copy connection string"
-                        >
-                          {copied === t.id ? (
-                            <Check className="h-3.5 w-3.5" aria-hidden />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden />
-                          )}
-                          {copied === t.id ? "Copied" : "Copy link"}
-                        </Button>
-                        <Button
-                          asChild
-                          size="sm"
-                          variant="ghost"
-                          className="shrink-0"
-                        >
-                          <a
-                            href={vscodeDeepLink(t.connectionString)}
-                            title={`Open in VS Code (requires the ${EXTENSION_NAME} extension)`}
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-                          </a>
-                        </Button>
-                      </div>
-                    ) : t.status === "paired" || t.status === "streaming" ? (
-                      <span className="type-caption text-text-muted">Paired</span>
-                    ) : (
-                      <span className="type-caption text-text-muted">-</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 align-top">
-                    {t.captureConfig ? (
-                      <details>
-                      <summary className="cursor-pointer rounded-control py-1 type-note text-text">Capture settings</summary>
-                      <div
-                        className="mt-2 flex min-w-0 flex-wrap gap-1 break-words"
-                        title={`captureConfigVersion ${t.captureConfig.captureConfigVersion}`}
-                      >
-                        {t.captureConfig.enabledInstruments.map((i) => {
-                          const cat = catalog.find(
-                            (c) =>
-                              c.instrument === "tern" &&
-                              c.path[0] === i.name &&
-                              c.path[c.path.length - 1] === "enabled",
-                          );
-                          const chipClass = cn(
-                            "inline-flex min-h-6 items-center rounded-input border px-1.5 py-0.5 type-quantity",
-                            i.enabled
-                              ? "border-accent text-accent"
-                              : "border-border text-text-muted line-through",
-                          );
-                          if (canToggle && cat && !synthetic) {
-                            return (
-                              <TogglePopover
-                                key={i.name}
-                                studyId={studyId}
-                                entry={cat}
-                                role={role}
-                                onToggle={load}
-                                title={i.name}
-                                className={cn(chipClass, "cursor-pointer hover:bg-accent-wash")}
-                              >
-                                {captureTokenLabel(i.name)}
-                              </TogglePopover>
-                            );
-                          }
-                          return (
-                            <span key={i.name} title={i.name} className={chipClass}>
-                              {captureTokenLabel(i.name)}
-                            </span>
-                          );
-                        })}
-                        {t.captureConfig.producerStates && (
-                            <span className="basis-full break-words type-caption text-text-muted">
-                            {summarizeProducerStates(t.captureConfig.producerStates)}
-                          </span>
-                        )}
-                      </div>
-                      </details>
-                    ) : (
-                      <span className="text-text-muted">-</span>
-                    )}
-                  </td>
-                  {canMint && <td className="sticky right-0 whitespace-nowrap bg-bg px-3 py-2 text-right align-top">
-                    {t.status !== "revoked" && confirmingRevoke !== t.id && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="text-critical"
-                        aria-label={`Revoke link for ${t.participantId}`}
-                        onClick={() => setConfirmingRevoke(t.id)}
-                      >
-                        Revoke
-                      </Button>
-                    )}
-                    {t.status !== "revoked" && confirmingRevoke === t.id && (
-                      <span
-                        role="group"
-                        aria-label={`Confirm revoking ${t.participantId}`}
-                        className="inline-flex items-center gap-2"
-                      >
-                        <span className="type-caption text-text-muted">
-                          Revoke permanently?
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          autoFocus
-                          aria-label={`Confirm revoke link for ${t.participantId}`}
-                          onClick={() => void revoke(t.id)}
-                        >
-                          Revoke
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setConfirmingRevoke(null)}
-                        >
-                          Cancel
-                        </Button>
-                      </span>
-                    )}
-                  </td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <SessionPane
+            studyId={studyId}
+            row={open}
+            compared={compared}
+            review={session && reviews.get(session.sessionId)}
+            live={session && live.sessions.get(session.sessionId)}
+            audit={audit}
+            auditError={session && !session.recorder && controlConditions.includes(session.condition) ? auditError : ""}
+            onRetryAudit={() => setAuditTry((n) => n + 1)}
+            decision={session && decisions[session.sessionId]}
+            draft={session && drafts[session.sessionId]}
+            others={study.rows.flatMap((row) => {
+              const other = row.participantId === open.participantId && row.session?.sessionId;
+              return other && other !== session?.sessionId && !["exclude", "pilot"].includes(inclusionOf(decisions[other])) ? [other] : [];
+            })}
+            canImport={!example}
+            menu={open.link && (
+              <LinkMenu
+                key={open.link.id}
+                studyId={studyId}
+                link={open.link}
+                linked={linked}
+                expected={study.rows.some((row) => row.link?.id === open.link!.id && row.state === "planned")}
+                recorded={study.rows.some((row) => row.participantId === open.participantId && row.session)}
+                canMint={!example}
+                catalog={catalog}
+                onChanged={() => void refresh()}
+              />
+            )}
+            planned={planned}
+            onDraft={(draft) => setDrafts((all) => ({ ...all, [session!.sessionId]: draft }))}
+            onDecided={(id, next) => setDecisions((all) => ({ ...all, [id]: next }))}
+            onImported={() => void loadContext()}
+          />
+        </SplitView>
+      ) : (
+        <div className="sheet grid md:h-[var(--split-h)]">
+          <EmptyState
+            className="justify-center"
+            headingLevel={3}
+            title={linked ? "No participants yet" : "No sessions yet"}
+            action={toStart && <StudyFile studyId={studyId} />}
+            line={linked
+              ? <>Create one link per participant, then send each their own invitation. It has the steps to install <Extension /> and their link. Nothing is recorded until they agree.</>
+              : toStart}
+          />
         </div>
-        {roster.total === 0 && <p role="status" className="type-note text-text-muted">No matching participants. Try another search.</p>}
-        <Pagination {...roster} label="Participants" onChange={setPage} />
-        </div>
+      )}
+
+      {hasCapture && (
+        <CaptureForNewLinks
+          studyId={studyId}
+          catalog={catalog}
+          producers={producers}
+          open={settingCapture}
+          onClose={() => setSettingCapture(false)}
+          onChanged={loadContext}
+        />
       )}
     </Surface>
   );

@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { CREDENTIAL_READY_EVENT } from "./auth.tsx";
+import { ApiError } from "./http.ts";
 
 interface AsyncState<T> {
   data: T | null;
   loading: boolean;
   error: string | null;
+  /** The server says there is no such thing, so trying again won't help. */
+  missing: boolean;
   reload: () => void;
   setData: Dispatch<SetStateAction<T | null>>;
+  /** When the data on screen last arrived (ISO), so a failed refresh can say how old it is. */
+  updatedAt: string | null;
 }
 
 /* Run an async loader, tracking loading/error and exposing a reload. Keeps
@@ -14,7 +18,8 @@ interface AsyncState<T> {
 export function useAsync<T>(load: () => Promise<T>, deps: unknown[]): AsyncState<T> {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const generation = useRef(0);
 
   // `deps` is the caller's declared dependency list for `load`.
@@ -23,10 +28,14 @@ export function useAsync<T>(load: () => Promise<T>, deps: unknown[]): AsyncState
   const reload = useCallback(() => {
     const request = ++generation.current;
     setLoading(true);
-    setError(null);
+    setFailure(null);
     run()
-      .then((d) => request === generation.current && setData(d))
-      .catch((e) => request === generation.current && setError(e?.message ?? "Something went wrong."))
+      .then((d) => {
+        if (request !== generation.current) return;
+        setData(d);
+        setUpdatedAt(new Date().toISOString());
+      })
+      .catch((e: Error) => request === generation.current && setFailure(e))
       .finally(() => request === generation.current && setLoading(false));
     return () => {
       generation.current++;
@@ -35,15 +44,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: unknown[]): AsyncState
 
   useEffect(reload, [reload]);
 
-  // A page can mount and fire its first load before a credential exists,
-  // 401, and be left showing
-  // that stale error forever  -  nothing else re-triggers it once a real
-  // credential exists. Retry once auth catches up, same signal `session.tsx`
-  // uses for its own `/me` call, generalized to every `useAsync` caller.
-  useEffect(() => {
-    window.addEventListener(CREDENTIAL_READY_EVENT, reload);
-    return () => window.removeEventListener(CREDENTIAL_READY_EVENT, reload);
-  }, [reload]);
-
-  return { data, loading, error, reload, setData };
+  return {
+    data, loading, error: failure && failure.message, missing: failure instanceof ApiError && failure.status === 404, reload, setData, updatedAt,
+  };
 }

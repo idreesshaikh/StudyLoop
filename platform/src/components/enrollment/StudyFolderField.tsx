@@ -1,120 +1,220 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Notice } from "@/components/ui/notice";
-import { useApi } from "@/lib/session";
-import { ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
+import { announce } from "@/lib/announce";
+import { plainErrorMessage } from "@/lib/uiText";
 import {
-  describeWorkspace,
+  formatBytes,
   workspaceFileProblem,
   workspacePathProblem,
   type StudyWorkspace,
 } from "@/lib/workspaceSetting";
 
-/* The folder a minted link opens on the participant's machine: a path they
- * already have, or a zip the extension downloads and unpacks. Set once for the
- * study; every link minted afterwards opens it. */
-export function StudyFolderField({ studyId }: { studyId: string }) {
-  const api = useApi();
+export interface StudyFolderHandle {
+  /** Saves a typed change. False, with the problem beside the field and focus
+   * in it, when it can't be saved. */
+  commit: () => Promise<boolean>;
+  /** Back to what is saved. */
+  reset: () => void;
+}
+
+/** What the saved folder means for a link, as a sentence. */
+export function folderSentence(workspace: StudyWorkspace | null): string {
+  if (!workspace || workspace.kind === null) return "Links open VS Code without a folder.";
+  if (workspace.kind === "path") return `Links open ${workspace.path}`;
+  return `Links download ${workspace.filename} (${formatBytes(workspace.size)}) and open it.`;
+}
+
+/* The folder a link opens on the participant's computer: a path they already
+ * have, or a zip the extension downloads. One setting for the whole study. A
+ * typed path is saved by the dialog's Create, never silently dropped. */
+export function StudyFolderField({
+  studyId,
+  readOnly,
+  onSaved,
+  ref,
+}: {
+  studyId: string;
+  readOnly?: boolean;
+  /** The folder as saved, on load and after every change. */
+  onSaved?: (workspace: StudyWorkspace) => void;
+  ref?: Ref<StudyFolderHandle>;
+}) {
   const [workspace, setWorkspace] = useState<StudyWorkspace | null>(null);
+  /* Editable once the saved folder is known, so typing can't race it. */
+  const [loaded, setLoaded] = useState(false);
   const [pathText, setPathText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"upload" | "remove" | null>(null);
+  const [error, setError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const uploadButton = useRef<HTMLButtonElement>(null);
+
+  /** Saved here since it loaded: a late first answer must not undo it. */
+  const changed = useRef(false);
+  const show = (next: StudyWorkspace) => {
+    changed.current = true;
+    setWorkspace(next);
+    setPathText(next.kind === "path" ? next.path : "");
+  };
 
   useEffect(() => {
+    let current = true;
     void api
       .getWorkspace(studyId)
-      .then((w) => {
-        setWorkspace(w);
-        if (w.kind === "path") setPathText(w.path);
+      .then((next) => {
+        if (!current) return;
+        setLoaded(true);
+        if (changed.current) return;
+        setWorkspace(next);
+        setPathText(next.kind === "path" ? next.path : "");
+        onSaved?.(next);
       })
-      .catch(() => setWorkspace(null));
-  }, [api, studyId]);
+      .catch(() => {
+        if (!current) return;
+        setWorkspace(null);
+        setLoaded(true);
+      });
+    return () => {
+      current = false;
+    };
+    // `onSaved` is a callback prop; a new one must not refetch.
+  }, [studyId]);
 
-  const run = async (action: () => Promise<StudyWorkspace>) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await action();
-      setWorkspace(next);
-      setPathText(next.kind === "path" ? next.path : "");
-    } catch (e) {
-      setError(
-        e instanceof ApiError
-          ? e.message
-          : "Could not save the study folder. Check your connection and try again.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+  const saved = workspace?.kind === "path" ? workspace.path : "";
 
-  const savePath = () => {
-    const problem = workspacePathProblem(pathText);
-    if (problem) return setError(problem);
-    void run(() => api.setWorkspacePath(studyId, pathText.trim()));
-  };
+  useImperativeHandle(ref, () => ({
+    commit: async () => {
+      const typed = pathText.trim();
+      if (typed === saved) return true;
+      // An emptied field over a saved archive leaves the archive alone.
+      if (!typed && workspace?.kind !== "path") return true;
+      const problem = typed ? workspacePathProblem(typed) : null;
+      if (problem) {
+        setError(problem);
+        field.current?.focus();
+        return false;
+      }
+      try {
+        const next = typed ? await api.setWorkspacePath(studyId, typed) : await api.clearWorkspace(studyId);
+        show(next);
+        onSaved?.(next);
+        return true;
+      } catch (e) {
+        setError(plainErrorMessage(e, "The study folder couldn’t be saved. Check your connection and try again."));
+        field.current?.focus();
+        return false;
+      }
+    },
+    reset: () => {
+      setPathText(saved);
+      setError("");
+    },
+  }));
 
-  const pickFile = (file: File | undefined) => {
+  const upload = async (file: File | undefined) => {
     if (!file) return;
     const problem = workspaceFileProblem(file);
     if (problem) return setError(problem);
-    void run(() => api.uploadWorkspaceZip(studyId, file));
+    setBusy("upload");
+    setError("");
+    try {
+      const next = await api.uploadWorkspaceZip(studyId, file);
+      show(next);
+      onSaved?.(next);
+      announce(`${file.name} uploaded`);
+    } catch (e) {
+      setError(plainErrorMessage(e, "The zip couldn’t be uploaded. Check your connection and try again."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    setBusy("remove");
+    setError("");
+    try {
+      const next = await api.clearWorkspace(studyId);
+      flushSync(() => show(next));
+      onSaved?.(next);
+      announce("Study folder removed");
+      // The Remove button goes with the folder; carry on from the field.
+      field.current?.focus();
+    } catch (e) {
+      setError(plainErrorMessage(e, "The study folder couldn’t be removed. Try again."));
+    } finally {
+      setBusy(null);
+    }
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 border-t border-border pt-4">
+    <div className="flex min-w-0 flex-col gap-2">
       <Field
-        id="study-folder"
         label="Study folder"
-        className="min-w-0"
-        hint="Open a folder already on participants’ computers, or distribute a zip."
+        hint="Where the task folder is on participants’ computers."
+        error={error || undefined}
       >
         <Input
-          aria-describedby="study-folder-status"
+          ref={field}
+          dir="auto"
+          autoComplete="off"
+          spellCheck={false}
           placeholder="/home/participant/study-task"
           value={pathText}
-          onChange={(e) => setPathText(e.target.value)}
+          readOnly={readOnly || busy !== null || !loaded}
+          onChange={(e) => {
+            setPathText(e.target.value);
+            setError("");
+          }}
         />
       </Field>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="subtle" disabled={busy} onClick={savePath}>
-          Save path
-        </Button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <input
           ref={fileInput}
           type="file"
           accept=".zip,application/zip"
           className="sr-only"
           tabIndex={-1}
-          aria-label="Upload a zip of the study folder"
+          aria-hidden
           onChange={(e) => {
-            pickFile(e.target.files?.[0]);
+            void upload(e.target.files?.[0]);
             e.target.value = "";
+            uploadButton.current?.focus();
           }}
         />
         <Button
+          ref={uploadButton}
+          type="button"
           size="sm"
-          variant="outline"
-          disabled={busy}
+          variant="secondary"
+          busy={busy === "upload"}
+          aria-disabled={readOnly || undefined}
           onClick={() => fileInput.current?.click()}
         >
           Upload zip…
         </Button>
         {workspace && workspace.kind !== null && (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => api.clearWorkspace(studyId))}>
-            Clear
-          </Button>
+          <>
+            <p className="min-w-0 flex-1 basis-48 type-note text-text-muted [overflow-wrap:anywhere]">
+              {folderSentence(workspace)}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              busy={busy === "remove"}
+              aria-disabled={readOnly || undefined}
+              aria-label="Remove the study folder"
+              onClick={() => void remove()}
+            >
+              Remove
+            </Button>
+          </>
         )}
       </div>
-      {workspace && (
-        <p id="study-folder-status" className="type-note text-text-muted" aria-live="polite">
-          {describeWorkspace(workspace)}
-        </p>
-      )}
-      {error && <Notice kind="problem">{error}</Notice>}
     </div>
   );
 }

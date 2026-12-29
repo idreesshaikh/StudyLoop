@@ -9,7 +9,7 @@ interface NameStore {
   setItem(key: string, value: string): void;
 }
 
-const key = (id: string) => `phoenix.studyName.${id}`;
+const key = (id: string) => `studyloop.name.${id}`;
 
 /* Names arrive after the page first renders (with the study summary), so
  * whatever shows a name can subscribe and re-read it. */

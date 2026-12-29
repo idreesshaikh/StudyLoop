@@ -1,59 +1,22 @@
-import { steerStop, type SteerLevel } from "./steer";
-import type {
-  DesignMove,
-  Grounding,
-  MoveStatus,
-  ProtocolDraft,
-  Recommendation,
-  PlanPart,
-  Turn,
-  TurnQuestion,
-  Understanding,
-} from "./types.ts";
-import { ApiError, getAuthToken, notifyUnauthorized } from "./api.ts";
-import { OfflineError } from "./studyApi.ts";
-import { openingTurn } from "./conversationOpening.ts";
+import type { Survey } from "../questionnaire/model.ts";
+import type { SimilarStudy, Turn, TurnQuestion } from "./types.ts";
+import { ApiError, json, request as req, send } from "./http.ts";
 import { shouldResendAfterStreamFailure } from "./streamRecovery.ts";
 
-export type DecisionTrigger = {
-  moveId: string;
-  action: "accepted" | "rejected" | "noted";
-};
-type ConversationReply = {
-  researcherTurnId: string;
-  platformTurnId: string;
-  text: string;
-  moves: Record<string, unknown>[];
-  recommendations: Recommendation[];
-  questions?: unknown;
-  supersededMoveIds?: string[];
-  source?: "llm" | "scripted" | "unavailable" | "scope";
-  understanding?: Understanding;
-};
-
-type MappedReply = {
-  turns: Turn[];
-  understanding?: Understanding;
-  supersededMoveIds: string[];
-};
+/** What the assistant is doing until its first words arrive. */
+export type Stage = "reading" | "planning" | "writing";
 
 /** The assistant's questions, keeping only well-formed ones. */
 function mapQuestions(raw: unknown): TurnQuestion[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((item) => {
-    const q = item as Record<string, unknown> | null;
-    if (!q || typeof q.ask !== "string" || !q.ask) return [];
+    const q = (item ?? {}) as Record<string, unknown>;
+    const ask = typeof q.ask === "string" ? q.ask : "";
     const options = Array.isArray(q.options)
       ? q.options.filter((o): o is string => typeof o === "string" && o.length > 0)
       : [];
-    return [{ ask: q.ask, options }];
+    return ask || options.length ? [{ ask, options }] : [];
   });
-}
-
-
-async function authHeaders(): Promise<Record<string, string>> {
-  const token = await getAuthToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export function newRequestId(): string {
@@ -63,257 +26,47 @@ export function newRequestId(): string {
   );
 }
 
-async function responseError(res: Response): Promise<ApiError> {
-  let detail: unknown;
-  try {
-    detail = (await res.json()).detail;
-  } catch {
-    /* A proxy may return a non-JSON error. */
-  }
-  const messages = typeof detail === "string" ? [detail] : Array.isArray(detail)
-    ? detail.flatMap((entry) => entry && typeof entry.msg === "string" ? [entry.msg] : [])
-    : [];
-  const message = messages.slice(0, 3).map((text) => text.replace(/^Value error,\s*/, "").trim()).filter(Boolean).join(" ");
-  if (res.status === 401) notifyUnauthorized();
-  const fallback = res.status === 429
-    ? "Too many requests. Wait a few seconds and try again."
-    : res.status === 422
-      ? "Check the message and try again."
-      : "The request could not be completed. Please try again.";
-  return new ApiError(res.status, message || fallback);
-}
+const post = <T>(path: string, body: unknown, signal?: AbortSignal) =>
+  req<T>(path, json("POST", body, signal));
 
-async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(path, {
-      ...init,
-      headers: { ...(await authHeaders()), ...(init.headers ?? {}) },
-      credentials: "include",
-    });
-  } catch {
-    throw new OfflineError();
-  }
-  if (!res.ok) throw await responseError(res);
-  if (res.status === 204) return undefined as T;
-  try {
-    return (await res.json()) as T;
-  } catch {
-    // A 200 that isn't real JSON (dev-server SPA fallback, misconfigured
-    // proxy) means there's no real API behind this origin  -  same offline
-    // posture as an unreachable server.
-    throw new OfflineError();
-  }
-}
-
-function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  return req<T>(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal,
-  });
-}
-
-function mapGrounding(raw: unknown[]): Grounding[] {
-  return (raw ?? []).map((g) => {
-    const row = g as Record<string, unknown>;
-    return {
-      ref: String(row.ref ?? ""),
-      confidence:
-        typeof row.confidence === "number" ? row.confidence : undefined,
-      title: String(row.title ?? row.ref ?? ""),
-      year: typeof row.year === "number" ? row.year : undefined,
-      venue: typeof row.venue === "string" ? row.venue : undefined,
-      why: String(row.why ?? ""),
-      evidence: row.evidence as Grounding["evidence"],
-    };
-  });
-}
-
-function mapPatch(raw: unknown): DesignMove["patch"] {
-  if (!raw || typeof raw !== "object") return undefined;
-  const patch = raw as Record<string, unknown>;
-  const record = (value: unknown) =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : undefined;
-  // A set-plan card: the plan values it sets and the ones they replace.
-  const plan = record(patch.plan);
-  if (typeof patch.part === "string" && plan) {
-    const names = record(patch.names);
-    return {
-      part: patch.part as PlanPart,
-      plan,
-      before: record(patch.before) ?? {},
-      names: names
-        ? Object.fromEntries(Object.entries(names).map(([k, v]) => [k, String(v)]))
-        : undefined,
-    };
-  }
-  // A choose-template move's patch: {templateId, parameters}  -  no
-  // section/op at all, so it must be checked before the generic shape.
-  if (typeof patch.templateId === "string" && patch.templateId) {
-    return {
-      templateId: patch.templateId,
-      parameters:
-        patch.parameters && typeof patch.parameters === "object"
-          ? (patch.parameters as Record<string, unknown>)
-          : undefined,
-      manual: patch.manual === true || undefined,
-    };
-  }
-  if (typeof patch.recipeId === "string" && patch.recipeId) {
-    return {
-      recipeId: patch.recipeId,
-      rq: typeof patch.rq === "string" ? patch.rq : undefined,
-    };
-  }
-  if (
-    patch.section === "instruments" &&
-    typeof patch.op === "string" &&
-    ["add-instrument", "set-instrument", "reconfigure"].includes(patch.op) &&
-    typeof patch.name === "string" &&
-    patch.name
-  ) {
-    return {
-      section: "instruments",
-      op: patch.op as "add-instrument" | "set-instrument" | "reconfigure",
-      name: patch.name,
-      config:
-        patch.config && typeof patch.config === "object"
-          ? (patch.config as Record<string, unknown>)
-          : undefined,
-      path: Array.isArray(patch.path) ? (patch.path as string[]) : undefined,
-      value: patch.value,
-    };
-  }
-  if (
-    patch.op === "set-field" &&
-    Array.isArray(patch.path) &&
-    patch.path.every((part) => typeof part === "string") &&
-    patch.path.length > 0 &&
-    "value" in patch
-  ) {
-    return {
-      op: "set-field",
-      path: patch.path as string[],
-      value: patch.value,
-    };
-  }
-  if (
-    typeof patch.section === "string" &&
-    (patch.op === "append" || patch.op === "set")
-  ) {
-    return {
-      section: patch.section as keyof ProtocolDraft,
-      op: patch.op,
-      key: typeof patch.key === "string" ? patch.key : undefined,
-      value: patch.value && typeof patch.value === "object"
-        ? patch.value as Record<string, unknown> | unknown[]
-        : String(patch.value ?? ""),
-    };
-  }
-  return undefined;
-}
-
-/** A plan card's marks (server: study_plan._mark_suggestions), or undefined
- * for a card that carries none. */
-function mapSuggested(raw: unknown): DesignMove["suggested"] {
-  const list = (raw as { suggested?: unknown } | null | undefined)?.suggested;
-  if (!Array.isArray(list)) return undefined;
-  return list.flatMap((item) => {
-    const s = item as Record<string, unknown> | null;
-    return s && typeof s.label === "string"
-      ? [{ field: String(s.field ?? s.label), label: s.label, why: typeof s.why === "string" ? s.why : "" }]
-      : [];
-  });
-}
-
-function mapMove(raw: Record<string, unknown>): DesignMove {
-  const rawMerge = raw.mergeData as Record<string, unknown> | undefined;
-  return {
-    moveId: String(raw.moveId ?? ""),
-    kind: (raw.kind as DesignMove["kind"]) ?? "add-rq",
-    target: String(raw.target ?? ""),
-    proposal: String(raw.proposal ?? ""),
-    patch: mapPatch(raw.patch),
-    // Read before mapPatch narrows the patch to the keys the compiler uses.
-    suggested: mapSuggested(raw.patch),
-    grounding: mapGrounding((raw.grounding as unknown[]) ?? []),
-    status: (raw.status as DesignMove["status"]) ?? "proposed",
-    mergeData:
-      rawMerge &&
-      Array.isArray(rawMerge.templateIds) &&
-      typeof rawMerge.reason === "string"
-        ? {
-            templateIds: rawMerge.templateIds.map(String),
-            reason: rawMerge.reason,
-          }
-        : undefined,
-  };
-}
+const SOURCES = ["llm", "scripted"] as const;
 
 function mapTurn(raw: Record<string, unknown>): Turn {
+  // A change without words only kept a note for the assistant.
+  const change = ((raw.moves as Record<string, unknown>[]) ?? []).find((move) => move.kind === "set-plan" && move.proposal);
   return {
     turnId: String(raw.turnId ?? ""),
     role: raw.role === "researcher" ? "researcher" : "platform",
-    author: String(raw.author ?? ""),
     text: String(raw.text ?? ""),
-    moves: ((raw.moves as Record<string, unknown>[]) ?? []).map(mapMove),
-    recommendations: (raw.recommendations as Recommendation[]) ?? [],
+    source: SOURCES.find((source) => source === raw.source),
     questions: mapQuestions(raw.questions),
-    source:
-      raw.source === "llm" ||
-      raw.source === "scripted" ||
-      raw.source === "unavailable" ||
-      raw.source === "scope"
-        ? raw.source
-        : undefined,
+    similar: (raw.recommendations as SimilarStudy[]) ?? [],
+    change: change && { moveId: String(change.moveId), text: String(change.proposal), undone: change.status !== "accepted" },
   };
 }
 
-function mapReply(reply: ConversationReply, text: string, author: string): MappedReply {
-  const researcher: Turn = {
-    turnId: reply.researcherTurnId,
-    role: "researcher",
-    author,
-    text,
-    moves: [],
-    recommendations: [],
-  };
-  const platform: Turn = {
-    turnId: reply.platformTurnId,
-    role: "platform",
-    author: "Platform",
-    text: reply.text,
-    moves: reply.moves.map(mapMove),
-    recommendations: reply.recommendations ?? [],
-    questions: mapQuestions(reply.questions),
-    source: reply.source,
-  };
-  return {
-    turns: [researcher, platform],
-    understanding: reply.understanding,
-    supersededMoveIds: reply.supersededMoveIds ?? [],
-  };
-}
+/** The message and its reply, as the server stored them. */
+const mapReply = (reply: Record<string, unknown>, text: string): Turn[] => [
+  { turnId: String(reply.researcherTurnId), role: "researcher", text, questions: [], similar: [] },
+  mapTurn(reply),
+];
 
 export interface CompileResult {
   compilationId: string;
   valid: boolean;
   errors: string[];
   unresolved: string[];
-  /** Non-blocking compiler notes (e.g. a skipped broken template move);
-   * optional so replies from an older server still parse. */
-  warnings?: string[];
-  diff: string;
+  /** Compiler notes that block nothing, such as a template that was skipped. */
+  warnings: string[];
+  /** What stands between this plan and its answer, the most serious first. */
+  threats: string[];
+  /** The plan's parts the assistant chose, each with its reason. */
+  suggested: Record<string, string>;
   yaml: string;
-  /** The compiled protocol as structured data (same dict the server dumps
-   * to `yaml`)  -  lets the UI render prose instead of parsing YAML text.
-   * Optional so replies from an older server still parse. */
-  protocol?: Record<string, unknown>;
-  templateId: string | null;
+  /** The same protocol as data. */
+  protocol: Record<string, unknown>;
+  /** The tasks that still say what to write. */
+  unwritten: string[];
 }
 
 /** The protocol fields a researcher can enter directly (server: QuickProtocolIn). */
@@ -322,6 +75,12 @@ export interface ManualProtocolFields {
   researchQuestions: string[];
   design: "within-subjects" | "between-subjects";
   conditions: string[];
+  /** The two levels of each of two factors, when the conditions are their combinations. */
+  factors?: string[][];
+  /** Each person has only one level of the second factor; null when everyone does all four. */
+  secondFactor?: "between-subjects" | null;
+  /** With two factors, the answer the conclusion rests on: "interaction", "first", "second" or "all". */
+  mainAnswer?: string | null;
   participantDescription: string;
   plannedParticipants: number;
   taskDescription: string;
@@ -332,6 +91,8 @@ export interface ManualProtocolFields {
     minutes: number | null;
     materials: string;
     version: string;
+    /** The questionnaires asked with this task and not with every one, by their ID. */
+    questionnaires?: string[];
   }[];
   additionalTaskDescription?: string;
   additionalTaskMinutes?: number | null;
@@ -340,7 +101,49 @@ export interface ManualProtocolFields {
   measureIds?: string[];
   existingMeasureIds?: string[];
   typedMeasures?: boolean;
+  /** The question each measure answers: its place in the list, by the measure's id. */
+  measureQuestions?: Record<string, number>;
+  /** The measure the conclusion rests on: its id, or the name of a result the researcher enters. Empty: none. */
+  mainMeasure?: string;
+  /** With one condition: whether each other measure is related to the main one. */
+  relate?: boolean;
   counterbalanced: boolean;
+  /** Tasks per person under each condition; null for the design's default. */
+  tasksPerCondition?: number | null;
+  /** The conditions, or the second factor's levels, are groups people belong to already, so nobody is assigned one. */
+  groups?: boolean;
+  /** Everything participants are asked. */
+  questionnaires?: Survey[];
+  /** What the researcher enters about each session in StudyGaze; 1 as the highest number asks for yes or no. */
+  results?: { name: string; highest: number }[];
+  areas?: string[];
+  /** What StudyGaze records; empty for nothing. */
+  recorders?: string[];
+  /** Whether participants work with StudyCode, which also shows the questionnaires. */
+  studyCode?: boolean;
+  /** The approval's number, or where it stands; empty when none is stated. */
+  ethicsRef?: string;
+  /** Where the study runs, one entry for each place. */
+  places?: string[];
+  /** What isn't the same in the conditions; empty when it isn't written down. */
+  conditionsDiffer?: string;
+  /** For each condition, the name its field held when the form opened, or null
+   * for a new one, so renaming or swapping never loses what belongs to it. */
+  conditionsFrom?: (string | null)[];
+  /** For each research question, the id it had when the form opened, or null
+   * for a new one, so a reworded question keeps its analysis. */
+  questionsFrom?: (string | null)[];
+  /** The conditions in which participants work without AI. */
+  controlConditions?: string[];
+  /** The AI rules, by condition name; null when the study has none. */
+  aiAccess?: {
+    conditions: Record<string, { allowedTools: string[]; enforcement: string[]; verification: string[] }>;
+    deviationStrategy: string;
+    sensitivityAnalysis?: boolean;
+  } | null;
+  /** The draft this form was opened on. The server answers 409 when it has
+   * been replaced since. */
+  baseCompilationId?: string | null;
 }
 
 export interface MeasureChoice {
@@ -348,108 +151,71 @@ export interface MeasureChoice {
   construct: string;
   description: string;
   instrument: string;
+  /** StudyGaze recorders the measure is computed from. */
+  recorders?: string[];
+  /** Any of these does instead. */
+  orRecorders?: string[];
   fields: string[];
   aliases: string[];
   recipeByDesign: Record<ManualProtocolFields["design"], string | null>;
   designCompatible?: boolean;
 }
 
+let measures: MeasureChoice[] = [];
+let measuresAsked: Promise<MeasureChoice[]> | null = null;
+
 export const conversationApi = {
-  async measureCatalog(): Promise<MeasureChoice[]> {
-    const catalog = await req<{ measures: MeasureChoice[] }>("/measure-catalog");
-    return catalog.measures;
+  /** Every measure StudyLoop knows. They are the same for every study, so one answer lasts. */
+  measureCatalog(): Promise<MeasureChoice[]> {
+    measuresAsked ??= req<{ measures: MeasureChoice[] }>("/measure-catalog").then(
+      (catalog) => (measures = catalog.measures),
+      (error) => {
+        measuresAsked = null;
+        throw error;
+      },
+    );
+    return measuresAsked;
   },
+  /** The measures as far as they are here: none until the first answer. */
+  measuresKnown: () => measures,
 
   measureSuggestions(studyId: string, text: string, design: ManualProtocolFields["design"], signal?: AbortSignal) {
     return req<{ suggestions: MeasureChoice[]; abstain: boolean }>(
       `/studies/${encodeURIComponent(studyId)}/measure-suggestions`,
-      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, design }), signal },
+      json("POST", { text, design }, signal),
     );
   },
 
-  async get(
-    studyId: string,
-  ): Promise<{ turns: Turn[]; understanding?: Understanding }> {
+  async get(studyId: string): Promise<{ turns: Turn[]; assistantAvailable: boolean }> {
     const data = await req<{
       turns: Record<string, unknown>[];
-      understanding?: Understanding;
+      /** False when the server has no language model to reply with. */
+      assistantAvailable?: boolean;
     }>(`/studies/${encodeURIComponent(studyId)}/conversation`);
-    const turns = data.turns.map(mapTurn);
-    return {
-      turns: turns.length ? turns : [openingTurn()],
-      understanding: data.understanding,
-    };
+    return { turns: data.turns.map(mapTurn), assistantAvailable: data.assistantAvailable ?? true };
   },
 
+  /** Sends a message and resolves to it and its reply, as stored. Until then `onStage`
+   * says what the assistant is doing and `onText` hands over the reply as it is written.
+   * Aborting `signal` stops the reply; a stopped message is never sent again by itself. */
   async sendTurn(
     studyId: string,
     text: string,
-    author = "You",
-    /* How much the researcher wants the assistant to drive this
-     * conversation (see lib/steer.ts). Optional so older clients can still
-     * post a valid turn without it; the server falls back to the account's
-     * declared profile. */
-    steer?: SteerLevel,
-    decision?: DecisionTrigger,
-    requestId?: string,
-    signal?: AbortSignal,
-  ): Promise<MappedReply> {
-    const reply = await post<ConversationReply>(
-      `/studies/${encodeURIComponent(studyId)}/conversation/turns`,
-      {
-        text,
-        author,
-        ...(steer == null ? {} : { steer: steerStop(steer).id }),
-        ...(decision ? { decision } : {}),
-        ...(requestId ? { requestId } : {}),
-      },
-      signal,
-    );
-    return mapReply(reply, text, author);
-  },
-
-  /** `sendTurn`, with the reply's prose surfaced as the model writes it.
-   *
-   * `onToken` is called with each prose fragment; the resolved value is the
-   * same `{turns}` the blocking call returns, so a caller can treat the
-   * stream as presentation only. A failure before the first frame can retry
-   * through `sendTurn` with the same request ID. */
-  async sendTurnStreaming(
-    studyId: string,
-    text: string,
-    author = "You",
-    onToken?: (fragment: string) => void,
-    steer?: SteerLevel,
-    decision?: DecisionTrigger,
-    requestId = newRequestId(),
-    /* Lets the researcher cancel a reply that is taking too long (the Stop
-     * button). A cancelled turn rejects with an AbortError and is never
-     * resent. */
-    signal?: AbortSignal,
-  ): Promise<MappedReply> {
+    { requestId, signal, onStage, onText }: {
+      requestId: string;
+      signal?: AbortSignal;
+      onStage?: (stage: Stage) => void;
+      onText?: (fragment: string) => void;
+    },
+  ): Promise<Turn[]> {
+    const path = `/studies/${encodeURIComponent(studyId)}/conversation/turns`;
+    const body = { text, author: "You", requestId };
     let eventsReceived = 0;
     try {
-      const res = await fetch(
-        `/studies/${encodeURIComponent(studyId)}/conversation/turns/stream`,
-        {
-          method: "POST",
-          headers: {
-            ...(await authHeaders()),
-            "content-type": "application/json",
-            accept: "text/event-stream",
-          },
-          credentials: "include",
-          signal,
-          body: JSON.stringify({
-            text,
-            author,
-            ...(steer == null ? {} : { steer: steerStop(steer).id }),
-            ...(decision ? { decision } : {}),
-            requestId,
-          }),
-        },
-      );
-      if (!res.ok) throw await responseError(res);
+      const res = await send(`${path}/stream`, {
+        ...json("POST", body, signal),
+        headers: { "content-type": "application/json", accept: "text/event-stream" },
+      });
       if (!res.body) throw new Error("stream unavailable");
 
       const reader = res.body.getReader();
@@ -469,8 +235,9 @@ export const conversationApi = {
             if (!event || raw == null) continue;
             const payload = JSON.parse(raw);
             eventsReceived += 1;
-            if (event === "token") onToken?.(String(payload.text ?? ""));
-            else if (event === "done") return mapReply(payload as ConversationReply, text, author);
+            if (event === "stage") onStage?.(payload.text);
+            else if (event === "token") onText?.(String(payload.text ?? ""));
+            else if (event === "done") return mapReply(payload, text);
             else if (event === "error") throw new ApiError(payload.status ?? 500, String(payload.detail));
           }
         }
@@ -481,37 +248,24 @@ export const conversationApi = {
     } catch (error) {
       // Validation, permissions and rate limits apply to both endpoints.
       // Only a missing streaming endpoint warrants a compatibility fallback.
-      if (error instanceof ApiError && ![404, 405, 501].includes(error.status)) {
-        throw error;
-      }
-      /* Resend only when the server had not started answering and the
-       * researcher did not cancel. Otherwise the reply may already be
-       * persisted, so surface the failure; the caller keeps their text. The
-       * resend reuses `requestId`, which the server treats as the same turn. */
-      if (
-        !shouldResendAfterStreamFailure({
-          aborted: signal?.aborted ?? false,
-          eventsReceived,
-        })
-      ) {
-        throw error;
-      }
-      return this.sendTurn(studyId, text, author, steer, decision, requestId, signal);
+      if (error instanceof ApiError && ![404, 405, 501].includes(error.status)) throw error;
+      // Otherwise the reply may already be saved, so the failure is shown instead.
+      if (!shouldResendAfterStreamFailure({ aborted: signal?.aborted ?? false, eventsReceived })) throw error;
+      return mapReply(await post(path, body, signal), text);
     }
   },
 
-  async decide(studyId: string, moveId: string, status: MoveStatus) {
-    return await post<{ moveId: string; status: string }>(
+  /** Undoes a change to the plan, or makes it again. */
+  setUndone(studyId: string, moveId: string, undone: boolean) {
+    return post<unknown>(
       `/studies/${encodeURIComponent(studyId)}/conversation/moves/${encodeURIComponent(moveId)}/decision`,
-      { status, decidedBy: "Researcher" },
+      { status: undone ? "rejected" : "accepted" },
     );
   },
 
-  compile(studyId: string, baseYaml?: string | null): Promise<CompileResult> {
-    return post<CompileResult>(
-      `/studies/${encodeURIComponent(studyId)}/conversation/compile`,
-      { baseYaml: baseYaml ?? null },
-    );
+  /** The draft as it stands. */
+  compile(studyId: string): Promise<CompileResult> {
+    return post<CompileResult>(`/studies/${encodeURIComponent(studyId)}/conversation/compile`, {});
   },
 
   enterProtocol(

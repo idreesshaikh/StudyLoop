@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 /* Long-form text field: the same `.control` box as every other field. With
  * `autoGrow` it sizes to its content (no resize grip); without it, a subtle
  * vertical grip remains. */
-export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
+interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   autoGrow?: boolean;
 }
 

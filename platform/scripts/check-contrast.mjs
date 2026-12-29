@@ -72,27 +72,26 @@ const PAIRS = [
   ["--accent", "--bg", 4.5, "accent text on the ground"],
   ["--accent", "--surface", 4.5, "accent text on a plate"],
   ["--accent", "--accent-wash", 4.5, "accent text on its own wash"],
-  ["--accent-contrast", "--accent", 4.5, "label on a filled accent control"],
+  ["--accent-contrast", "--accent-fill", 4.5, "label on a filled accent control"],
+  ["--accent-contrast", "--accent-fill-hover", 4.5, "label on a hovered accent control"],
+  ["--accent-contrast", "--accent-fill-active", 4.5, "label on a pressed accent control"],
+  ["--accent-fill", "--surface", 3, "a checked box on a plate"],
+  ["--text", "--thumb", 4.5, "the chosen segment's label"],
+  ["--text-muted", "--well", 4.5, "secondary text in a disabled field"],
+  ["--text-muted", "--field", 4.5, "a placeholder in a field"],
+  ["--critical", "--critical-wash", 4.5, "error text on its own wash"],
+  ["--positive", "--surface", 4.5, "positive text on a plate"],
   ["--critical", "--bg", 4.5, "error text on the ground"],
   ["--critical", "--surface", 4.5, "error text on a plate"],
   ["--paper", "--ink", 4.5, "label on a filled ink control"],
-  ["--unsourced", "--bg", 4.5, "the unsourced label on the ground"],
-  ["--unsourced", "--surface", 4.5, "the unsourced label on a plate"],
-  ["--superseded", "--bg", 4.5, "a superseded line on the ground"],
-  ["--superseded", "--surface", 4.5, "a superseded line on a plate"],
   ["--control-edge", "--bg", 3, "a control's edge on the ground"],
   ["--control-edge", "--surface", 3, "a control's edge on a plate"],
   ["--control-edge", "--surface-raised", 3, "a control's edge on a raised plate"],
-  ["--accent", "--surface", 3, "the accent as a control edge"],
+  ["--control-edge", "--field", 3, "a field's edge against its own fill"],
   ["--focus-ring", "--bg", 3, "the focus ring on the ground"],
   ["--focus-ring", "--surface", 3, "the focus ring on a plate"],
-  /* The mark ink sets TYPE as well as the grounding dot  -  the printed score
-   * (Confidence.tsx)  -  so it is held to the 4.5:1 text floor rather than the
-   * 3:1 a drawn graphic alone would answer to. The dot's reference FRAME is
-   * `--control-edge`, asserted above: it is a graphical object required to
-   * understand the value, so SC 1.4.11 binds it at 3:1. */
-  ["--mark", "--surface", 4.5, "a printed score on a plate"],
-  ["--mark", "--bg", 4.5, "a printed score on the ground"],
+  ["--mark", "--surface", 3, "a mark on a chart"],
+  ["--series", "--surface", 3, "measured data on a chart"],
 ];
 
 let failures = 0;

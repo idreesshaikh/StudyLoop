@@ -1,93 +1,67 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
-import { ChevronLeft, HelpCircle } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { ChevronLeft } from "lucide-react";
 import { ConversationView } from "@/components/conversation/ConversationView";
-import { StudyTour } from "@/components/shell/StudyTour";
 import { ExportStudy } from "@/components/shell/ExportStudy";
+import { GuideLink } from "@/components/shell/GuideLink";
+import { PageMessage } from "@/components/shell/PageMessage";
 import { Button } from "@/components/ui/button";
-import { Notice } from "@/components/ui/notice";
-import { useApi } from "@/lib/session";
+import { Loading } from "@/components/ui/notice";
+import { api } from "@/lib/api";
 import { useAsync } from "@/lib/useAsync";
-import { roleOrNull } from "@/lib/role";
-import { cn } from "@/lib/cn";
+import { useScreenTitle } from "@/lib/useDocumentTitle";
 import { browserNameStore, rememberStudyName, studyDisplayName } from "@/lib/studyNames";
-import { resolveStudyTab } from "@/lib/studyTabs";
+import { STUDY_TABS, resolveStudyTab, type StudyTab as Tab } from "@/lib/studyTabs";
 
-const LibraryTab = lazy(() => import("@/components/library/LibraryTab").then((module) => ({ default: module.LibraryTab })));
-const DataTab = lazy(() => import("@/components/charts/DataTab").then((module) => ({ default: module.DataTab })));
-const PowerPanel = lazy(() => import("@/components/charts/PowerPanel").then((module) => ({ default: module.PowerPanel })));
-const EnrollmentPanel = lazy(() => import("@/components/enrollment/EnrollmentPanel").then((module) => ({ default: module.EnrollmentPanel })));
+const loadLibrary = () => import("@/components/library/LibraryTab");
+const loadData = () => import("@/components/charts/DataTab");
+const loadPlan = () => import("@/components/charts/PowerPanel");
+const loadRun = () => import("@/components/enrollment/EnrollmentPanel");
+const LibraryTab = lazy(() => loadLibrary().then((module) => ({ default: module.LibraryTab })));
+const DataTab = lazy(() => loadData().then((module) => ({ default: module.DataTab })));
+const PowerPanel = lazy(() => loadPlan().then((module) => ({ default: module.PowerPanel })));
+const EnrollmentPanel = lazy(() => loadRun().then((module) => ({ default: module.EnrollmentPanel })));
+/* The first section comes up on its own; the others load behind it, so
+ * switching never waits for code. A failure is retried by opening the section. */
+const loadSections = () => [loadLibrary, loadPlan, loadRun, loadData].forEach((load) => void load().catch(() => undefined));
 
-/* Study workflow: Setup → Literature → Plan → Run → Data. Route IDs stay stable for deep links. */
-
-type Tab = "conversation" | "library" | "data" | "planning" | "enrollment";
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: "conversation", label: "Setup" },
-  { id: "library", label: "Literature" },
-  { id: "planning", label: "Plan" },
-  { id: "enrollment", label: "Run" },
-  { id: "data", label: "Data" },
-];
+const SECTIONS = Object.keys(STUDY_TABS) as Tab[];
+/** Where the guide explains each section. */
+const GUIDE: Record<Tab, string> = {
+  protocol: "platform/",
+  literature: "platform/library/",
+  plan: "platform/planning/",
+  run: "platform/sessions/",
+  data: "platform/data/",
+};
 
 export function StudyHome() {
   const { id = "" } = useParams();
-  const [planVisited, setPlanVisited] = useState<string | null>(null);
-  const [setupVisited, setSetupVisited] = useState<string | null>(null);
-  const api = useApi();
   // Store the active tab in the URL for refresh and shared links.
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
   const tab: Tab = resolveStudyTab(tabParam);
-  useEffect(() => { if (tab === "planning") setPlanVisited(id); }, [tab, id]);
-  useEffect(() => { if (tab === "conversation") setSetupVisited(id); }, [tab, id]);
-  const setTab = (next: Tab) =>
-    setSearchParams(
-      (prev) => {
-        const params = new URLSearchParams(prev);
-        params.set("tab", next);
-        return params;
-      },
-      { replace: true },
-    );
-  /* A study reached straight from creation carries the researcher's
-   * answer to "what do you want to find out?"  -  their first turn, typed
-   * before this workspace existed. Router state, not a query param: it is a
-   * one-time hand-off, not part of the study's address. */
-  const location = useLocation();
-  const opening =
-    typeof (location.state as { opening?: unknown } | null)?.opening === "string"
-      ? ((location.state as { opening: string }).opening)
-      : "";
-
-  const [showTour, setShowTour] = useState(false);
-  const [exportError, setExportError] = useState<{ studyId: string; message: string | null } | null>(null);
-  /* Return to the researcher’s selected tab when the walkthrough closes. */
-  const tabBeforeTour = useRef<Tab>(tab);
-
-  const openTour = () => {
-    tabBeforeTour.current = tab;
-    setShowTour(true);
+  /* A section stays mounted once opened, so switching away never throws away
+   * half-typed work. `active` tells it when it is on screen. */
+  const [opened, setOpened] = useState<{ id: string; tabs: Tab[] }>({ id, tabs: [tab] });
+  if (opened.id !== id) setOpened({ id, tabs: [tab] });
+  else if (!opened.tabs.includes(tab)) setOpened({ id, tabs: [...opened.tabs, tab] });
+  const visited = new Set(opened.tabs);
+  const setTab = (next: Tab) => {
+    /* The address is already on the last choice while its section is still
+     * loading; `tab` is what is on screen until then. */
+    if (next === resolveStudyTab(new URLSearchParams(window.location.search).get("tab"))) return;
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      params.set("tab", next);
+      return params;
+    });
   };
-
-  // The workspace is self-explanatory enough to start without a blocking tour.
-  // Keep the walkthrough available from the help button for researchers who ask
-  // for it, but never put a first-time modal in front of their study.
-
-  const closeTour = () => {
-    setShowTour(false);
-    setTab(tabBeforeTour.current);
-  };
-
-  const { data: study, error: studyError, reload: reloadStudy } = useAsync(
+  const { data: study, error: studyError, missing, reload: reloadStudy } = useAsync(
     () => api.studySummary(id),
-    [api, id],
+    [id],
   );
   const currentStudy = study?.id === id ? study : null;
-  const roleState = !currentStudy
-    ? { status: "loading" as const }
-    : { status: "known" as const, role: currentStudy.role };
-  const role = roleOrNull(roleState);
   const hasProtocol = currentStudy?.hasProtocol ?? false;
   const studyName = studyDisplayName(browserNameStore(), id, currentStudy?.name);
   const serverName = currentStudy?.name;
@@ -95,133 +69,102 @@ export function StudyHome() {
     if (serverName) rememberStudyName(browserNameStore(), id, serverName);
   }, [id, serverName]);
 
+  const loaded = Boolean(currentStudy);
+  useEffect(() => {
+    if (!loaded) return;
+    const timer = window.setTimeout(loadSections, 300);
+    return () => window.clearTimeout(timer);
+  }, [loaded]);
+
+  const problem = missing ? "Study not found" : "This study couldn’t be loaded";
+  useScreenTitle(studyError && !currentStudy ? problem : null);
+
   if (studyError && !currentStudy) {
     return (
-      <div className="mx-auto flex max-w-reading flex-col gap-section p-gutter">
-        <Notice kind="problem">
-          The study couldn’t be loaded. <Link to="/home" className="underline">Return to studies</Link>.
-        </Notice>
-        <Button className="self-start" variant="outline" onClick={reloadStudy}>Retry study</Button>
+      <div id="workspace-content" tabIndex={-1} className="h-full overflow-auto outline-none">
+        <PageMessage
+          title={problem}
+          line={studyError}
+          action={missing ? <Button asChild><Link to="/home">Go to Studies</Link></Button> : <Button onClick={reloadStudy}>Try again</Button>}
+        />
       </div>
     );
   }
   if (!currentStudy) {
     return (
-      <div className="mx-auto flex max-w-reading flex-col gap-section p-gutter">
-        <p role="status" className="type-body text-text-muted">Loading study…</p>
+      <div id="workspace-content" tabIndex={-1} className="mx-auto flex max-w-work flex-col gap-section p-gutter outline-none">
+        {/* The page keeps one heading while it loads; the name is only shown
+         * once the server confirms the study exists. */}
+        <h1 className="sr-only">Study</h1>
+        <Loading>Loading study…</Loading>
       </div>
     );
   }
 
   return (
-    <div className="flex h-full flex-col">
-      {/* Keep study identity and workspace navigation in separate rows. */}
-      <header className="border-b border-border bg-surface">
-        <div className="flex items-center gap-3 px-4 py-1">
-          <div className="flex min-w-0 items-center gap-2 sm:items-baseline">
-            <Link
-              to="/home"
-              aria-label="Back to studies"
-              className="touch-link type-label flex shrink-0 items-center gap-1 self-center rounded-control px-1.5 py-1 text-text-muted transition-colors duration-fast hover:bg-zone-9 hover:text-text"
-            >
-              <ChevronLeft className="size-4" aria-hidden />
-              <span className="hidden sm:inline">Studies</span>
+    <div className="flex h-full flex-col short:h-auto">
+      {/* One bar: the study's name, its sections, and the export. */}
+      <header className="bar">
+        <div className="bar-row bar-row--study">
+          <div className="bar-name">
+            <Link to="/home" aria-label="Back to studies" title="Studies" className="toolbar-control touch-link -ml-2.5">
+              <ChevronLeft aria-hidden />
             </Link>
-            <span className="hidden shrink-0 text-border-strong sm:inline" aria-hidden>
-              /
-            </span>
-            <h1 className="type-control truncate text-text" title={studyName}>
+            <h1 dir="auto" className="bar-title type-control text-text" title={studyName}>
               {studyName}
             </h1>
           </div>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <ExportStudy studyId={id} onError={(message) => setExportError({ studyId: id, message })} />
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="How this workspace works"
-              onClick={openTour}
-            >
-              <HelpCircle className="size-4" aria-hidden />
-            </Button>
+          <nav className="bar-tabs" aria-label="Study sections">
+            {SECTIONS.map((section) => (
+              <button
+                type="button"
+                key={section}
+                onClick={() => setTab(section)}
+                aria-current={tab === section ? "page" : undefined}
+                data-label={STUDY_TABS[section]}
+                className="bar-tab type-control"
+              >
+                {STUDY_TABS[section]}
+              </button>
+            ))}
+          </nav>
+
+          <div className="bar-actions">
+            <GuideLink page={GUIDE[tab]} />
+            <ExportStudy studyId={id} hasProtocol={hasProtocol} />
           </div>
         </div>
 
-        {exportError?.studyId === id && exportError.message && (
-          <Notice kind="problem" className="mx-4 mb-2 [overflow-wrap:anywhere]">
-            {exportError.message}
-          </Notice>
-        )}
-
-        <nav
-          className="flex items-center gap-0.5 overflow-x-auto px-3 sm:gap-1"
-          aria-label="Study sections"
-        >
-          {TABS.map((t) => (
-            <button
-              type="button"
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              aria-label={t.label}
-              aria-current={tab === t.id ? "page" : undefined}
-              /* The active section carries the axis mark  -  a rule on the
-               * edge the strip is ruled against, plus a cleared ground. It is
-               * deliberately not a fill: a fill in this app means "an
-               * action you can take", and a tab you are already on is a
-               * position, not an action. */
-              className={cn(
-                "type-control relative flex shrink-0 items-center rounded-control rounded-b-none border border-b-0 px-2 py-2 transition-colors duration-standard sm:px-2.5",
-                tab === t.id
-                  ? "control-axis axis-under"
-                  : "border-transparent text-text-muted hover:bg-zone-9 hover:text-text")}
-            >
-              <span>{t.label}</span>
-            </button>
-          ))}
-        </nav>
       </header>
 
-      {/* This row clips; it never scrolls itself. Each tab owns its one
-       * scroller (a Surface body, or  -  for Library  -  its own split-rail
-       * columns), so the workspace never ends up with two scrollbars. */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <Suspense fallback={<p role="status" className="p-gutter type-body text-text-muted">Loading section…</p>}>
-          {(tab === "conversation" || setupVisited === id) && (
-            /* min-w-0: without it this flex item takes its width from its widest
-             * unshrinkable descendant, so one long citation title pushed the
-             * whole workspace column off the side of a phone. A definite width
-             * here is also what lets the citation wrap instead of clamp. */
-            <div hidden={tab !== "conversation"} className="min-h-0 min-w-0 flex-1">
-              <ConversationView key={id} studyId={id} opening={opening} roleState={roleState} onProtocolChanged={reloadStudy} hasProtocol={hasProtocol} />
-            </div>
-          )}
-          {tab === "library" && (
-            <div className="min-h-0 min-w-0 flex-1">
-              <LibraryTab key={id} studyId={id} roleState={roleState} />
-            </div>
-          )}
-          {tab === "data" && (
-            <div className="min-h-0 min-w-0 flex-1">
-              <DataTab key={id} studyId={id} role={role} hasProtocol={hasProtocol} />
-            </div>
-          )}
-          <div hidden={tab !== "planning"} className={cn("min-h-0 min-w-0 flex-1", tab !== "planning" && "hidden")}>
-            {tab === "planning" || planVisited === id ? (
-              <PowerPanel key={id} studyId={id} active={tab === "planning"} role={role} hasProtocol={hasProtocol} />
-            ) : null}
-          </div>
-          {tab === "enrollment" && (
-            <div className="min-h-0 min-w-0 flex-1">
-              <EnrollmentPanel key={id} studyId={id} role={role} hasProtocol={hasProtocol} />
-            </div>
-          )}
+      {/* This row clips; each section owns its one scroller. */}
+      <div id="workspace-content" tabIndex={-1} className="flex min-h-0 flex-1 overflow-hidden outline-none short:overflow-visible">
+        <Suspense fallback={<Loading className="p-gutter">Loading section…</Loading>}>
+          {SECTIONS.map((section) => {
+            const active = section === tab;
+            if (!active && !visited.has(section)) return null;
+            /* min-w-0: a definite width lets long content wrap instead of
+             * pushing the column off the side of a phone. */
+            return (
+              <div key={section} hidden={!active} className="min-h-0 min-w-0 flex-1">
+                {section === "protocol" && (
+                  <ConversationView
+                    key={id}
+                    studyId={id}
+                    summary={currentStudy}
+                    onProtocolChanged={reloadStudy}
+                  />
+                )}
+                {section === "literature" && <LibraryTab key={id} studyId={id} active={active} hasProtocol={hasProtocol} />}
+                {section === "plan" && <PowerPanel key={id} studyId={id} active={active} hasProtocol={hasProtocol} />}
+                {section === "run" && <EnrollmentPanel key={id} studyId={id} active={active} hasProtocol={hasProtocol} />}
+                {section === "data" && <DataTab key={id} studyId={id} active={active} hasProtocol={hasProtocol} />}
+              </div>
+            );
+          })}
         </Suspense>
       </div>
-
-      {showTour && (
-        <StudyTour onTab={(t) => setTab(t as Tab)} onClose={closeTour} />
-      )}
     </div>
   );
 }

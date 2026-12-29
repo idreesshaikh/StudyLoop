@@ -1,137 +1,182 @@
 import { useRef, useState } from "react";
-import { X } from "lucide-react";
+import { EmptyState } from "@/components/shell/EmptyState";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Notice } from "@/components/ui/notice";
-import { evidenceApi, type EvidenceContext } from "@/lib/evidenceApi";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
+import { announce } from "@/lib/announce";
+import { cn } from "@/lib/cn";
+import { evidenceApi, type EvidenceCandidate, type EvidenceContext } from "@/lib/evidenceApi";
+import { CHOSEN_ROW } from "@/lib/layout";
+import { designLabel } from "@/lib/protocolFormat";
+import { captureTokenLabel, plainErrorMessage } from "@/lib/uiText";
 import { useAsync } from "@/lib/useAsync";
 import { EvidenceDetails } from "./EvidenceDetails";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Section } from "./Section";
 
-const EMPTY: EvidenceContext = { query: "", population: "", task: "", construct: "", producers: [], instruments: [], confirmedRelationIds: [] };
-const STATUS = { compatible: "Compatible", conditional: "Conditional", incompatible: "Incompatible", "insufficient-evidence": "More evidence needed" };
+const STATUS = {
+  compatible: "Fits your study",
+  conditional: "Fits with conditions",
+  "insufficient-evidence": "Not enough known",
+  incompatible: "Doesn’t fit",
+};
+const statusOf = ({ status, unanswered, missingFacts }: EvidenceCandidate) =>
+  status === "insufficient-evidence" && unanswered.length && !missingFacts.length ? "Not checked yet" : STATUS[status];
+const unique = (values: (string | null | undefined)[]) => [...new Set(values.filter((value): value is string => Boolean(value)))];
 
-export function EvidencePanel({ studyId, onProposed, onClose }: { studyId: string; onProposed: () => Promise<void>; onClose?: () => void }) {
+/* Compare methods: published designs from an imported evidence map, checked against this study.
+ * The methods stand on the left, the chosen one on the right. */
+export function EvidenceDialog({ open, onOpenChange, studyId, questions, onUsed }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  studyId: string;
+  /** The draft's research questions. */
+  questions: string[];
+  onUsed: () => Promise<void>;
+}) {
+  // The methods arrive after the dialog, so it opens on its title.
+  const title = useRef<HTMLHeadingElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const map = useAsync(() => evidenceApi.load(studyId), [studyId]);
-  const [context, setContext] = useState<EvidenceContext>(EMPTY);
-  const [compared, setCompared] = useState<EvidenceContext | null>(null);
-  const results = useAsync(async () => compared ? { ...await evidenceApi.compare(studyId, compared), context: compared } : null, [studyId, compared]);
+  const [study, setStudy] = useState({ query: "", population: "", task: "", construct: "" });
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const [chosen, setChosen] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [expanded, setExpanded] = useState<string[]>([]);
-  const proposal = useRef<{ key: string; id: string } | null>(null);
-  const studies = map.data?.document?.studies ?? [];
-  const suggestions: Partial<Record<keyof EvidenceContext, string[]>> = {
-    population: studies.flatMap(study => study.population ? [study.population] : []),
-    task: studies.flatMap(study => study.tasks ?? []),
-    construct: studies.flatMap(study => study.constructs),
-  };
-  const comparisonCurrent = results.data?.context === compared && !results.loading && !results.error;
-  // Source confirmation refreshes the same comparison. Keep its controls
-  // mounted so keyboard focus survives; changed constraints hide old results.
-  const sameConstraints = compared && results.data && (Object.keys(EMPTY) as (keyof EvidenceContext)[])
-    .filter(key => key !== "confirmedRelationIds")
-    .every(key => JSON.stringify(compared[key]) === JSON.stringify(results.data!.context[key]));
+  const [busy, setBusy] = useState<"import" | "use" | null>(null);
+  const request = useRef<{ key: string; id: string } | null>(null);
 
-  function change(key: keyof EvidenceContext, value: string) {
-    setContext(current => ({ ...current, [key]: key === "producers" || key === "instruments" ? value.split(",") : value, confirmedRelationIds: [] }));
-    setCompared(null);
-    setError("");
-  }
+  const map = useAsync(() => (open ? evidenceApi.load(studyId) : Promise.resolve(null)), [studyId, open]);
+  const studies = map.data?.document?.studies ?? [];
+  const choices = [
+    { key: "query", label: "Research question", values: questions },
+    { key: "population", label: "Participants", values: unique(studies.map((s) => s.population)) },
+    { key: "task", label: "Task", values: unique(studies.flatMap((s) => s.tasks ?? [])) },
+    { key: "construct", label: "Measure", values: unique(studies.flatMap((s) => s.constructs)) },
+  ] as const;
+  const context: EvidenceContext = {
+    ...study,
+    query: study.query || (questions.length === 1 ? questions[0] : ""),
+    confirmedRelationIds: confirmed,
+    // Every method says what it needs, so none is hidden for a tool not ticked here.
+    producers: unique(studies.flatMap((s) => s.captureRequirements.map((need) => need.producer))),
+    instruments: unique(studies.flatMap((s) => s.measures.map((measure) => measure.instrument))),
+  };
+  const key = JSON.stringify([map.data?.digest, context]);
+  const compared = useAsync(
+    async () => (map.data?.document ? { key, ...(await evidenceApi.compare(studyId, context)) } : null),
+    [studyId, key],
+  );
+  // In the map's order, so a method keeps its place while the study is being described.
+  const methods = studies.flatMap(({ id }) => compared.data?.candidates.filter((candidate) => candidate.id === id) ?? []);
+  const method = methods.find((candidate) => candidate.id === chosen) ?? methods[0];
+  const unanswered = [...(questions.length > 1 && !study.query ? ["Choose your research question."] : []), ...(method?.unanswered ?? [])];
+  const usable = method && compared.data?.key === key && !unanswered.length && (method.status === "compatible" || method.status === "conditional");
+  const problem = error || map.error || compared.error;
 
   async function importFile(file?: File) {
     if (!file) return;
-    setBusy(true);
+    setBusy("import");
     setError("");
     try {
       if (file.size > 1_000_000) throw new Error("Choose a JSON evidence map smaller than 1 MB.");
-      await evidenceApi.import(studyId, JSON.parse(await file.text()));
-      setCompared(null);
-      setContext(current => ({ ...current, confirmedRelationIds: [] }));
+      const document: unknown = await file.text().then(JSON.parse).catch(() => {
+        throw new Error("This file isn’t an evidence map. Choose the .json file it was saved as.");
+      });
+      await evidenceApi.import(studyId, document);
+      setConfirmed([]);
       map.reload();
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not import this map. Try again."); }
-    finally { setBusy(false); }
+      announce("Evidence map imported.");
+    } catch (e) {
+      setError(plainErrorMessage(e, "The map couldn’t be imported. Try again."));
+    } finally {
+      setBusy(null);
+    }
   }
 
-  async function propose(candidateId: string) {
-    if (!compared || !results.data || !comparisonCurrent) return;
-    setBusy(true);
+  async function use() {
+    if (!usable || busy || !compared.data) return;
+    setBusy("use");
     setError("");
-    const key = JSON.stringify([candidateId, compared, results.data.digest]);
-    if (proposal.current?.key !== key) proposal.current = { key, id: crypto.randomUUID() };
+    // The same choice keeps its request id, so sending it twice makes one change.
+    const choice = `${method.id} ${key}`;
+    if (request.current?.key !== choice) request.current = { key: choice, id: crypto.randomUUID() };
     try {
-      await evidenceApi.propose(studyId, compared, candidateId, results.data.digest, proposal.current.id);
-      await onProposed();
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not save the choice. Try again."); }
-    finally { setBusy(false); }
+      await evidenceApi.use(studyId, context, method.id, compared.data.digest, request.current.id);
+      await onUsed();
+    } catch (e) {
+      setError(plainErrorMessage(e, "The choice couldn’t be saved. Try again."));
+    } finally {
+      setBusy(null);
+    }
   }
 
   return (
-    <section aria-label="Compare methods" className="mx-auto w-full max-w-reading space-y-4 px-4 py-5 sm:px-8">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="type-subhead text-text">Compare methods</h3>
-        {onClose && <Button variant="ghost" size="icon" aria-label="Close method comparison" onClick={onClose}><X aria-hidden /></Button>}
-      </div>
-      <p className="type-note text-text-muted">Methods backed by an imported evidence map. Nothing changes the protocol until you accept it.</p>
-      {map.loading && <p role="status" className="type-caption text-text-muted">Loading evidence…</p>}
-      {map.error && <Notice kind="problem">{map.error} <button className="underline" onClick={map.reload}>Retry</button></Notice>}
-      {map.data?.document && <p className="type-caption text-text-muted">{map.data.document.mapId} · {map.data.document.mapVersion}<br />{map.data.document.description}</p>}
-      <div className="space-y-2">
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => fileInput.current?.click()}>
-          {map.data?.document ? "Import a new map version" : "Import evidence map"}
-        </Button>
-        <input ref={fileInput} id="evidence-file" aria-label={map.data?.document ? "Import a new map version" : "Import an evidence map (JSON)"} tabIndex={-1} type="file" accept=".json,application/json" disabled={busy} className="sr-only" onChange={e => { void importFile(e.target.files?.[0]); e.target.value = ""; }} />
-      </div>
-      {map.data?.document && (
-        <form className="space-y-4" onSubmit={e => { e.preventDefault(); const next = { ...context, producers: context.producers.map(v => v.trim()).filter(Boolean), instruments: context.instruments.map(v => v.trim()).filter(Boolean) }; setContext(next); setCompared(next); }}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {([['query', 'Research question'], ['population', 'Population'], ['task', 'Task'], ['construct', 'Construct'], ['producers', 'Available producers (comma-separated)'], ['instruments', 'Available instruments (comma-separated)']] as const).map(([key, label]) => (
-              <div key={key} className={key === 'query' ? 'space-y-1 sm:col-span-2' : 'space-y-1'}>
-                <Label htmlFor={`evidence-${key}`}>{label}</Label>
-                <Input id={`evidence-${key}`} list={suggestions[key]?.length ? `evidence-${key}-options` : undefined} value={Array.isArray(context[key]) ? context[key].join(',') : context[key]} onChange={e => change(key, e.target.value)} disabled={busy} />
-                {suggestions[key] && <datalist id={`evidence-${key}-options`}>
-                  {[...new Set(suggestions[key])].map(value => <option key={value} value={value} />)}
-                </datalist>}
-              </div>
-            ))}
-          </div>
-          <p className="type-note text-text-muted">Suggestions come from this map. Choose them only when they match your study; other contexts need an applicability review. Equipment listed here is your declaration, not a capture check.</p>
-          <Button type="submit" size="sm" disabled={busy || results.loading}>Compare methods</Button>
-        </form>
-      )}
-      {error && <Notice kind="problem">{error}</Notice>}
-      {compared && results.loading && <p role="status" className="type-note text-text-muted">Checking constraints…</p>}
-      {compared && results.error && <Notice kind="problem">{results.error} <button className="underline" onClick={results.reload}>Retry comparison</button></Notice>}
-      {compared && results.data && sameConstraints && !results.error && (
-        <ol className="divide-y divide-border" aria-label="Method alternatives">
-          {results.data.candidates.length === 0 && <li className="type-caption text-text-muted">No mapped studies. Import a map with study evidence.</li>}
-          {results.data.candidates.map(candidate => (
-            <li key={candidate.id} className="space-y-3 py-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h4 className="type-control text-text">{candidate.designFamily ?? "Unspecified design"}</h4>
-                <span className="type-caption text-text-muted">{comparisonCurrent ? STATUS[candidate.status] : "Checking constraints…"}</span>
-              </div>
-              <p className="type-note text-text-muted">{candidate.missingFacts[0] ?? candidate.reasons[0] ?? 'Inspect the source and its conditions.'}</p>
-              <details open={expanded.includes(candidate.id)} onToggle={event => {
-                const open = event.currentTarget.open;
-                setExpanded(current => open ? current.includes(candidate.id) ? current : [...current, candidate.id] : current.filter(id => id !== candidate.id));
-              }}>
-                <summary className="type-caption cursor-pointer text-accent">Sources, limits and capture requirements</summary>
-                <EvidenceDetails candidate={candidate} />
-                {candidate.sources.filter(s => s.review.status === 'reviewed' && s.kind !== 'reported-method-use' && ['compatible', 'conditional'].includes(s.applicability.status)).map(source => (
-                  <Checkbox key={source.id} rowClassName="mt-3" label={`I checked the source context: ${source.applicability.context}`} checked={context.confirmedRelationIds.includes(source.id)} disabled={busy} onChange={e => {
-                    const next = { ...context, confirmedRelationIds: e.target.checked ? [...context.confirmedRelationIds, source.id] : context.confirmedRelationIds.filter(id => id !== source.id) };
-                    setContext(next); setCompared(next);
-                  }} />
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="dialog--form" initialFocus={title}>
+        <DialogHeader>
+          <DialogTitle ref={title} tabIndex={-1} className="outline-none">Compare methods</DialogTitle>
+          <DialogDescription>{map.data?.document?.description ?? "Published designs from an evidence map, checked against your study."}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className={method && "form-body"}>
+          {method ? (
+            <>
+              <nav aria-label="Methods" className="form-index form-index--choice">
+                {methods.map((candidate) => (
+                  <button
+                    key={candidate.id}
+                    type="button"
+                    aria-current={candidate === method || undefined}
+                    className={cn("w-full rounded-control px-3 py-2 text-left hover:bg-fill", CHOSEN_ROW)}
+                    onClick={() => setChosen(candidate.id)}
+                  >
+                    <span className="block type-body text-text">{designLabel(candidate.designFamily ?? "Design not stated")}</span>
+                    <span className="block type-note text-text-muted">{statusOf(candidate)}</span>
+                  </button>
                 ))}
-              </details>
-              <Button size="sm" variant="subtle" disabled={busy || !comparisonCurrent || !['compatible', 'conditional'].includes(candidate.status)} onClick={() => void propose(candidate.id)}>Review this choice in chat</Button>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
+              </nav>
+              <div className="flex min-w-0 flex-col gap-section">
+                <Section id="methods-study" heading="Your study">
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    {choices.filter(({ key: field, values }) => values.length > (field === "query" ? 1 : 0)).map(({ key: field, label, values }) => (
+                      <Field key={field} label={label} className={field === "query" ? "sm:col-span-3" : undefined}>
+                        <Select
+                          value={study[field] || undefined}
+                          placeholder="Choose…"
+                          options={values.map((value) => ({ value, label: field === "construct" ? captureTokenLabel(value) : value }))}
+                          onValueChange={(value) => {
+                            setStudy((current) => ({ ...current, [field]: value }));
+                            setConfirmed([]);
+                          }}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </Section>
+                <Section
+                  id="methods-chosen"
+                  heading={statusOf(method)}
+                  items={unique([...method.missingFacts, ...method.reasons, ...method.constraints]).map((text) => ({ text }))}
+                />
+                <EvidenceDetails
+                  candidate={method}
+                  confirmed={confirmed}
+                  onConfirm={(id, fits) => setConfirmed((current) => (fits ? [...current, id] : current.filter((other) => other !== id)))}
+                />
+              </div>
+            </>
+          ) : (
+            !map.loading && !compared.loading && !map.error && (
+              <EmptyState headingLevel={3} title="No evidence map yet" line="A map lists published designs with the passages that support them. Import one saved as a JSON file." />
+            )
+          )}
+        </DialogBody>
+        <DialogFooter error={problem}>
+          <Button variant={method ? "secondary" : "default"} busy={busy === "import"} onClick={() => fileInput.current?.click()}>Import map…</Button>
+          <input ref={fileInput} hidden type="file" accept=".json,application/json" onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ""; }} />
+          {method && (
+            <Button busy={busy === "use"} title={unanswered[0]} aria-disabled={usable ? undefined : true} onClick={() => void use()}>Use this design</Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

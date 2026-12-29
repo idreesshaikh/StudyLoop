@@ -7,12 +7,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { onUnauthorized } from "./api.ts";
+import { onUnauthorized } from "./http.ts";
 
 /* Resolve sign-in mode from the server. "none" is a local, single-user
  * workspace; "token" asks once for the shared bearer token and stores it. */
 
-export interface AuthConfig {
+interface AuthConfig {
   mode: "none" | "token";
 }
 
@@ -69,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithToken = useCallback(async (token: string) => {
     const candidate = token.trim();
-    const response = await fetch("/me", {
+    const response = await fetch("/studies", {
       headers: { Authorization: `Bearer ${candidate}` },
       credentials: "include",
     }).catch(() => null);
@@ -112,7 +112,3 @@ export function useAuth(): AuthState {
   if (!ctx) throw new Error("useAuth must be used inside <AuthProvider>");
   return ctx;
 }
-
-/** Fired (on `window`) once a credential is live so the session layer can
- * re-fetch `/me` with the new token. */
-export const CREDENTIAL_READY_EVENT = "auth:credential-ready";

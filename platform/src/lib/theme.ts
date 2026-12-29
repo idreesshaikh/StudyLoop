@@ -1,23 +1,30 @@
-/* Theme control. The app always starts in light; dark is an explicit choice
- * the researcher makes with the toggle, and it persists. There is no
- * OS-"system" auto-dark  -  a first load (and any load before a choice) is
- * light, every time, on every machine. A pre-paint inline script in
- * index.html applies the stored choice before first paint so there's no
- * flash. */
-export type Theme = "light" | "dark";
+/* Theme control. Light is the default; Dark is an explicit choice, and
+ * "Automatic" follows the computer's appearance and keeps following it while
+ * the app is open. The choice persists, and a pre-paint inline script in index.html
+ * resolves it before first paint so there's no flash. */
+export type Theme = "system" | "light" | "dark";
+
+export const THEMES: { value: Theme; label: string }[] = [
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+  { value: "system", label: "Automatic" },
+];
 
 const KEY = "platform-theme";
 
-/* Applying a theme is not always the toggle's doing: the signed-in profile
- * carries a saved theme (FR-OPS-7) that lands one round-trip after the shell
- * has already mounted. A toggle holding its own mount-time copy of the theme
- * would then be a step behind the page and spend its first click re-applying
- * what is already on screen  -  a dead click. So the applied theme is the one
- * store, and every control reads it live. */
+/* The menu reads the applied theme live instead of keeping a copy. */
 const listeners = new Set<() => void>();
 
+function parseTheme(value: unknown): Theme {
+  return value === "dark" || value === "system" ? value : "light";
+}
+
 export function getTheme(): Theme {
-  return localStorage.getItem(KEY) === "dark" ? "dark" : "light";
+  try {
+    return parseTheme(localStorage.getItem(KEY));
+  } catch {
+    return "light";
+  }
 }
 
 export function subscribeTheme(onChange: () => void): () => void {
@@ -27,18 +34,33 @@ export function subscribeTheme(onChange: () => void): () => void {
   };
 }
 
+const prefersDark = () => window.matchMedia("(prefers-color-scheme: dark)");
+
+function paint(theme: Theme) {
+  const dark = theme === "dark" || (theme === "system" && prefersDark().matches);
+  const root = document.documentElement;
+  root.setAttribute("data-theme", dark ? "dark" : "light");
+  /* The browser's own bar matches the ground, whichever theme is showing. */
+  const ground = getComputedStyle(root).getPropertyValue("--ground").trim();
+  if (!ground) return;
+  document
+    .querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
+    .forEach((meta) => { meta.content = ground; });
+}
+
 export function applyTheme(theme: Theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem(KEY, theme);
+  try {
+    localStorage.setItem(KEY, theme);
+  } catch {
+    /* Storage denied: the theme still applies for this visit. */
+  }
+  paint(theme);
   for (const notify of listeners) notify();
 }
 
-/** Toggle light ↔ dark. */
-export function nextTheme(t: Theme): Theme {
-  return t === "light" ? "dark" : "light";
-}
-
-/** The toggle's accessible name says what pressing it does, not what is on. */
-export function themeToggleLabel(t: Theme): string {
-  return `Switch to ${nextTheme(t)} theme`;
+/** Keeps "Automatic" in step when the computer switches appearance. */
+export function followSystemTheme() {
+  prefersDark().addEventListener("change", () => {
+    if (getTheme() === "system") paint("system");
+  });
 }

@@ -9,10 +9,12 @@
  *   - px literals    (12px), including Tailwind arbitrary values [12px]
  *   - ms/s durations (200ms, 0.4s)
  *   - raw type sizes  (text-xs, text-sm, text-[0.65rem])  -  size is a role
+ *   - custom properties that no stylesheet defines, and names put together at
+ *     run time (`var(--series-${n})`), which no search finds
  * Tailwind scale utilities (size-2.5, min-h-11, max-w-40) are unitless and
  * pass. Exit 1 on any hit. */
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 
 const ROOT = new URL("../src", import.meta.url).pathname;
 const SKIP_DIR = /\/styles$/;
@@ -32,36 +34,6 @@ const PATTERNS = [
     re: /\btext-(?:xs|sm|base|lg|xl|[2-9]xl|\[[^\]]+\])\b/g,
   },
 ];
-
-/* The layout contract's four measures (`src/lib/layout.ts`) plus the named
- * conversation measures (`bubble` and `decision`) are the only named
- * max-w-* a Surface root may use. Enforced only in files that have actually
- * adopted the contract  -  the list grows as the rest of the app migrates.
- * Applying it repo-wide today
- * would also flag incidental widths that were never part of the contract (a
- * dialog's content width, a tooltip's max-w-sm, a paragraph's wrap width)  -
- * nine type roles and four measures are deliberately the full vocabulary;
- * multiplying measures for every incidental width is the failure the
- * contract exists to prevent. */
-const LAYOUT_CONTRACT_FILES = new Set([
-  "App.tsx",
-  "components/shell/SignInScreen.tsx",
-  "pages/InviteAccept.tsx",
-  "pages/Members.tsx",
-  "pages/ProjectHome.tsx",
-  "pages/Projects.tsx",
-  "pages/AccountSettings.tsx",
-  "pages/Templates.tsx",
-]);
-const ALLOWED_MEASURES = new Set([
-  "narrow",
-  "reading",
-  "work",
-  "wide",
-  "bubble",
-  "decision",
-]);
-const MAX_W_RE = /\bmax-w-([a-zA-Z0-9][a-zA-Z0-9-]*)\b/g;
 
 function walk(dir) {
   const out = [];
@@ -106,12 +78,24 @@ function stripComments(src) {
   return out;
 }
 
+const styles = readdirSync(join(ROOT, "styles")).map((name) => readFileSync(join(ROOT, "styles", name), "utf8")).join("\n");
+const files = walk(ROOT).map((file) => [file, stripComments(readFileSync(file, "utf8"))]);
+/* Set on its popups by the component library. */
+const FROM_LIBRARY = ["--available-height", "--anchor-width", "--transform-origin"];
+const defined = new Set([...FROM_LIBRARY, ...[styles, ...files.map(([, code]) => code.join("\n"))].flatMap((text) => text.match(/(?<!var\()--[\w-]+(?=["']?\s*[:,\]])/g) ?? [])]);
+
 let hits = 0;
-for (const file of walk(ROOT)) {
-  const code = stripComments(readFileSync(file, "utf8"));
-  const relPath = relative(ROOT, file);
-  const checkLayoutContract = LAYOUT_CONTRACT_FILES.has(relPath);
+const missing = (where, text) => {
+  for (const [, name, next] of text.matchAll(/var\((--[\w-]*)(\$?)/g)) {
+    if (!next && defined.has(name)) continue;
+    console.error(`${where}  ${next ? "custom property named at run time" : "undefined custom property"} "${name}"`);
+    hits++;
+  }
+};
+styles.split("\n").forEach((line, i) => missing(`styles:${i + 1}`, line));
+for (const [file, code] of files) {
   code.forEach((line, i) => {
+    missing(`${file}:${i + 1}`, line);
     for (const { name, re } of PATTERNS) {
       re.lastIndex = 0;
       const m = re.exec(line);
@@ -122,24 +106,11 @@ for (const file of walk(ROOT)) {
         hits++;
       }
     }
-    if (checkLayoutContract) {
-      MAX_W_RE.lastIndex = 0;
-      let m;
-      while ((m = MAX_W_RE.exec(line))) {
-        if (!ALLOWED_MEASURES.has(m[1])) {
-          console.error(
-            `${file}:${i + 1}  bare "max-w-${m[1]}"  -  this screen has adopted ` +
-              `the layout contract; use a measure token (narrow/reading/work/wide/bubble)`,
-          );
-          hits++;
-        }
-      }
-    }
   });
 }
 
 if (hits > 0) {
-  console.error(`\n✗ ${hits} raw literal(s) found. Use design tokens.`);
+  console.error(`\n✗ ${hits} problem(s) found. Use the design tokens in src/styles.`);
   process.exit(1);
 }
-console.log("✓ no raw visual literals or type sizes in components");
+console.log("✓ no raw visual literals, type sizes or missing tokens");

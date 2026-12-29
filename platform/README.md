@@ -1,6 +1,6 @@
-# PHOENIX web workspace
+# StudyLoop web app
 
-PHOENIX is the researcher platform in the StudyLoop project.
+The researcher web app of StudyLoop.
 
 The researcher interface for study design, protocol review, participant setup,
 literature, and data export. Built with React, TypeScript, Vite, and Tailwind.
@@ -25,5 +25,5 @@ The design conversation uses the server's configured provider: `LLM_API_KEY`
 for a hosted API, or `LLM_BASE_URL` for a compatible local server.
 
 See [development](docs/development.md), the
-[design guide](../docs/design.md), and the
-[framework architecture](../docs/architecture.md).
+[design guide](../docs/develop/design.md), and the
+[framework architecture](../docs/develop/architecture.md).

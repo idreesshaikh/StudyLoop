@@ -1,443 +1,187 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { BookOpen, Loader2, Info, MessageSquareText } from "lucide-react";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Notice } from "@/components/ui/notice";
+import { PlanRows } from "@/components/conversation/PlanPanel";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { EmptyState } from "@/components/shell/EmptyState";
-import { Confidence } from "@/components/conversation/Confidence";
-import {
-  templatesApi,
-  type RepertoireEntry,
-  type CorpusStatus,
-  type FeaturedTemplate,
-} from "@/lib/templatesApi";
-import { OfflineError } from "@/lib/studyApi";
-import { useApi, useSession } from "@/lib/session";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ActionError, Loading, Notice } from "@/components/ui/notice";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth.tsx";
-import { ApiError } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { planRows, type PlanRow } from "@/lib/protocolFormat";
 import { signInHref } from "@/lib/returnTo";
-import { plainMatchReason } from "@/lib/uiText";
-import { publicPaperReference } from "@/lib/paperReference";
 import { browserNameStore, rememberStudyName } from "@/lib/studyNames";
-import { studyContainer } from "@/lib/studyContainer";
+import { templatesApi, type Design } from "@/lib/templatesApi";
+import { plainErrorMessage } from "@/lib/uiText";
 
-const BAND_COPY: Record<RepertoireEntry["band"], string> = {
-  common: "Widely used across the corpus",
-  established: "Well established in the corpus",
-  rare: "Rarely used, novel territory",
-};
+/** What a design settles. The rest of the plan is the researcher's to change. */
+const SETTLED = ["design", "participants", "main", "measures", "visit", "recorded"];
 
-function humanizeDesignType(value: string): string {
-  return value
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
+const settled = (design: Design): PlanRow[] => planRows(design.protocol).filter((row) => SETTLED.includes(row.id));
+const people = (design: Design) => settled(design).find((row) => row.id === "participants")?.values[0]?.texts[0];
 
+/** The study designs to start from, by what a researcher wants to compare or see. */
 export function Templates() {
-  const [entries, setEntries] = useState<RepertoireEntry[] | null>(null);
-  const [corpus, setCorpus] = useState<CorpusStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [detailId, setDetailId] = useState<string | null>(null);
-  const [featured, setFeatured] = useState<FeaturedTemplate[]>([]);
+  const [designs, setDesigns] = useState<Design[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [open, setOpen] = useState<Design | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
+  // Which design couldn't be used, and why: it stands beside its own button.
+  const [failed, setFailed] = useState<{ id: string; why: string } | null>(null);
 
-  const api = useApi();
-  const { me, loading: meLoading, refresh } = useSession();
   const { hasCredential } = useAuth();
-  const signedOut = !hasCredential;
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
-
-  const [describe, setDescribe] = useState("");
-  const [describeBusy, setDescribeBusy] = useState(false);
-  const [describeError, setDescribeError] = useState("");
+  const signInTo = hasCredential ? null : signInHref(pathname + search);
 
   useEffect(() => {
     let active = true;
-    void templatesApi.featured().then((items) => { if (active) setFeatured(items); })
-      .catch(() => { if (active) setError("Could not load starting templates."); });
+    templatesApi.list()
+      .then((found) => { if (active) setDesigns(found); })
+      .catch((e) => { if (active) setLoadError(plainErrorMessage(e, "Try again in a moment.")); });
     return () => { active = false; };
-  }, []);
+  }, [attempt]);
 
-  async function useTemplate(templateId: string, title: string) {
-    if (starting || meLoading) return;
-    setStarting(templateId);
-    setError(null);
+  async function start(design: Design) {
+    if (starting) return;
+    setStarting(design.id);
+    setFailed(null);
     try {
-      const slug = await studyContainer(api, me, refresh);
-      const { protocol } = await templatesApi.instantiate(templateId, { title });
-      const study = await api.createStudy(slug, title, protocol);
-      rememberStudyName(browserNameStore(), study.id, title);
-      await refresh().catch(() => {});
-      // The template is a draft to review and apply in Setup, not yet the
-      // study's protocol.
-      navigate(`/studies/${encodeURIComponent(study.id)}?tab=setup`);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not start this study.");
-    } finally {
+      const study = await api.createStudy(design.title, design.protocol);
+      rememberStudyName(browserNameStore(), study.id, design.title);
+      // A draft to review and apply, not yet the study's protocol.
+      navigate(`/studies/${encodeURIComponent(study.id)}?tab=protocol`);
+    } catch (e) {
+      setFailed({ id: design.id, why: plainErrorMessage(e, "This study couldn’t be started. Try again.") });
       setStarting(null);
     }
   }
 
-  useEffect(() => {
-    let active = true;
-    let timer: number | undefined;
-    const load = () => {
-      templatesApi
-        .repertoire()
-        .then((d) => {
-          if (!active) return;
-          setEntries(d.repertoire);
-          setCorpus(d.corpus);
-          if (d.corpus.state === "loading") {
-            timer = window.setTimeout(load, 1200);
-          }
-        })
-        .catch((e) => {
-          if (!active) return;
-          setError(
-            e instanceof OfflineError
-              ? "Start the middleware to browse templates."
-              : "Couldn't load templates.",
-          );
-        });
-    };
-    load();
-    return () => {
-      active = false;
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, []);
-
-  const admitted = useMemo(
-    () => (entries ?? []).filter((e) => e.admitted),
-    [entries],
-  );
-  const held = useMemo(
-    () => (entries ?? []).filter((e) => !e.admitted),
-    [entries],
-  );
-  const corpusReady = corpus?.state === "ready";
-
-  async function describeStudy() {
-    const text = describe.trim();
-    if (!text || describeBusy) return;
-    setDescribeBusy(true);
-    setDescribeError("");
-    try {
-      const slug = await studyContainer(api, me, refresh);
-      const title =
-        text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text;
-      const study = await api.createStudy(slug, title);
-      rememberStudyName(browserNameStore(), study.id, title);
-      await refresh();
-      navigate(`/studies/${encodeURIComponent(study.id)}`, {
-        state: { opening: text },
-      });
-    } catch (e) {
-      setDescribeError(
-        e instanceof ApiError && e.fromServer
-          ? e.message
-          : "Couldn't start the conversation. Try again in a moment.",
-      );
-    } finally {
-      setDescribeBusy(false);
-    }
-  }
+  const action = (design: Design) => ({
+    signInTo,
+    canUse: starting === null || starting === design.id,
+    busy: starting === design.id,
+    error: failed?.id === design.id ? failed.why : null,
+    onUse: () => void start(design),
+  });
 
   return (
     <div className="mx-auto flex max-w-work flex-col gap-section p-gutter">
-      <div>
-        <h1 className="type-title text-text">Templates</h1>
-        <p className="type-body mt-1 max-w-[68ch] text-pretty text-text-muted">
-          Browse study designs, their research sources, and protocol details.
-        </p>
-        {entries && corpusReady && (
-          <p className="mt-2 type-caption text-text-muted">
-            <span className="type-quantity text-text">{admitted.length}</span> template
-            {admitted.length === 1 ? "" : "s"} ready to use
-            {held.length > 0 && (
-              <>
-                {" "}
-                · <span className="type-quantity text-text-muted">{held.length}</span> held back (too rare)
-              </>
-            )}
-          </p>
-        )}
-      </div>
+      <PageHeader level={1} title="Templates" />
 
-      {error && (
-        <Notice kind="problem">{error}</Notice>
-      )}
-
-      <section className="flex flex-col gap-3">
-        <h2 className="type-section text-text">Start a study</h2>
-        <div className="grid gap-3 md:grid-cols-3">
-          {featured.map((template) => (
-            <div key={template.id} className="flex flex-col gap-3 rounded-plate border border-border bg-surface p-4">
-              <h3 className="type-subhead text-text">{template.title}</h3>
-              <p className="type-note text-text-muted">{template.description}</p>
-              {signedOut ? <Button asChild size="sm" variant="outline"><Link to={signInHref(pathname + search)}>Sign in to use</Link></Button> :
-                <Button size="sm" variant="outline" className="mt-auto" aria-busy={starting === template.id} disabled={meLoading || starting !== null} onClick={() => void useTemplate(template.id, template.title)}>{starting === template.id ? "Starting…" : "Use this template"}</Button>}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {corpus && corpus.state !== "ready" && (
-        <Notice kind={corpus.state === "error" ? "problem" : "note"}>
-          {corpus.state === "error"
-            ? `The literature index could not finish loading. ${corpus.error}`
-            : corpus.state === "loading"
-              ? `Indexing literature (${corpus.papers.toLocaleString()} of ${corpus.expected.toLocaleString()} papers). Design evidence will appear when indexing finishes.`
-              : corpus.papers > 0
-                ? `${corpus.papers.toLocaleString()} papers indexed. Design evidence will appear when indexing finishes. You can start with a template or describe your study.`
-                : "No literature indexed yet. You can start with a template or describe your study."}
+      {loadError && (
+        <Notice kind="problem" onRetry={() => { setLoadError(null); setAttempt((n) => n + 1); }}>
+          Templates couldn’t be loaded. {loadError}
         </Notice>
       )}
+      {!designs && !loadError && <Loading>Loading templates…</Loading>}
 
-
-      <section className="flex flex-col gap-2 rounded-card border border-border bg-surface p-4">
-          <h2 className="type-subhead flex items-center gap-2 text-text">
-            <MessageSquareText className="size-4" aria-hidden />
-            Describe your study instead
-          </h2>
-          <p className="type-note text-text-muted">
-            Not sure which template fits? Describe the study in plain language
-            and the assistant works the design out with you.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Input
-              value={describe}
-              onChange={(e) => setDescribe(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void describeStudy()}
-              placeholder="Describe the study in a sentence"
-              aria-label="Describe your study"
-              className="min-w-0 flex-1 basis-56"
-            />
-            {signedOut ? (
-              <Button asChild size="field">
-                <Link to={signInHref(pathname + search)}>Sign in to start</Link>
-              </Button>
-            ) : (
-              <Button
-                size="field"
-                onClick={() => void describeStudy()}
-                disabled={meLoading || !describe.trim() || describeBusy}
-              >
-                {describeBusy ? "Starting conversation…" : "Start conversation"}
-              </Button>
-            )}
-          </div>
-          {describeError && (
-            <p role="alert" className="type-note text-critical">
-              {describeError}
-            </p>
-          )}
-      </section>
-
-
-      {entries === null && !error ? (
-        <p className="flex items-center gap-2 type-body text-text-muted">
-          <Loader2 className="size-4 animate-spin" aria-hidden /> Ranking
-          templates against the corpus…
-        </p>
-      ) : entries && !corpusReady ? null : entries && entries.length === 0 ? (
-        <EmptyState line="No templates in the registry yet." />
-      ) : (
-        /* A grid, not a stack: alternatives to choose between line up as
-           columns you can read across. Details open in a dialog, so nothing
-           grows in place. */
-        <section className="flex flex-col gap-2">
-          <h2 className="type-subhead text-text">Study templates</h2>
-          <p className="type-note text-text-muted">
-            Open a card for its full description and its references.
-          </p>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {admitted.map((entry) => (
-              <ShapeCard
-                key={entry.id}
-                entry={entry}
-                onDetail={() => setDetailId(entry.id)}
-                onUse={() => void useTemplate(entry.id, entry.title)}
-                canUse={!signedOut && !meLoading && starting === null}
-              />
+      {[...new Set(designs?.map((design) => design.section))].map((section) => (
+        <section key={section} className="flex flex-col gap-2">
+          <h2 className="type-section text-text">{section}</h2>
+          <ul aria-label={section} className="-mx-4 flex flex-col">
+            {designs?.filter((design) => design.section === section).map((design) => (
+              <DesignRow key={design.id} design={design} onOpen={() => { setFailed(null); setOpen(design); }} {...action(design)} />
             ))}
-          </div>
+          </ul>
         </section>
-      )}
+      ))}
 
-      {corpusReady && held.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h2 className="type-subhead flex items-center gap-1.5 text-text-muted">
-            <Info className="size-4" aria-hidden /> Held back
-          </h2>
-          <p className="type-note text-text-muted">
-            Too rare to propose without a strong source; each card says why.
-          </p>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {held.map((entry) => (
-              <div
-                key={entry.id}
-                className="rounded-plate border border-dashed border-unsourced p-3"
-              >
-                <p className="type-label font-semibold text-text">{entry.title}</p>
-                <p className="type-note mt-0.5 text-text-muted">
-                  {entry.admissionNote}
-                </p>
-                {!signedOut && <Button className="mt-3" variant="outline" size="sm" disabled={meLoading || starting !== null} onClick={() => void useTemplate(entry.id, entry.title)}>Use this template</Button>}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-
-      {detailId && entries && (
-        <ShapeDetailPanel
-          entry={entries.find((e) => e.id === detailId)!}
-          onClose={() => setDetailId(null)}
-        />
-      )}
+      {open && <DesignDetails design={open} onClose={() => setOpen(null)} {...action(open)} />}
     </div>
   );
 }
 
-function ShapeCard({
-  entry,
-  onDetail,
-  onUse,
-  canUse,
-}: {
-  entry: RepertoireEntry;
-  onDetail: () => void;
-  onUse: () => void;
+interface Use {
+  /** Where to sign in, when no one is signed in. */
+  signInTo: string | null;
   canUse: boolean;
-}) {
-  return (
-    <Card className="flex flex-col transition-colors duration-fast hover:border-control-edge">
-      {/* Built to stack, not to span: the things that vary in length go down
-        * the page and only the fixed-size marks sit across it. The text is
-        * clamped so a shelf of cards stays comparable; the full text is a
-        * click away in the detail panel. */}
-      <CardContent className="flex flex-1 flex-col gap-3 p-4">
-        <button
-          type="button"
-          onClick={onDetail}
-          className="flex flex-col gap-2 text-left transition-colors duration-fast hover:text-accent"
-          aria-label={`View details for ${entry.title}`}
-        >
-          <span className="type-subhead text-text">{entry.title}</span>
-          <span className="type-caption line-clamp-4 text-text-muted">
-            {entry.description}
-          </span>
-        </button>
+  busy: boolean;
+  /** Why it couldn't be used. */
+  error: string | null;
+  onUse: () => void;
+}
 
-        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
-          <SupportBadge entry={entry} />
-          <Badge variant="outline">{humanizeDesignType(entry.designType)}</Badge>
+/* The title opens the details from anywhere in the row. The button waits for the pointer or
+ * the keyboard, so a page of designs isn't a page of buttons. */
+function DesignRow({ design, onOpen, error, ...use }: Use & { design: Design; onOpen: () => void }) {
+  return (
+    <li className="group relative flex flex-wrap items-center gap-x-6 gap-y-2 rounded-plate px-4 py-3 hover:bg-surface">
+      <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
+        <h3 className="type-body font-medium text-text">
+          <button type="button" onClick={onOpen} className="text-left after:absolute after:inset-0 after:rounded-plate after:content-['']">
+            {design.title}
+          </button>
+        </h3>
+        {/* Why it couldn't be used takes the line's place, so the rows below stay put. */}
+        <div className="grid type-note text-text-muted *:[grid-area:1/1]">
+          <p className={cn(error && "invisible")}>{design.line}</p>
+          <ActionError>{error}</ActionError>
         </div>
-        <Button variant="outline" size="sm" disabled={!canUse} onClick={onUse}>Use this template</Button>
-      </CardContent>
-    </Card>
+      </div>
+      <p className="row-under whitespace-nowrap type-note text-text-muted">{people(design)}</p>
+      <UseButton title={design.title} {...use} />
+    </li>
   );
 }
 
-/* Print the corpus count; explain its evidence band in the title. */
-function SupportBadge({ entry }: { entry: RepertoireEntry }) {
+function UseButton({ title, signInTo, canUse, busy, onUse }: Omit<Use, "error"> & { title: string }) {
+  if (signInTo)
+    return (
+      <Button asChild size="sm" variant="secondary" className="row-action row-over">
+        <Link to={signInTo}>Sign in to use</Link>
+      </Button>
+    );
   return (
-    <span
-      className="inline-flex items-center gap-1.5"
-      title={`${BAND_COPY[entry.band]}: ${entry.support} corpus paper${
-        entry.support === 1 ? "" : "s"
-      } match: ${entry.signature.join(", ")}`}
-    >
-      <span className="type-caption text-text-muted">
-        <span className="type-quantity text-text">{entry.support}</span> paper
-        {entry.support === 1 ? "" : "s"}
-      </span>
-    </span>
+    <Button size="sm" variant="secondary" className="row-action row-over" aria-label={`Use this template: ${title}`} disabled={!canUse} busy={busy} onClick={onUse}>
+      Use this template
+    </Button>
   );
 }
 
-
-/* One template in full: description, design type and the papers behind it. */
-function ShapeDetailPanel({
-  entry,
-  onClose,
-}: {
-  entry: RepertoireEntry;
-  onClose: () => void;
-}) {
+/* When a design fits, what it settles, and its main risk. */
+function DesignDetails({ design, onClose, signInTo, canUse, busy, error, onUse }: Use & { design: Design; onClose: () => void }) {
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent wide>
         <DialogHeader>
-          <DialogTitle>{entry.title}</DialogTitle>
-          <DialogDescription>{BAND_COPY[entry.band]}</DialogDescription>
+          <DialogTitle>{design.title}</DialogTitle>
+          <DialogDescription>{design.line}</DialogDescription>
         </DialogHeader>
-
-        <DialogBody className="space-y-4">
-          <div>
-            <h3 className="type-label font-semibold text-text">Description</h3>
-            <p className="mt-2 type-body text-text">{entry.description}</p>
-          </div>
-
-          <div>
-            <h3 className="type-label font-semibold text-text">Design type</h3>
-            <p className="mt-2 type-body text-text">{humanizeDesignType(entry.designType)}</p>
-          </div>
-
-          <div>
-            <h3 className="type-label flex items-center gap-2 font-semibold text-text">
-              <BookOpen className="size-4" aria-hidden />
-              References ({entry.references.length})
-            </h3>
-            <ul className="mt-2 space-y-2">
-              {entry.references.map((ref) => (
-                <li key={ref.ref} className="rounded-control border border-border p-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 flex-col gap-1">
-                      <div className="flex items-center gap-2">
-                        <Confidence value={ref.confidence ?? undefined} />
-                        {ref.role !== "uses-this-design" && (
-                          <span className="type-caption text-text-muted">
-                            {ref.role.replace(/-/g, " ")}
-                          </span>
-                        )}
-                      </div>
-                      <p className="type-caption text-text">{ref.title}</p>
-                      <p className="type-caption text-text-muted">{plainMatchReason(ref.matchReason)}</p>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            {entry.unresolvedSources.length > 0 && (
-              <p className="mt-2 type-note text-text-muted">
-                Additional source: {entry.unresolvedSources
-                  .map((source) => publicPaperReference(source) ?? "Source record")
-                  .join(", ")}
-              </p>
-            )}
-          </div>
+        <DialogBody className="flex flex-col gap-6">
+          <Part heading="Use it when">{design.use}</Part>
+          <PlanRows rows={settled(design)} wide />
+          <Part heading="Watch out for">
+            {design.watch}{" "}
+            <span className="text-text-muted">
+              ({design.papers.map(({ name, url }, i) => (
+                <Fragment key={url}>
+                  {i > 0 && ", "}
+                  <a className="link" href={url} target="_blank" rel="noreferrer">{name}</a>
+                </Fragment>
+              ))})
+            </span>
+          </Part>
         </DialogBody>
-        <DialogFooter>
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>Close</Button>
+        <DialogFooter error={error}>
+          <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
+          {signInTo ? (
+            <Button asChild><Link to={signInTo}>Sign in to use</Link></Button>
+          ) : (
+            <Button type="button" disabled={!canUse} busy={busy} onClick={onUse}>Use this template</Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function Part({ heading, children }: { heading: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="type-label font-semibold text-text">{heading}</h3>
+      <p className="max-w-reading type-body text-text">{children}</p>
+    </section>
   );
 }

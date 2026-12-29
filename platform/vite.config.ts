@@ -19,11 +19,11 @@ export default defineConfig({
       "/analysis": "http://127.0.0.1:8000",
       "/auth": "http://127.0.0.1:8000",
       "/corpus": "http://127.0.0.1:8000",
+      "/guide": "http://127.0.0.1:8000",
       "/health": "http://127.0.0.1:8000",
       "/ingest": "http://127.0.0.1:8000",
-      "/me": "http://127.0.0.1:8000",
       "/measure-catalog": "http://127.0.0.1:8000",
-      "/projects": "http://127.0.0.1:8000",
+      "/preferences": "http://127.0.0.1:8000",
       "/studies": {
         target: "http://127.0.0.1:8000",
         bypass(req) {

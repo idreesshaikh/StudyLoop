@@ -1,4 +1,4 @@
-import { studyRequest } from "./studyApi";
+import { json, request } from "./http";
 
 export interface EvidenceContext {
   query: string;
@@ -28,39 +28,32 @@ export interface EvidenceCandidate {
   status: "compatible" | "conditional" | "incompatible" | "insufficient-evidence";
   reasons: string[];
   missingFacts: string[];
+  /** What the researcher has yet to say about their study. */
+  unanswered: string[];
   constraints: string[];
   sources: EvidenceSource[];
   study: {
+    id: string;
     population: string | null;
     tasks: string[] | null;
     constructs: string[];
     limitations: string[] | null;
     analysisAssumptions: string[] | null;
-    measures: { id: string; instrument: string | null; datasetFields: string[] | null; analysisRecipe: string | null }[];
-    captureRequirements: { measureId: string; producer: string | null; eventTypes: string[] | null; availability: string }[];
+    measures: { id: string; definition: string | null; instrument: string | null; datasetFields: string[] | null; analysisRecipe: string | null }[];
+    captureRequirements: { measureId: string; producer: string | null }[];
   };
 }
 
-export interface EvidenceSnapshot {
-  mapId: string;
-  mapVersion: string;
-  mapDescription: string;
-  mapDigest: string;
-  context: EvidenceContext;
-  candidate: EvidenceCandidate;
-}
-
-export interface EvidenceMap {
+interface EvidenceMap {
   digest: string | null;
   document: { mapId: string; mapVersion: string; description: string; studies?: EvidenceCandidate["study"][] } | null;
 }
 
 const path = (id: string) => `/studies/${encodeURIComponent(id)}/evidence-map`;
-const json = (method: string, body: unknown) => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 export const evidenceApi = {
-  load: (id: string) => studyRequest<EvidenceMap>(path(id)),
-  import: (id: string, document: unknown) => studyRequest<EvidenceMap>(path(id), json("PUT", document)),
-  compare: (id: string, context: EvidenceContext) => studyRequest<{ digest: string; candidates: EvidenceCandidate[] }>(`${path(id)}/candidates`, json("POST", context)),
-  propose: (id: string, context: EvidenceContext, candidateId: string, mapDigest: string, requestId: string) =>
-    studyRequest<{ moveId: string }>(`${path(id)}/propose`, json("POST", { ...context, candidateId, mapDigest, requestId })),
+  load: (id: string) => request<EvidenceMap>(path(id)),
+  import: (id: string, document: unknown) => request<EvidenceMap>(path(id), json("PUT", document)),
+  compare: (id: string, context: EvidenceContext) => request<{ digest: string; candidates: EvidenceCandidate[] }>(`${path(id)}/candidates`, json("POST", context)),
+  use: (id: string, context: EvidenceContext, candidateId: string, mapDigest: string, requestId: string) =>
+    request<{ moveId: string }>(`${path(id)}/use`, json("POST", { ...context, candidateId, mapDigest, requestId })),
 };

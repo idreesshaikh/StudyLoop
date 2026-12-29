@@ -1,10 +1,10 @@
 /* One document title per route, so a tab, a history entry and a screen
  * reader's "page loaded" announcement all say where the researcher is. Pure:
  * the hook that applies it lives in useDocumentTitle.ts. */
-import { STUDY_TAB_LABELS, resolveStudyTab } from "./studyTabs.ts";
+import { STUDY_TABS, resolveStudyTab } from "./studyTabs.ts";
 
 export const SITE_NAME = "StudyLoop";
-export const LANDING_TITLE = "StudyLoop: run a defensible developer study";
+const LANDING_TITLE = "StudyLoop: plan and run studies with people";
 
 export interface TitleInput {
   pathname: string;
@@ -21,12 +21,11 @@ export function documentTitle({ pathname, search = "", studyName }: TitleInput):
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   if (path === "/") return LANDING_TITLE;
   if (path === "/home") return page("Studies");
-  if (path === "/start") return page("Start a study");
-  if (path === "/settings") return page("Account settings");
   if (path === "/repertoire") return page("Templates");
+  if (path === "/settings") return page("Settings");
   if (path === "/signin") return page("Sign in");
   if (/^\/studies\/[^/]+$/.test(path)) {
-    const tab = STUDY_TAB_LABELS[resolveStudyTab(new URLSearchParams(search).get("tab"))];
+    const tab = STUDY_TABS[resolveStudyTab(new URLSearchParams(search).get("tab"))];
     return page(`${studyName?.trim() || "Study"} · ${tab}`);
   }
   return page("Page not found");

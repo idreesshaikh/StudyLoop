@@ -1,3 +1,5 @@
+import { upperFirst } from "./uiText.ts";
+
 /* Preserve known domain acronyms when turning slugs into readable titles. */
 const ACRONYMS = new Set([
   "ai",
@@ -33,7 +35,7 @@ export function humanSlug(slug: string): string {
       if (ACRONYMS.has(lower)) return lower.toUpperCase();
       // Sentence case: only the first word is capitalised, and only if the
       // author did not already capitalise it themselves.
-      if (i === 0) return word.charAt(0).toUpperCase() + word.slice(1);
+      if (i === 0) return upperFirst(word);
       return word;
     })
     .join(" ");

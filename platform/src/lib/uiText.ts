@@ -3,14 +3,44 @@
 /** Longest study name a researcher can enter. */
 export const NAME_MAX_LENGTH = 80;
 
+/* The conditions StudyLoop's own templates start with. */
+const TEMPLATE_CONDITIONS: Record<string, string> = {
+  "ai-assisted": "AI-assisted",
+  unassisted: "Unassisted",
+  "in-context": "In context",
+  benchmark: "Benchmark",
+  "pre-intervention": "Before the intervention",
+  "post-intervention": "After the intervention",
+  "time-point-1": "Time point 1",
+  "time-point-2": "Time point 2",
+  "time-point-3": "Time point 3",
+};
+
+/** A condition exactly as the researcher wrote it. Only a template's own
+ * starting names are spelled out. */
 export function conditionLabel(value: string): string {
-  return value.replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .replace(/\bAi\b/g, "AI");
+  const text = value.trim();
+  return TEMPLATE_CONDITIONS[text] ?? (text || "No condition");
 }
 
-export function clampName(name: string): string {
-  return name.slice(0, NAME_MAX_LENGTH);
+/** For words that stand alone or open a line. */
+export const upperFirst = (text: string) => text.replace(/^(ai\b|.)/, (start) => start.toUpperCase());
+
+/** A condition's name where it stands alone or opens a line. */
+export const conditionName = (value: string) => upperFirst(conditionLabel(value));
+
+const conjunction = new Intl.ListFormat("en", { type: "conjunction" });
+/** "A, B, and C". */
+export const inWords = (items: string[]) => conjunction.format(items);
+
+/** Cuts between characters, never through an emoji. */
+export function clampName(name: string, limit = NAME_MAX_LENGTH): string {
+  let cut = "";
+  for (const character of name) {
+    if (cut.length + character.length > limit) break;
+    cut += character;
+  }
+  return cut;
 }
 
 /** What an error should say to a person. A server sentence is kept; a
@@ -37,33 +67,14 @@ export function isMissingProtocolError(e: unknown): boolean {
   return false;
 }
 
-export const APPLY_PROTOCOL_FIRST = "Apply the protocol first, in Setup.";
-export const OPEN_SETUP = "Open Setup";
-export const PLAN_EMPTY_TITLE = "Plan once you have a protocol";
-export const PLAN_EMPTY_BODY =
-  "Sample size depends on your design and analysis. Describe your study in Setup, then come back.";
-export const DATA_EMPTY_TITLE = "No data yet";
-export const DATA_EMPTY_BODY =
-  "Sessions appear here once a protocol is applied and participants have joined.";
-
-export function libraryFreshness(status: {
-  lastRefresh?: { ageDays: number; status: string } | null;
-  candidates?: { new: number };
-} | null): string {
-  if (!status) return "Checking library freshness…";
-  const waiting = status.candidates?.new ?? 0;
-  const latest = status.lastRefresh;
-  if (!latest) return `Never refreshed. ${waiting} candidates awaiting review.`;
-  if (latest.status === "failed") return `The last library refresh failed; ${waiting} candidates waiting.`;
-  return `Library last refreshed ${latest.ageDays} days ago${latest.status === "partial" ? " (some sources were unavailable)" : ""}; ${waiting} candidates waiting.`;
-}
+const APPLY_PROTOCOL_FIRST = "Apply the protocol first.";
 
 export function describeMintError(e: unknown): string {
   if (isMissingProtocolError(e)) return APPLY_PROTOCOL_FIRST;
-  return plainErrorMessage(e, "Could not create links. Check your connection and try again.");
+  return plainErrorMessage(e, "The links couldn’t be created. Try again.");
 }
 
-export const MINT_COUNT_HINT = "Enter a whole number from 1 to 100.";
+const MINT_COUNT_HINT = "Enter a whole number from 1 to 100.";
 
 /** null when the text is a valid link count, otherwise the hint to show. */
 export function mintCountProblem(text: string): string | null {
@@ -85,30 +96,58 @@ const TOKEN_LABELS: Record<string, string> = {
   session: "Session",
   output: "Output",
   metrics: "Code metrics",
-  tern: "TERN",
-  "agent-capture": "Agent capture",
+  tern: "StudyCode",
+  "agent-capture": "Coding agents",
   "workspace-snapshot": "Workspace snapshots",
   "participant-git": "Git history",
-  "task-harness": "Task outcomes",
+  "task-harness": "Test runs",
   "agent-derived": "Derived AI measures",
 };
 
-const STATE_LABELS: Record<string, string> = {
-  enabled: "Configured",
-  disabled: "Off",
-  "external-required": "Separate runner needed",
-  unsupported: "Not supported",
-  unavailable: "Not configured",
+/* Recorded event types, named for a researcher (docs/extension/captured-data.md). */
+const EVENT_LABELS: Record<string, string> = {
+  session_start: "Session started",
+  session_end: "Session ended",
+  session_paused: "Break started",
+  session_resumed: "Break ended",
+  session_timer_ended: "Session time ended",
+  pre_task_covariate: "Question before the task",
+  fatigue_prompt_shown: "Fatigue question shown",
+  fatigue_prompt_interrupted: "Fatigue question closed",
+  fatigue_response: "Fatigue rating",
+  stuck_detected: "Stuck prompt shown",
+  stuck_response: "Stuck prompt answered",
+  hint_requested: "Hint requested",
+  window_blur: "Left VS Code",
+  window_focus: "Returned to VS Code",
+  post_prompt_resumption: "First edit after a prompt",
+  settings_override_attempt: "Locked setting changed",
+  survey_response: "Survey answer",
+  survey_skipped: "Survey skipped",
+  end_survey_response: "Closing questions answered",
+  end_survey_skipped: "Closing questions skipped",
+  editor_focus: "Switched file",
+  visible_range: "Scrolled",
+  edit_burst: "Edits",
+  clipboard_paste: "Paste",
+  ai_suggestion: "Inline suggestion",
+  file_save: "File saved",
+  heartbeat: "Active or idle",
+  attention: "Attention on lines",
+  environment_snapshot: "Setup recorded",
+  ide_health: "Errors and warnings",
+  behavior_sensor_error: "Recording problem",
+  comprehension_probe_response: "Comprehension answer",
+  task_outcome: "Test run",
+  agent_turn: "Agent message",
+  tool_call: "Agent tool use",
+  code_evolution: "Code change summary",
+  paste_edit: "Paste",
 };
 
-/** A producer's configuration state as words. */
-export function producerStateLabel(state: string): string {
-  return STATE_LABELS[state] ?? captureTokenLabel(state);
-}
-
-/** A raw event type (agent.prompt_sent) as words. */
+/** A raw event type (edit_burst, agent.prompt_sent) as words. */
 export function eventTypeLabel(type: string): string {
-  return captureTokenLabel(type.replace(/\./g, " "));
+  return EVENT_LABELS[type] ?? captureTokenLabel(type.replace(/\./g, " "));
 }
 
 /** A capture instrument or producer id as words. */
@@ -120,226 +159,37 @@ export function captureTokenLabel(token: string): string {
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .trim()
     .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return upperFirst(words);
 }
 
-/** The roster heading counts links, not people: a link nobody has opened is
- * not an enrolment. */
-export function enrollmentHeading(
-  created: number,
-  redeemed: number,
-  revoked = 0,
-): { title: string; detail: string } {
-  if (created === 0) return { title: "Invite participants", detail: "" };
-  return {
-    title: `${created} ${created === 1 ? "link" : "links"} created`,
-    detail: revoked ? `${redeemed} redeemed, ${revoked} revoked` : `${redeemed} redeemed`,
-  };
-}
-
-/** After deciding a move by keyboard, where focus should go: the next card
- * still waiting on a decision (later ones first, then earlier), otherwise the
- * decided card's own Undo. */
-export function nextFocusAfterDecision(
-  moves: { moveId: string; status: string }[],
-  decidedId: string,
-):
-  | { kind: "move"; moveId: string }
-  | { kind: "undo"; moveId: string } {
-  const at = moves.findIndex((m) => m.moveId === decidedId);
-  const order = [...moves.slice(at + 1), ...moves.slice(0, Math.max(at, 0))];
-  const next = order.find(
-    (m) => m.moveId !== decidedId && m.status === "proposed",
-  );
-  return next
-    ? { kind: "move", moveId: next.moveId }
-    : { kind: "undo", moveId: decidedId };
-}
-
-/** The registry's generated match reason, in plain words. */
-export function plainMatchReason(text: string): string {
-  return text.replace(/^Describes itself with:/, "Matches:");
-}
-
-/** After a researcher decides a card, should the assistant be asked for its
- * next turn? Only when nothing else in that reply is still waiting on them;
- * deciding one of several pending cards just records the decision. `cards` is
- * the latest assistant turn's moves as they were BEFORE this decision. */
-export function shouldFollowUpAfterDecision(
-  cards: { moveId: string; status: string }[],
-  decidedId: string,
-  status: string = "accepted",
-): boolean {
-  if (status === "proposed") return false;
-  if (!cards.some((c) => c.moveId === decidedId)) return false;
-  return !cards.some((c) => c.moveId !== decidedId && c.status === "proposed");
-}
-
-/** The word a decided card wears: it matches the button that decided it. */
-export function moveStateLabel(status: string, kind: string): string {
-  if (status === "rejected") return "Rejected";
-  if (status === "superseded") return "Replaced";
-  if (status !== "accepted") return "";
-  if (kind === "merge-templates") return "Merged";
-  return kind === "caution" ? "Noted" : "Accepted";
-}
-
-const MOVE_NOUN: Record<string, string> = {
-  "add-rq": "research question",
-  "choose-template": "design",
-  "set-parameter": "setting",
-  "set-field": "setting",
-  "declare-task": "task",
-  "add-instrument": "instrument",
-  "reconfigure-instrument": "instrument setting",
-  "add-measure": "measure",
-  "merge-templates": "design",
-  "prescribe-statistics": "analysis plan",
-  "set-plan": "plan change",
-};
-
-/* The turn sent on the researcher's behalf after they decide a card. A
- * rejection names the kind of card, never its text, so it cannot be read back
- * as a new study idea. */
-export function rejectedMoveText(kind: string): string {
-  return `I rejected the proposed ${MOVE_NOUN[kind] ?? "choice"}.`;
-}
-export const acceptedMoveText = (proposal: string) => `I accepted: ${proposal}`;
-export const notedMoveText = (proposal: string) => `I noted the caution about ${proposal}`;
-export const acceptedBatchText = (count: number) => `I accepted ${count} proposed choices together.`;
-
-/** A proposal as the review prints it: no "Declare the task:" template prefix
- * and no doubled full stop. */
-export function cleanProposalText(text: string): string {
-  const t = text
-    .replace(/^\s*declare the task\s*:\s*/i, "")
-    .replace(/(?<!\.)\.\.(?!\.)/g, ".")
-    .trim();
-  return t.charAt(0).toUpperCase() + t.slice(1);
-}
-
-/** Which of the dialog's outcome options the researcher already accepted as
- * measure cards in chat (by the patch value, else the proposal text). */
-export function measureOptionsFromMoves(
-  moves: {
-    status: string;
-    kind: string;
-    proposal: string;
-    patch?: unknown;
-  }[],
-  options: string[],
-): string[] {
-  const texts = moves
-    .filter((m) => m.status === "accepted" && m.kind === "add-measure")
-    .map((m) => {
-      const patch = m.patch as { section?: string; value?: unknown } | undefined;
-      const raw = patch?.section === "measures" ? patch.value : "";
-      const value = (Array.isArray(raw) ? raw : [raw]).map((item) =>
-        typeof item === "string" ? item : item && typeof item === "object" && "construct" in item ? String(item.construct) : "",
-      ).join(" ");
-      return `${value} ${m.proposal}`.toLowerCase();
-    });
-  return options.filter((o) => texts.some((t) => t.includes(o.toLowerCase())));
-}
-
-export const MEASURE_LABELS: Record<string, string> = {
+const MEASURE_LABELS: Record<string, string> = {
   "time to first green": "Time to first passing test",
   "test success": "Tests pass (yes/no)",
-  "overall workload": "Workload (6-item raw TLX)",
-  "overall workload (adapted TLX)": "Workload (5-item adapted TLX)",
+  "overall workload": "Workload (raw NASA-TLX)",
+  "overall workload (adapted tlx)": "Workload (5-item adapted TLX)",
   "self-rated comprehension": "Self-rated code understanding",
-  "self-reported AI use": "Self-reported AI use",
 };
 
-const EYEBROW_BY_SECTION: Record<string, string> = {
-  researchQuestions: "Research question",
-  design: "Design",
-  participants: "Participants",
-  conditions: "Conditions",
-  measures: "Measure",
-  instruments: "Instrument",
-  statisticalPlan: "Analysis",
-  ethics: "Ethics",
-};
-
-export const PLAN_PART_LABEL: Record<string, string> = {
-  "study-design": "Study design",
-  "study-setup": "Study setup",
-  questions: "Research questions",
-  design: "Design",
-  participants: "Participants",
-  task: "Task and session",
-  measures: "Outcome measures",
-  title: "Title",
-};
-
-/** The plan fields a card can set, as its rows name them. */
-export const PLAN_FIELD_LABEL: Record<string, string> = {
-  title: "Title",
-  researchQuestions: "Research questions",
-  design: "Design",
-  conditions: "Conditions",
-  participantDescription: "Who",
-  plannedParticipants: "How many",
-  taskDescription: "Task",
-  sessionMinutes: "Session length",
-  measureIds: "Measures",
-};
-
-/** One plan value in plain words; lists come back as items. */
-export function planValueText(
-  field: string,
-  value: unknown,
-  names: Record<string, string> = {},
-): string[] {
-  if (Array.isArray(value)) {
-    const items = value.map((v) => String(v).trim()).filter(Boolean);
-    if (items.length === 0) return [];
-    if (field === "conditions") return [items.join(" vs ")];
-    if (field === "measureIds") return items.map((id) => MEASURE_LABELS[names[id]] ?? names[id] ?? id);
-    return items;
-  }
-  if (value === undefined || value === null || value === "" || value === 0) return [];
-  if (field === "design") {
-    return [value === "within-subjects"
-      ? "Within-subjects, counterbalanced"
-      : "Between-subjects, two groups"];
-  }
-  if (field === "plannedParticipants") return [`${value} participants`];
-  if (field === "sessionMinutes") return [`${value} minutes`];
-  return [String(value)];
+/** A measure's name for people. The stored construct never changes. */
+export function measureLabel(construct: string): string {
+  const text = construct.trim();
+  return MEASURE_LABELS[text.toLowerCase()] ?? upperFirst(text);
 }
 
-const EYEBROW_BY_KIND: Record<string, string> = {
-  "add-rq": "Research question",
-  "choose-template": "Design",
-  "merge-templates": "Design",
-  "set-parameter": "Setting",
-  "set-field": "Setting",
-  "declare-task": "Task",
-  "add-instrument": "Instrument",
-  "reconfigure-instrument": "Instrument",
-  "add-measure": "Measure",
-  "prescribe-statistics": "Analysis",
-  caution: "Caution",
-};
-
-/** The card's eyebrow: a human noun matching the draft rail's sections. A
- *  patch that names its section wins over the move kind. */
-export function moveEyebrow(kind: string, patch?: unknown): string {
-  const part = (patch as { part?: unknown } | undefined)?.part;
-  if (kind === "set-plan" && typeof part === "string") {
-    return PLAN_PART_LABEL[part] ?? "Plan";
-  }
-  const section = (patch as { section?: unknown } | undefined)?.section;
-  if (kind !== "caution" && typeof section === "string" && EYEBROW_BY_SECTION[section]) {
-    return EYEBROW_BY_SECTION[section];
-  }
-  return EYEBROW_BY_KIND[kind] ?? "Setting";
+/** What a study with one condition is called, whichever design its protocol states. */
+export const NO_COMPARISON = "No comparison";
+/** One condition too, but its other measures are related to the main one. */
+export const CORRELATIONAL = "Correlational";
+/** The design whose conditions are the combinations of two things that vary. */
+export const TWO_FACTORS = "Two factors";
+/** What two factors can tell, by its name in the protocol. `split`: the levels of the second are groups of people. */
+export function answerLabel(answer: string, [first, second]: string[][], split: boolean): string {
+  if (answer === "interaction") return split ? "Whether one group changes more" : "Whether one factor changes the other’s effect";
+  if (answer === "all") return "All three alike";
+  const levels = (answer === "first" ? first : second).map((level) => conditionName(level.trim()));
+  return levels.every(Boolean) ? levels.join(" against ") : `The difference the ${answer} factor makes`;
 }
-
-/** Composer prefill for the rail's "Next" button. Drafted for the researcher
- *  to edit; never sent. */
-export function nextStepPrompt(sectionLabel: string): string {
-  return `Propose the ${sectionLabel.toLowerCase()} for this study.`;
-}
+/** The design whose conditions are groups people belong to already. */
+export const EXISTING_GROUPS = "Existing groups";
+/** Its explanation, beside every choice of a design. */
+export const EXISTING_GROUPS_HINT = "Such as novices and experts. Nobody is assigned.";

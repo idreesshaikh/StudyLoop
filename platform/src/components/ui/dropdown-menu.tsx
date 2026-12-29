@@ -1,11 +1,5 @@
 import * as React from "react";
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "@ui-sdk/react/menu";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
 import { cn } from "@/lib/cn";
 import { asChildRender } from "@/components/ui/as-child";
 
@@ -29,6 +23,7 @@ export function DropdownMenuContent({
   ...props
 }: Omit<React.ComponentProps<"div">, "children"> & {
   children?: React.ReactNode;
+  side?: "top" | "bottom";
   align?: "start" | "center" | "end";
   sideOffset?: number;
 }) {
@@ -54,6 +49,8 @@ export function DropdownMenuItem({
   children?: React.ReactNode;
   destructive?: boolean;
   asChild?: boolean;
+  /** Stays in the list, reachable and explained, but does nothing. */
+  disabled?: boolean;
   onSelect?: (event: Event) => unknown;
 }) {
   return (
@@ -66,12 +63,5 @@ export function DropdownMenuItem({
     />
   );
 }
-
-export const DropdownMenuLabel = ({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("type-caption px-2 py-1.5 text-text-muted", className)} {...props} />
-);
 
 export const DropdownMenuSeparator = () => <MenuSeparator className="-mx-1 my-1 h-px bg-border" />;

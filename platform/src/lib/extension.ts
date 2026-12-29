@@ -1,20 +1,53 @@
-/* VS Code pairing URIs use the publisher.name identity from extension/package.json. */
+/* What a participant needs to join from VS Code: the capture extension, a
+ * pairing link that opens it, and a line to paste when the link does nothing. */
 
-/** `publisher.name`, exactly as VS Code resolves it. */
-export const EXTENSION_ID = "idreesrazak.tern";
+/** `publisher.name` from extension/package.json, exactly as VS Code resolves it. */
+const EXTENSION_ID = "idreesrazak.studycode";
 
-/** Human-readable name, for prose that shouldn't hardcode it twice. */
-export const EXTENSION_NAME = "TERN";
+/** The name VS Code shows in its Extensions list (the manifest's displayName). */
+export const EXTENSION_NAME = "StudyCode";
 
-/* TERN is published as a GitHub release artifact (a `.vsix`), never to the
- * VS Code Marketplace. This matters for the pairing flow: a Marketplace
- * extension can be installed on demand by the `vscode://` link itself, and a
- * sideloaded one cannot. A participant without it installed must be sent
- * here first, so the deep link has something to resolve to. */
+/** The command that accepts a pasted connection line. */
+const CONNECT_COMMAND = "StudyCode: Connect to Study";
+
+/* The extension is a `.vsix` on GitHub, not a Marketplace listing, so a
+ * `vscode://` link can't install it on demand: the file has to come first. */
 export const EXTENSION_RELEASES_URL =
-  "https://github.com/idreesshaikh/human-ai-studies-framework/releases/latest";
+  "https://github.com/idreesshaikh/StudyLoop/releases/latest";
 
-/** The deep link that pairs an installed editor with one enrollment token. */
+/** The deep link that pairs an installed editor with one participant link. */
 export function vscodeDeepLink(connectionString: string): string {
   return `vscode://${EXTENSION_ID}/pair?c=${encodeURIComponent(connectionString)}`;
+}
+
+/** A message a participant can follow from start to finish. It never names
+ * their condition. */
+export function invitationText(connectionString: string, singleUse = false): string {
+  return [
+    "You’re invited to take part in a study in Visual Studio Code.",
+    "",
+    `1. Install the ${EXTENSION_NAME} extension. Download the .vsix file from ${EXTENSION_RELEASES_URL}`,
+    "   In VS Code, open the Command Palette (Ctrl+Shift+P, or Cmd+Shift+P on a Mac), choose “Extensions: Install from VSIX…” and pick the file.",
+    "",
+    "2. Open your personal link:",
+    `   ${vscodeDeepLink(connectionString)}`,
+    "",
+    `   If VS Code doesn’t open, open the Command Palette there, choose “${CONNECT_COMMAND}” and paste this line:`,
+    `   ${connectionString}`,
+    "",
+    "VS Code then shows what the study records and asks for your consent. Nothing you do is recorded before you agree.",
+    singleUse
+      ? "The link is only for you and works once, so please don’t share it."
+      : "The link is only for you, so please don’t share it.",
+  ].join("\n");
+}
+
+/** Whether an address reaches nothing but the computer it is opened on. */
+export function onlyOnThisComputer(address: string): boolean {
+  try {
+    const { hostname } = new URL(address);
+    return /^(localhost|.+\.localhost|127(\.\d+){3}|0\.0\.0\.0|\[::1?\])$/.test(hostname);
+  } catch {
+    return false;
+  }
 }

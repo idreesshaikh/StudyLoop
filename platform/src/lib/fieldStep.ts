@@ -1,7 +1,7 @@
 /* The next value of a number field after a stepper press. Pure, so the
  * integrated +/- buttons and the native arrow keys agree on clamping and on
  * decimal steps (0.1 + 0.1 must read 0.2, not 0.20000000000000004). */
-export interface StepBounds {
+interface StepBounds {
   min?: number;
   max?: number;
   step?: number;

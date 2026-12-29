@@ -2,91 +2,45 @@
  * first keeps every project style above them. */
 @layer ui-sdk, theme, base, components, utilities;
 @import "tailwindcss";
-@import "@fontsource-variable/archivo/wght.css";
-@import "@fontsource-variable/spline-sans-mono";
 
 @import "./tokens.css";
+@import "../questionnaire/questionnaire.css" layer(components);
+/* Windows too short to pin bars in: a phone on its side, or 200% zoom and up.
+ * Everything on the page then scrolls together. */
+@custom-variant short (@media (max-height: 30rem));
 @theme inline {
-  --color-bg: var(--bg);
-  --color-ground: var(--ground);
   --color-surface: var(--surface);
   --color-surface-raised: var(--surface-raised);
   --color-well: var(--well);
-  --color-ink: var(--ink);
-  --color-scrim: var(--scrim);
-  --color-paper: var(--paper);
   --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
-  --color-control-edge: var(--control-edge);
-  --color-grid: var(--grid);
+  --color-fill: var(--fill);
+  --color-fill-hover: var(--fill-hover);
   --color-text: var(--text);
   --color-text-muted: var(--text-muted);
   --color-accent: var(--accent);
-  --color-accent-contrast: var(--accent-contrast);
   --color-accent-wash: var(--accent-wash);
-  --color-thread: var(--thread);
-  --color-zone-0: var(--zone-0);
-  --color-zone-1: var(--zone-1);
-  --color-zone-2: var(--zone-2);
-  --color-zone-3: var(--zone-3);
-  --color-zone-4: var(--zone-4);
-  --color-zone-5: var(--zone-5);
-  --color-zone-6: var(--zone-6);
-  --color-zone-7: var(--zone-7);
-  --color-zone-8: var(--zone-8);
-  --color-zone-9: var(--zone-9);
-  --color-zone-10: var(--zone-10);
-  --color-mark: var(--mark);
-  --color-grounded: var(--mark);
-  --color-unsourced: var(--unsourced);
-  --color-superseded: var(--superseded);
   --color-critical: var(--critical);
-  --color-series-1: var(--series-1);
-  --color-series-2: var(--series-2);
-  --color-series-3: var(--series-3);
-  --color-series-4: var(--series-4);
-  --color-series-5: var(--series-5);
-  --color-series-6: var(--series-6);
-  --color-series-7: var(--series-7);
-  --color-series-8: var(--series-8);
-  --color-viz-grid: var(--viz-grid);
-  --color-viz-axis: var(--viz-axis);
-  --color-status-critical: var(--status-critical);
+  --color-critical-wash: var(--critical-wash);
+  --color-positive: var(--positive);
 
   --radius-plate: var(--radius-plate);
   --radius-card: var(--radius-card);
   --radius-control: var(--radius-control);
-  --radius-control-inner: var(--radius-control-inner);
   --radius-input: var(--radius-input);
-  --radius-mark: var(--radius-mark);
   --radius-chip: var(--radius-chip);
-  --radius-dot: var(--radius-dot);
-  --shadow-mark: var(--shadow-mark);
   --shadow-plate: var(--shadow-plate);
-  --shadow-sheet: var(--shadow-sheet);
   --shadow-lifted: var(--shadow-lifted);
 
-  --font-display: var(--font-display);
   --font-mono: var(--font-mono);
   --font-sans: var(--font-sans);
   --container-narrow: var(--measure-narrow);
   --container-reading: var(--measure-reading);
   --container-work: var(--measure-work);
-  --container-wide: var(--measure-wide);
   --container-bubble: var(--measure-bubble);
-  --container-decision: var(--measure-decision);
   --spacing-gutter: var(--space-gutter);
   --spacing-section: var(--space-section);
   --spacing-stack: var(--space-stack);
-  --spacing-tight: var(--space-tight);
-  --duration-instant: var(--motion-instant);
   --duration-fast: var(--motion-fast);
-  --duration-standard: var(--motion-standard);
-  --duration-entrance: var(--motion-entrance);
-  --duration-settle: var(--motion-settle);
-  --ease-out: var(--ease-out);
-  --ease-in-out: var(--ease-in-out);
-  --ease-settle: var(--ease-settle);
 }
 html,
 #root * {
@@ -148,6 +102,30 @@ summary::before {
 details[open] > summary::before {
   transform: rotate(45deg);
 }
+/* Disclosures open and close by height where the browser can size to auto;
+ * elsewhere they snap as before. Reduced motion zeroes the tokens. */
+@supports (block-size: calc-size(auto, size)) {
+  details::details-content {
+    block-size: 0;
+    opacity: 0;
+    overflow-y: clip;
+    overflow-clip-margin: 0.25rem;
+    transition:
+      block-size var(--motion-standard) var(--ease-out),
+      opacity var(--motion-fast) var(--ease-out),
+      content-visibility var(--motion-standard) allow-discrete;
+  }
+  /* Opening shows the content at once (find-in-page, scripts and readers see
+   * it in the same frame) and only the height eases; closing keeps it
+   * visible while it folds away. */
+  details[open]::details-content {
+    block-size: calc-size(auto, size);
+    opacity: 1;
+    transition:
+      block-size var(--motion-standard) var(--ease-out),
+      opacity var(--motion-fast) var(--ease-out);
+  }
+}
 a {
   text-underline-offset: 0.2em;
   text-decoration-thickness: 1px;
@@ -157,6 +135,10 @@ html,
 body,
 #root {
   height: 100%;
+}
+/* The page behind an open dialog is inert, so it doesn't scroll either. */
+:root:has(.dialog-scrim[data-open]) main {
+  overflow: hidden;
 }
 
 html {
@@ -169,29 +151,20 @@ body {
   color: var(--text);
   font-family: var(--font-text);
   font-size: 1rem;
-  line-height: 1.55;
+  line-height: var(--leading-relaxed);
+  letter-spacing: var(--tracking-body);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   caret-color: var(--caret);
 }
-/* Background grid removed — a research tool benefits from a quiet ground. */
-.text-legend-svg {
-  font-family: var(--font-sans);
-  font-size: var(--text-legend);
-  font-weight: 600;
-}
-.tabular,
-.type-quantity {
+.tabular {
   font-variant-numeric: tabular-nums;
-}
-.type-quantity.identifier {
-  font-feature-settings: normal;
 }
 @layer components {
   .type-title {
     font-family: var(--font-display);
     font-size: var(--text-title);
-    font-weight: 640;
+    font-weight: 600;
     line-height: var(--leading-title);
     letter-spacing: var(--tracking-title);
     text-wrap: balance;
@@ -208,6 +181,7 @@ body {
     font-size: var(--text-subhead);
     font-weight: 600;
     line-height: var(--leading-snug);
+    letter-spacing: var(--tracking-subhead);
   }
   .type-body-lg {
     font-family: var(--font-text);
@@ -230,27 +204,12 @@ body {
   .type-control {
     font-family: var(--font-sans);
     font-size: var(--text-label);
-    font-weight: 550;
-    line-height: var(--leading-normal);
-    letter-spacing: var(--tracking-control);
+    font-weight: 500;
+    line-height: var(--leading-snug);
   }
   .type-caption {
     font-family: var(--font-text);
     font-size: var(--text-caption);
-    line-height: var(--leading-normal);
-  }
-  .type-quantity {
-    font-family: var(--font-mono);
-    font-size: var(--text-quantity);
-    font-weight: 500;
-    line-height: var(--leading-normal);
-    font-feature-settings: normal;
-    font-variant-numeric: tabular-nums;
-  }
-  .type-legend {
-    font-family: var(--font-sans);
-    font-size: var(--text-legend);
-    font-weight: 600;
     line-height: var(--leading-normal);
   }
   .type-note {
@@ -259,192 +218,524 @@ body {
     line-height: var(--leading-normal);
     text-wrap: pretty;
   }
-  .header-control {
+  /* A link, or a button that reads as one, inside a sentence. */
+  .link {
+    border-radius: var(--radius-control);
+    color: var(--accent);
+    text-underline-offset: 0.125rem;
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+  .loading {
+    animation: busy-in 0s var(--busy-after) backwards;
+  }
+  /* The one bar at the top of every page, on the page's own column: whatever
+   * leads it starts on the same line as the content below. */
+  .bar {
+    container: bar / inline-size;
+    flex: none;
+    background: var(--bg);
+  }
+  .bar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 1rem;
+    grid-template-rows: var(--toolbar-height);
+    max-width: var(--measure-work);
+    margin-inline: auto;
+    padding-inline: var(--space-gutter);
+  }
+  .bar-name {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.125rem;
+  }
+  .bar-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .bar-tabs {
+    display: flex;
+    align-items: center;
+  }
+  .bar-actions {
+    display: flex;
+    grid-column: 3;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    margin-right: -0.5rem;
+  }
+  /* A place is its name: weight and ink say which one is open. */
+  .bar-tab {
+    display: inline-grid;
+    place-content: center;
+    min-height: 2.25rem;
+    padding-inline: 0.625rem;
+    border-radius: var(--radius-control);
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  /* Room for the semibold label, so choosing a place never moves the rest. */
+  .bar-tab::after {
+    content: attr(data-label) / "";
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+  }
+  .bar-tab:hover {
+    color: var(--text);
+  }
+  .bar-tab[aria-current] {
+    color: var(--text);
+    font-weight: 600;
+  }
+  @container bar (max-width: 44rem) {
+    .bar-row--study {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .bar-row--study .bar-actions {
+      grid-column: 2;
+    }
+    .bar-row--study .bar-tabs {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      margin-left: -0.625rem;
+    }
+  }
+  @container bar (max-width: 30rem) {
+    .bar-row:not(.bar-row--study) {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      column-gap: 0.25rem;
+    }
+    .bar-tab {
+      padding-inline: 0.375rem;
+    }
+    .bar-row--study .bar-tabs {
+      margin-left: -0.375rem;
+    }
+  }
+  .toolbar-control {
     display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    box-sizing: border-box;
-    height: var(--control-height);
-    min-width: var(--control-height);
-    padding-inline: 0.625rem;
-    border: var(--rule-hair) solid var(--border);
+    gap: 0.375rem;
+    height: 2.25rem;
+    min-width: 2.25rem;
+    padding-inline: 0.5rem;
     border-radius: var(--radius-control);
-    background: var(--surface);
     color: var(--text-muted);
-    font-family: var(--font-sans);
-    font-size: var(--text-label);
-    font-weight: 550;
-    line-height: var(--leading-normal);
     white-space: nowrap;
-    transition: background-color var(--motion-fast), color var(--motion-fast),
-      border-color var(--motion-fast);
+    transition: background-color var(--motion-fast), color var(--motion-fast);
   }
-  .header-control:hover {
-    background: var(--zone-9);
+  .toolbar-control:hover,
+  .toolbar-control[aria-expanded="true"] {
+    background: var(--fill);
     color: var(--text);
-    border-color: var(--control-edge);
   }
-  .header-control > svg {
-    width: 1rem;
-    height: 1rem;
+  .toolbar-control > svg {
+    width: 1.125rem;
+    height: 1.125rem;
     flex-shrink: 0;
   }
-  /* minmax(0, 1fr) lets long content shrink inside the workspace. */
+
+  /* A segmented control: a grey track with one raised segment. Where the
+   * browser can anchor a box to the chosen segment, the raised plate glides
+   * between segments; elsewhere the segment carries it itself. */
+  .segmented {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    flex: none;
+    max-width: 100%;
+    align-items: stretch;
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-radius: var(--radius-control);
+    background: var(--track);
+  }
+  .segment {
+    position: relative;
+    display: inline-grid;
+    flex: 1 0 auto;
+    place-content: center;
+    place-items: center;
+    /* With the track's padding, as tall as a field beside it. */
+    min-height: calc(var(--control-height) - 0.375rem);
+    padding-inline: 0.875rem;
+    border-radius: var(--radius-control-inner);
+    color: var(--text-muted);
+    white-space: nowrap;
+    transition: color var(--motion-fast);
+  }
+  /* Room for the semibold label, so choosing a segment never moves the rest. */
+  .segment::after {
+    content: attr(data-label) / "";
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+  }
+  .segment:hover {
+    color: var(--text);
+  }
+  .segment:is([aria-checked="true"], [aria-current="page"]) {
+    background: var(--thumb);
+    box-shadow: var(--shadow-thumb);
+    color: var(--text);
+    font-weight: 600;
+  }
+  @supports (anchor-scope: all) {
+    .segmented {
+      anchor-scope: --segment;
+    }
+    .segmented::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      position-anchor: --segment;
+      inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+      border-radius: var(--radius-control-inner);
+      background: var(--thumb);
+      box-shadow: var(--shadow-thumb);
+      transition: inset var(--motion-standard) var(--ease-out);
+    }
+    .segment:is([aria-checked="true"], [aria-current="page"]) {
+      anchor-name: --segment;
+      background: transparent;
+      box-shadow: none;
+    }
+  }
+  @media (prefers-contrast: more) {
+    .segmented,
+    .segmented::before,
+    .segment:is([aria-checked="true"], [aria-current="page"]) {
+      box-shadow: inset 0 0 0 var(--rule-hair) var(--control-edge);
+    }
+  }
+  @media (forced-colors: active) {
+    .segmented {
+      border: var(--rule-hair) solid ButtonBorder;
+    }
+    .segmented::before {
+      display: none;
+    }
+    .segment:is([aria-checked="true"], [aria-current="page"]),
+    .bar-tab[aria-current] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
+  /* A main view with a side rail. minmax(0, 1fr) lets long content shrink
+   * inside the workspace. */
   .split-rail {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
-  @media (min-width: 64rem) {
-    /* minmax(0, 1fr) lets long content shrink inside the workspace. */
-    .split-rail {
-      grid-template-columns:
-        minmax(0, 1fr)
-        clamp(var(--rail-min), var(--rail-share), var(--rail-max));
-    }
-    .split-rail.rail-folded {
-      grid-template-columns: minmax(0, 1fr) auto;
+  /* Protocol: the conversation, and beside it the plan it makes. Without room
+   * for both, a bar on top switches between them. The query measures the
+   * workspace, not the window. */
+  .chat-host {
+    container: chat / inline-size;
+    height: 100%;
+  }
+  .chat-workspace {
+    height: 100%;
+    max-width: var(--measure-work);
+    margin-inline: auto;
+    padding-inline: var(--space-gutter);
+  }
+  .chat-workspace:has(> .chat-bar) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .chat-bar {
+    padding-block: 0.75rem;
+  }
+  .chat-rail {
+    display: flex;
+    margin-block-end: 1.5rem;
+  }
+  .rail-switch {
+    display: none;
+  }
+  @container chat (max-width: 53.99rem) {
+    [data-showing="chat"] > .chat-rail,
+    [data-showing="beside"] > .chat-main {
+      display: none;
     }
   }
-  @media (min-width: 48rem) {
-    .chat-workspace {
+  @container chat (min-width: 54rem) {
+    .chat-workspace:has(> .chat-rail) {
       grid-template-columns: minmax(0, 1fr) clamp(var(--rail-min), var(--rail-share), var(--rail-max));
+      grid-template-rows: minmax(0, 1fr);
+      gap: 2.5rem;
     }
-    .chat-workspace.rail-folded {
-      grid-template-columns: minmax(0, 1fr) 3rem;
+    .chat-rail {
+      margin-block: 1.5rem;
+    }
+    .rail-switch {
+      display: flex;
+    }
+    .chat-bar {
+      display: none;
+    }
+  }
+  /* Too short to pin anything: the page scrolls as one, and the thread keeps
+   * a readable height of its own (ConversationView, short: variant). */
+  @media (max-height: 30rem) {
+    .chat-workspace {
+      height: auto;
+      align-items: start;
+    }
+  }
+  /* The message box: one rounded field holding the text and Send. It draws the
+   * focus ring for the text inside it. */
+  .composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.25rem;
+    width: 100%;
+    padding: 0.375rem;
+    border: var(--rule-hair) solid var(--control-edge);
+    border-radius: var(--radius-card);
+    background: var(--field);
+    transition: border-color var(--motion-fast) var(--ease-out);
+  }
+  .composer:has(textarea:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -1px;
+  }
+  .composer textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--control-height);
+    padding: 0.5rem 0.25rem 0.5rem 0.625rem;
+    resize: none;
+    overflow-y: auto;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    outline: none;
+  }
+  /* A hint never wraps to a second line the one-line box would hide. */
+  .composer textarea::placeholder {
+    color: var(--text-muted);
+    opacity: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (forced-colors: active) {
+    .composer {
+      border-color: CanvasText;
+    }
+    .composer:has(textarea:focus-visible) {
+      outline-color: Highlight;
     }
   }
 }
-/* Action emphasis. Keep disabled styles here: unlayered rules outrank utilities. */
+/* Button emphasis. One filled blue action per view; everything else is a quiet
+ * grey fill or plain text. Disabled styles live here because unlayered rules
+ * outrank utilities. */
 .control-primary {
-  background-color: var(--accent);
-  border-color: var(--accent);
+  background-color: var(--accent-fill);
   color: var(--accent-contrast);
 }
 .control-primary:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--accent) 88%, var(--ink));
-  border-color: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  background-color: var(--accent-fill-hover);
 }
-.control-primary:disabled,
-.control-ink:disabled,
-.control-primary[aria-disabled="true"],
-.control-ink[aria-disabled="true"] {
-  background-color: var(--well);
-  border-color: var(--border);
-  color: var(--text-muted);
-  box-shadow: none;
-  cursor: not-allowed;
+.control-primary:active:not(:disabled) {
+  background-color: var(--accent-fill-active);
 }
-/* Selection uses a rule and text weight. */
-.control-axis {
-  position: relative;
-  background-color: transparent;
-  border-color: transparent;
+.control-secondary {
+  background-color: var(--fill);
   color: var(--text);
-  font-weight: 600;
 }
-.control-axis::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  height: 62%;
-  width: var(--rule-heavy);
-  transform: translateY(-50%);
-  border-radius: 999px;
-  background: var(--accent);
+.control-secondary:hover:not(:disabled),
+.control-secondary[aria-expanded="true"] {
+  background-color: var(--fill-hover);
 }
-.axis-under::before {
-  left: 18%;
-  right: 18%;
-  top: auto;
-  bottom: 0;
-  width: auto;
-  height: var(--rule-heavy);
-  transform: none;
+.control-secondary:active:not(:disabled) {
+  background-color: var(--fill-strong);
 }
-.control-ink {
-  background-color: var(--ink);
-  border-color: var(--ink);
+.control-quiet {
+  color: var(--accent);
+}
+.control-quiet:hover:not(:disabled),
+.control-quiet[aria-expanded="true"] {
+  background-color: var(--fill);
+}
+.control-quiet:active:not(:disabled) {
+  background-color: var(--fill-hover);
+}
+.control-danger {
+  background-color: var(--critical-wash);
+  color: var(--critical);
+}
+.control-danger:hover:not(:disabled),
+.control-danger:active:not(:disabled) {
+  background-color: var(--critical);
   color: var(--paper);
 }
-.control-ink:hover:not(:disabled) {
-  background-color: var(--zone-1);
-  border-color: var(--zone-1);
+/* What can't be pressed looks the same whatever it is, as in StudyGaze. A busy button keeps its colour. */
+.control-primary:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+  background-color: var(--fill);
+  color: var(--text);
 }
-/* The frame needs 3:1 contrast; its dot encodes the score printed beside it. */
-.mark-framed {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border: var(--rule-hair) solid var(--control-edge);
-  border-radius: var(--radius-mark);
+:is(.control-primary, .control-secondary, .control-danger, .control-quiet):is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+  opacity: 0.45;
 }
-.mark-framed::before {
+:is(.control-primary, .control-secondary, .control-danger, .control-quiet):is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+}
+/* A busy button keeps its words and its width, so nothing beside it moves. If
+ * the work takes longer than a moment, a turning ring takes the words' place. */
+button[aria-busy="true"] {
+  position: relative;
+  cursor: progress;
+  -webkit-text-fill-color: transparent;
+  transition: -webkit-text-fill-color 0s var(--busy-after);
+}
+button[aria-busy="true"] > * {
+  visibility: hidden;
+  transition: visibility 0s var(--busy-after);
+}
+button[aria-busy="true"]::after {
   content: "";
-  display: block;
-  width: calc(5px + var(--mark-scale, 0) * 7px);
-  height: calc(5px + var(--mark-scale, 0) * 7px);
-  border-radius: 999px;
-  background: var(--mark);
-  transition:
-    width var(--motion-entrance) var(--ease-out),
-    height var(--motion-entrance) var(--ease-out);
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border: 0.125rem solid;
+  border-block-start-color: transparent;
+  border-radius: 9999px;
+  animation:
+    busy-in 0s var(--busy-after) backwards,
+    busy-turn 0.8s linear infinite;
 }
-.mark-unsourced {
-  display: inline-block;
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
-  border: 1.5px dashed var(--unsourced);
-  background: transparent;
+@keyframes busy-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes busy-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes busy-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::after {
+    border-block-start-color: currentcolor;
+    animation: busy-pulse 1.6s ease-in-out infinite;
+  }
+}
+@media (prefers-contrast: more) {
+  :is(.control-secondary, .control-danger) {
+    box-shadow: inset 0 0 0 var(--rule-hair) var(--control-edge);
+  }
+}
+@media (forced-colors: active) {
+  :is(.control-primary, .control-secondary, .control-danger, .control-quiet) {
+    border: var(--rule-hair) solid ButtonBorder;
+  }
 }
 .superseded {
   text-decoration: line-through;
   text-decoration-thickness: 1px;
-  text-decoration-color: var(--superseded);
-  color: var(--superseded);
+  text-decoration-color: var(--text-muted);
+  color: var(--text-muted);
 }
+/* What belongs together sits on one soft tile. The tone does the grouping, so
+ * it needs no outline; people who ask for more contrast get one. */
 .sheet {
   background: var(--surface);
-  border: var(--rule-hair) solid var(--border);
   border-radius: var(--radius-plate);
-  box-shadow: var(--shadow-plate);
 }
-:root[data-theme="dark"] .sheet {
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, var(--zone-4) 42%, transparent),
-    var(--shadow-plate);
-}
-.move-card-merged {
-  border-color: transparent;
-  box-shadow: none;
-}
-
-:root[data-theme="dark"] .move-card-merged {
-  box-shadow: none;
-}
-/* A card that arrives (a new recommendation) rises into place once. */
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    translate: 0 0.5rem;
+@media (prefers-contrast: more) {
+  .sheet {
+    box-shadow: inset 0 0 0 var(--rule-hair) var(--border);
   }
 }
-.rise-in {
-  animation: rise-in var(--motion-entrance) var(--ease-out) both;
+.row-over {
+  position: relative;
 }
-.plate-lift {
-  transition:
-    box-shadow var(--motion-standard) var(--ease-settle),
-    border-color var(--motion-fast) var(--ease-out);
+/* A row's secondary action stays quiet until the row is used. Touch screens
+ * have no hover, so there it always shows. */
+@media (hover: hover) and (pointer: fine) {
+  .row-action {
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+  .group:is(:hover, :focus-within) .row-action {
+    opacity: 1;
+  }
+  /* The action takes the place of the row's figures, so both can reach the edge. */
+  .row-over {
+    position: absolute;
+    right: 1rem;
+  }
+  .group:is(:hover, :focus-within) .row-under {
+    opacity: 0;
+  }
 }
-.plate-lift:hover {
-  box-shadow: var(--shadow-plate);
+/* One participant's values, joined: quiet until pointed at. The second line is only for the pointer. */
+.pair line {
+  stroke: var(--series);
+  stroke-opacity: 0.5;
+}
+.pair line + line {
+  stroke: transparent;
+  stroke-width: 10;
+}
+.pair:hover line:first-child {
+  stroke-opacity: 1;
+  stroke-width: 2;
+}
+/* Three dots under a reply that is still being written. */
+@keyframes typing-dot {
+  to {
+    opacity: 1;
+    translate: 0 -0.125rem;
+  }
+}
+.typing-dots {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.typing-dots > span {
+  inline-size: 0.375rem;
+  block-size: 0.375rem;
+  border-radius: 9999px;
+  background: var(--text-muted);
+  opacity: 0.35;
+  animation: typing-dot var(--motion-settle) var(--ease-in-out) infinite alternate;
+}
+.typing-dots > span:nth-child(2) {
+  animation-delay: calc(var(--motion-settle) / 3);
+}
+.typing-dots > span:nth-child(3) {
+  animation-delay: calc(var(--motion-settle) * 2 / 3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing-dots > span {
+    animation: none;
+    opacity: 0.6;
+  }
 }
 @media (pointer: coarse), (max-width: 640px) {
   button, summary, nav a, header a, a.type-control, .checkbox-row, [role="tab"], [role="menuitem"], [role="menuitemradio"], [role="radio"],
@@ -458,7 +749,10 @@ body {
   .checkbox-row {
     align-items: center;
   }
-  .header-control {
+  .dialog-close {
+    margin-block: calc((var(--text-subhead) * var(--leading-snug) - var(--touch-target)) / 2);
+  }
+  .toolbar-control {
     height: var(--touch-target);
     min-width: var(--touch-target);
   }
@@ -471,6 +765,11 @@ body {
   }
 }
 
+/* Headings and regions take focus only so reading starts there; they aren't
+ * controls, so they draw no ring. */
+:is(h1, h2, h3)[tabindex="-1"]:focus {
+  outline: none;
+}
 :where(button, a, [tabindex], input, textarea, select, [role="slider"]):not(
     .focus-ring-owned
   ):focus-visible {
@@ -485,7 +784,7 @@ body {
     padding: 0 var(--control-pad-x);
     border: var(--rule-hair) solid var(--control-edge);
     border-radius: var(--radius-input);
-    background: var(--surface);
+    background: var(--field);
     color: var(--text);
     box-shadow: none;
     transition: border-color var(--motion-fast) var(--ease-out);
@@ -572,15 +871,12 @@ body {
     transition: background-color var(--motion-fast) var(--ease-out);
   }
   .control-step:hover:not(:disabled) {
-    background: var(--zone-9);
+    background: var(--fill);
     color: var(--text);
   }
   .control-step:disabled {
     cursor: not-allowed;
     opacity: 0.45;
-  }
-  .control-step + .control-step {
-    margin-left: 0;
   }
   .field {
     display: flex;
@@ -631,16 +927,6 @@ body {
     min-height: var(--target-min);
     cursor: pointer;
   }
-  .checkbox-row--card {
-    padding: 0.5rem var(--control-pad-x);
-    border: var(--rule-hair) solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--surface);
-    transition: border-color var(--motion-fast) var(--ease-out);
-  }
-  .checkbox-row--card:hover {
-    border-color: var(--control-edge);
-  }
   .checkbox-row:has(:disabled) {
     cursor: not-allowed;
     color: var(--text-muted);
@@ -657,7 +943,7 @@ body {
     margin: 0.0625rem 0 0;
     border: var(--rule) solid var(--control-edge);
     border-radius: var(--radius-mark);
-    background: var(--surface);
+    background: var(--field);
     cursor: inherit;
     transition:
       background-color var(--motion-fast) var(--ease-out),
@@ -675,8 +961,8 @@ body {
   }
   .checkbox:checked,
   .checkbox:indeterminate {
-    background: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-fill);
+    border-color: var(--accent-fill);
   }
   .checkbox:checked::before,
   .checkbox:indeterminate::before {
@@ -707,13 +993,53 @@ body {
     max-height: calc(100dvh - 2rem);
     padding: 0;
     overflow: hidden;
-    border: var(--rule-hair) solid var(--border);
-    border-radius: var(--radius-plate);
+    border-radius: var(--radius-dialog);
     background: var(--surface-raised);
     box-shadow: var(--shadow-lifted);
   }
   .dialog--wide {
-    --dialog-width: 40rem;
+    --dialog-width: 44rem;
+  }
+  /* One size whatever it holds, so choosing or loading something doesn't resize it. */
+  .dialog--form {
+    --dialog-width: 56rem;
+    height: min(52rem, calc(100dvh - 2rem));
+  }
+  /* A long dialog beside the list of its sections, which stays put. */
+  .form-body {
+    display: grid;
+    grid-template-columns: 11.5rem minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+  /* The first heading on the line of the list's first row, and room above one that was jumped to. */
+  .form-body > :last-child {
+    padding-top: 0.5rem;
+  }
+  .form-body h3,
+  #manual-h-rules {
+    scroll-margin-top: 0.75rem;
+  }
+  .form-index {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    margin-left: -0.75rem;
+  }
+  @media (max-width: 52rem) {
+    .form-body {
+      display: block;
+    }
+    .form-index {
+      display: none;
+    }
+    .form-index--choice {
+      position: static;
+      display: flex;
+      margin-bottom: 1.5rem;
+    }
   }
   .dialog-header {
     position: relative;
@@ -725,6 +1051,23 @@ body {
     gap: 1rem;
     padding: var(--dialog-pad) var(--dialog-pad) 1rem;
     background: var(--surface-raised);
+  }
+  /* A small disc to look at, a full-size target to hit. */
+  .dialog-close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--radius-control);
+    color: var(--text-muted);
+    transition: background-color var(--motion-fast), color var(--motion-fast);
+    /* Centred on the title's first line. */
+    margin-block: calc((var(--text-subhead) * var(--leading-snug) - 2rem) / 2);
+  }
+  .dialog-close:hover {
+    background: var(--fill);
+    color: var(--text);
   }
   .dialog-body {
     flex: 1 1 auto;
@@ -742,33 +1085,43 @@ body {
     align-items: center;
     justify-content: flex-end;
     gap: 0.5rem;
-    padding: 1rem var(--dialog-pad);
-    border-top: var(--rule-hair) solid var(--border);
+    /* Room for the two lines of a failed action beside a button. */
+    min-height: 4.25rem;
+    padding: 0.875rem var(--dialog-pad);
     background: var(--surface-raised);
+    box-shadow: 0 -1px 0 transparent;
+    transition: box-shadow var(--motion-fast) var(--ease-out);
   }
+  /* A hairline appears only while content is hidden beyond that edge. */
   .dialog:has(.dialog-body[data-more-above]) .dialog-header {
-    box-shadow: 0 0.5rem 0.5rem -0.5rem var(--scroll-shade);
+    box-shadow: 0 1px 0 var(--border);
   }
   .dialog:has(.dialog-body[data-more-below]) .dialog-footer {
-    box-shadow: 0 -0.5rem 0.5rem -0.5rem var(--scroll-shade);
+    box-shadow: 0 -1px 0 var(--border);
   }
   @media (max-width: 40rem) {
+    /* On a phone a dialog is a sheet that rises from the bottom edge, as tall
+     * as its content and never over the very top of the screen. */
     .dialog {
+      inset: auto 0 0;
       width: 100%;
-      height: 100dvh;
-      max-height: 100dvh;
-      border: 0;
-      border-radius: 0;
-    }
-    .dialog-header,
-    .dialog-footer {
-      padding-inline: 1rem;
-    }
-    .dialog-body {
-      padding-inline: 1rem;
+      margin: 0;
+      max-height: calc(100dvh - 1.5rem);
+      border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
     }
     .dialog-footer {
       padding-bottom: max(1rem, env(safe-area-inset-bottom));
+    }
+  }
+  /* No room to pin the title and the buttons: the whole dialog scrolls. */
+  @media (max-height: 30rem) {
+    .dialog {
+      display: block;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .dialog-body {
+      overflow: visible;
     }
   }
 }
@@ -777,7 +1130,7 @@ body {
   --dash-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E");
 }
 .control:focus-visible:not(.focus-ring-owned),
-.control-group:focus-within {
+.control-group:has(.control-bare:focus) {
   outline: 2px solid var(--focus-ring);
   outline-offset: calc(-1 * var(--rule-hair));
   border-color: var(--focus-ring);
@@ -790,13 +1143,18 @@ body {
     min-height: var(--touch-target);
   }
   .control-group .control-step {
-    min-width: var(--target-min);
-    min-height: var(--target-min);
+    width: var(--touch-target);
+    height: 100%;
+  }
+  /* Below 16px, a phone zooms the page in when a field takes focus. */
+  .control,
+  .control-bare {
+    font-size: max(1rem, 16px);
   }
 }
 @media (forced-colors: active) {
   .control:focus-visible,
-  .control-group:focus-within,
+  .control-group:has(.control-bare:focus),
   .checkbox:focus-visible {
     outline-color: Highlight;
     border-color: Highlight;
@@ -819,8 +1177,7 @@ body {
   .control,
   .control-step,
   .checkbox,
-  .checkbox::before,
-  .checkbox-row--card {
+  .checkbox::before {
     transition: none;
   }
 }
@@ -831,11 +1188,20 @@ body {
  * beat the global focus rule. Every duration is a motion token, so reduced
  * motion collapses them to 0ms. */
 @layer components {
+  /* Painted by its ::before, so the scrim has no size of its own: ui-sdk cancels any press that falls
+   * inside a closing backdrop's box, and the page must take presses the moment a dialog closes. */
   .dialog-scrim {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 0;
+    height: 0;
+    transition: opacity var(--motion-standard) var(--ease-out);
+  }
+  .dialog-scrim::before {
+    content: "";
     position: fixed;
     inset: 0;
     background: var(--scrim);
-    transition: opacity var(--motion-standard) var(--ease-out);
   }
   .dialog-plate {
     position: fixed;
@@ -846,81 +1212,93 @@ body {
     width: min(30rem, calc(100vw - 2rem));
     height: fit-content;
     max-height: calc(100dvh - 2rem);
-    padding: 1.25rem;
-    border: var(--rule-hair) solid var(--border);
-    border-radius: var(--radius-plate);
+    padding: var(--dialog-pad);
+    border-radius: var(--radius-dialog);
     background: var(--surface-raised);
     color: var(--text);
     box-shadow: var(--shadow-lifted);
   }
-  .dialog-plate--drawer {
-    inset: 0 auto 0 0;
-    margin: 0;
-    width: min(14rem, calc(100vw - 3rem));
-    height: 100dvh;
-    max-height: 100dvh;
-    border-width: 0 var(--rule-hair) 0 0;
-    border-radius: 0;
-  }
   :is(.dialog, .dialog-plate) {
     transition:
-      opacity var(--motion-standard) var(--ease-out);
+      opacity var(--motion-standard) var(--ease-out),
+      scale var(--motion-standard) var(--ease-out),
+      translate var(--motion-standard) var(--ease-out);
   }
   :is(.dialog, .dialog-plate):is([data-starting-style], [data-ending-style]) {
     opacity: 0;
+    scale: 0.97;
   }
+  @media (max-width: 40rem) {
+    .dialog:is([data-starting-style], [data-ending-style]) {
+      opacity: 1;
+      scale: none;
+      translate: 0 100%;
+    }
+  }
+  /* On its way out it no longer takes clicks: the page behind is usable at once. */
   :is(.dialog, .dialog-plate, .dialog-scrim)[data-ending-style] {
     transition-duration: var(--motion-fast);
+    pointer-events: none;
   }
   .dialog-scrim:is([data-starting-style], [data-ending-style]) {
     opacity: 0;
+  }
+  /* One dialog in the place of another (ui/dialog.tsx): no fade, so the page never shows between them. */
+  :root[data-dialog-takeover] :is(.dialog, .dialog-scrim) {
+    transition: none;
+  }
+  :root[data-dialog-takeover] :is(.dialog, .dialog-scrim)[data-starting-style] {
+    opacity: 1;
+    scale: none;
+    translate: none;
+  }
+  :root[data-dialog-takeover] :is(.dialog, .dialog-scrim)[data-closed] {
+    visibility: hidden;
   }
 
   /* Menus, select lists and tooltips open from their anchor. */
   .popup-panel {
     max-width: calc(100vw - 1rem);
+    max-height: var(--available-height);
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: var(--rule-hair) solid var(--border);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-plate);
     background: var(--surface-raised);
     color: var(--text);
     box-shadow: var(--shadow-lifted);
     transform-origin: var(--transform-origin);
     transition:
-      opacity var(--motion-fast) var(--ease-out);
-  }
-  :root[data-theme="dark"] .popup-panel {
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, var(--zone-4) 42%, transparent),
-      var(--shadow-lifted);
+      opacity var(--motion-fast) var(--ease-out),
+      scale var(--motion-fast) var(--ease-out);
   }
   .popup-panel:is([data-starting-style], [data-ending-style]) {
     opacity: 0;
+    scale: 0.97;
   }
   .popup-panel[data-ending-style] {
+    pointer-events: none;
     transition-duration: var(--motion-instant);
   }
   .popup-list {
     width: var(--anchor-width);
-    min-width: 14rem;
+    min-width: min(14rem, calc(100vw - 1rem));
     max-height: min(20rem, var(--available-height));
   }
   .popup-item {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    min-height: 2rem;
-    padding: 0.375rem 0.5rem;
+    min-height: 2.125rem;
+    padding: 0.375rem 0.625rem;
     border-radius: var(--radius-control-inner);
     cursor: default;
     user-select: none;
   }
   .popup-item[data-highlighted] {
-    background: var(--zone-9);
+    background: var(--fill);
   }
   .popup-item.text-critical[data-highlighted] {
-    background: color-mix(in srgb, var(--critical) 9%, var(--surface-raised));
+    background: var(--critical-wash);
   }
   .popup-item[data-disabled] {
     opacity: 0.5;
@@ -946,6 +1324,8 @@ body {
 :is(.dialog, .dialog-plate):focus-visible {
   outline: none;
 }
+.bar-tab:focus-visible,
+.segment:focus-visible,
 .popup-item:focus-visible,
 [data-modality="keyboard"] .popup-item[data-highlighted],
 .scroll-region:focus-visible {
@@ -953,8 +1333,72 @@ body {
   outline-offset: -2px;
 }
 @media (forced-colors: active) {
+  :is(.dialog, .dialog-plate, .popup-panel, .sheet) {
+    border: var(--rule-hair) solid CanvasText;
+  }
+  .bar-tab:focus-visible,
+  .segment:focus-visible,
   .popup-item:focus-visible,
   [data-modality="keyboard"] .popup-item[data-highlighted] {
     outline-color: Highlight;
+  }
+}
+
+/* On paper: the section as one continuous light page, without the controls. */
+@media print {
+  :root,
+  body {
+    background: white;
+    color-scheme: light;
+  }
+  html,
+  body,
+  #root,
+  #root :where(div, section, main):not(.sr-only) {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  #root > .relative,
+  #root :where(.split-rail) {
+    display: block !important;
+  }
+  nav,
+  .bar-actions,
+  .composer,
+  .search-field,
+  .dialog-scrim,
+  .dialog-close,
+  .dialog-footer,
+  [aria-haspopup="menu"],
+  button:not([aria-expanded], [aria-current], [aria-pressed], [role="combobox"]) {
+    display: none !important;
+  }
+  .toolbar-control {
+    display: none !important;
+  }
+  .sheet {
+    border: var(--rule-hair) solid var(--border);
+    box-shadow: none;
+  }
+  :is(figure, tr, li, svg) {
+    break-inside: avoid;
+  }
+  :is(h1, h2, h3, h4) {
+    break-after: avoid;
+  }
+  /* A document on top prints instead of the page behind it. */
+  :root:has(.dialog[data-open]) #root {
+    display: none;
+  }
+  .dialog {
+    position: static;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+    box-shadow: none;
+  }
+  .dialog-body {
+    overflow: visible;
   }
 }

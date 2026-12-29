@@ -1,128 +1,143 @@
-import { useEffect, useRef, useState } from "react";
-import { Plus, Upload, X, ExternalLink, Loader2, Trash2 } from "lucide-react";
-import { Field } from "@/components/ui/field";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { PageHeader } from "@/components/shell/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { Notice } from "@/components/ui/notice";
-import { Surface } from "@/components/shell/Surface";
-import { Constellation } from "./Constellation";
-import { studyApi } from "@/lib/studyApi";
-import { cn } from "@/lib/cn";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { ActionError, Loading, Notice } from "@/components/ui/notice";
+import { StableLabel } from "@/components/ui/stable-label";
 import {
-  paperIdentifier,
-  paperAuthorSummary,
-  readableAbstract,
-  paperLookupInput,
-  paperSourceHref,
-} from "@/lib/paperReference";
-import { plainErrorMessage, libraryFreshness } from "@/lib/uiText";
-import { templatesApi } from "@/lib/templatesApi";
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Surface } from "@/components/shell/Surface";
+import { EmptyState } from "@/components/shell/EmptyState";
+import { ItemList } from "@/components/shell/ItemList";
+import { SPLIT, SplitView } from "@/components/shell/SplitView";
+import { PaperPane } from "./PaperPane";
+import { ProtocolLinks } from "./ProtocolLinks";
+import { studyApi, type FoundPaper, type GraphNode, type Paper } from "@/lib/studyApi";
+import { timeLabel } from "@/lib/dates";
+import { announce } from "@/lib/announce";
+import { cn } from "@/lib/cn";
+import { howStudied, matchesLookup, paperAuthorSummary, paperIdentifier, paperLookupInput } from "@/lib/paperReference";
+import { citedPapers, protocolLinkGroups } from "@/lib/protocolTargets";
+import { byRelation, connections, relatedPapers, relationLines, type RelatedPaper } from "@/lib/relatedPapers";
+import { count } from "@/lib/sessionReview";
+import { line } from "@/lib/studySessions";
+import { isMissingProtocolError, plainErrorMessage } from "@/lib/uiText";
 import { useAsync } from "@/lib/useAsync";
-import { hasRole } from "@/lib/capabilities";
-import type { RoleState } from "@/lib/role";
 
-/* Below this many papers the list fits at a glance and needs no filter. */
-const LIST_TOOLS_FROM = 6;
+/** Below this many papers a search only gets in the way. */
+const SEARCH_FROM = 6;
 
-const SORT_OPTIONS = [
-  { value: "recent", label: "Recently added" },
-  { value: "title", label: "Title" },
-  { value: "year", label: "Newest publication" },
-];
-const targetsOf = (text: string) => [
-  ...new Set(
-    text
-      .split(",")
-      .map((target) => target.trim())
-      .filter(Boolean),
-  ),
-];
+/** Papers come from a link, a search, a file, or what the protocol cites. */
+type Adding = "lookup" | "search" | "upload" | "cited";
+type AddState =
+  | { kind: "idle" }
+  | { kind: "busy"; what: Adding }
+  | { kind: "done"; text: string }
+  | { kind: "problem"; what: Adding; text: string };
 
+const BUSY: Record<Adding, string> = { lookup: "Looking up the paper…", search: "Searching published studies…", upload: "Reading the PDF…", cited: "Looking up what the protocol cites…" };
+const NOT_ADDED: Record<Adding, string> = {
+  lookup: "The paper couldn’t be added. Check the link and try again.",
+  search: "The search didn’t work. Try again.",
+  upload: "The PDF couldn’t be added. Check that it opens, then try again.",
+  cited: "Not every paper could be added.",
+};
+
+const titleOf = (paper?: { title?: string }) => paper?.title?.trim() || "Untitled paper";
+
+function matches(paper: Paper | GraphNode | FoundPaper, query: string): boolean {
+  const said = [paper.title, ...(paper.authors ?? []), paper.year, paperIdentifier(paper), "venue" in paper && paper.venue].join(" ").toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => said.includes(word));
+}
+
+/* Literature: the study's papers and the work around them in one list, and the
+ * chosen paper beside it. */
 export function LibraryTab({
   studyId,
-  roleState,
+  active = true,
+  hasProtocol,
 }: {
   studyId: string;
-  roleState: RoleState;
+  /** Whether this section is on screen; it stays mounted while it is not. */
+  active?: boolean;
+  /** Whether the study has an applied protocol to link papers to. */
+  hasProtocol: boolean;
 }) {
   const paperRequest = useAsync(() => studyApi.papers(studyId), [studyId]);
   const graphRequest = useAsync(() => studyApi.papersGraph(studyId), [studyId]);
-  const freshness = useAsync(() => templatesApi.corpusStatus(), []);
-  const papers = paperRequest.data ?? [];
+  const protocolRequest = useAsync(
+    () =>
+      hasProtocol
+        ? studyApi.protocol(studyId).catch((error: unknown) => {
+            if (isMissingProtocolError(error)) return null;
+            throw error;
+          })
+        : Promise.resolve(null),
+    [studyId, hasProtocol],
+  );
   const graph = graphRequest.data;
-  const initialLoading = paperRequest.loading && paperRequest.data === null;
-  const canEdit =
-    roleState.status === "known" && hasRole(roleState.role, "contribute");
-  const [selected, setSelected] = useState<string | null>(null);
-  const [idInput, setIdInput] = useState("");
-  const [inputError, setInputError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("recent");
-  const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
-  const [pending, setPending] = useState<string | null>(null);
+  const papers = useMemo(
+    () => [...(paperRequest.data ?? [])].sort((a, b) => b.addedAt.localeCompare(a.addedAt) || titleOf(a).localeCompare(titleOf(b))),
+    [paperRequest.data],
+  );
+  const related = useMemo(() => (graph ? relatedPapers(graph) : []), [graph]);
+
+  const [scope, setScope] = useState<"study" | "related" | "found">("study");
+  /** What the last search found. It takes the place of the lists until it is closed. */
+  const [found, setFound] = useState<FoundPaper[]>([]);
+  const [chosen, setChosen] = useState<string | null>(null);
+  /** On a phone the list and the paper take turns. */
+  const [reading, setReading] = useState(false);
+  const [lookup, setLookup] = useState("");
+  const [addState, setAddState] = useState<AddState>({ kind: "idle" });
   const [pendingPaper, setPendingPaper] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
   const pdfInput = useRef<HTMLInputElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const paperList = useRef<HTMLDivElement>(null);
-  const inspectRequested = useRef(false);
-  const selectedPaper = papers.find((paper) => paper.paperRef === selected);
-  const selectedNode = graph?.nodes.find((node) => node.paperRef === selected);
-  const linkDraft =
-    (selected ? linkDrafts[selected] : undefined) ??
-    (selectedPaper?.links ?? []).join(", ");
-  const detail = selectedPaper ?? selectedNode;
-  const inStudy = Boolean(selectedPaper || selectedNode?.ingested);
-  const sourceHref = detail ? paperSourceHref(detail) : null;
-  const linksChanged =
-    targetsOf(linkDraft).sort().join(",") !==
-    [...(selectedPaper?.links ?? [])].sort().join(",");
-  const needle = query.trim().toLowerCase();
-  // With the controls hidden, a leftover filter must not hide papers.
-  const filtered = papers.length < LIST_TOOLS_FROM ? papers : papers.filter((paper) =>
-    [
-      paper.title,
-      ...(paper.authors ?? []),
-      paper.year,
-      paperIdentifier(paper),
-      paper.venue,
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(needle),
-  );
-  const visible = [...filtered].sort((a, b) =>
-    sort === "title"
-      ? (a.title || "").localeCompare(b.title || "")
-      : sort === "year"
-        ? (b.year ?? 0) - (a.year ?? 0) ||
-          (a.title || "").localeCompare(b.title || "")
-        : b.addedAt.localeCompare(a.addedAt) ||
-          (a.title || "").localeCompare(b.title || ""),
-  );
+  const page = useRef<HTMLDivElement>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const lookupId = useId();
 
-  useEffect(() => {
-    if (!inspectRequested.current || !detail) return;
-    inspectRequested.current = false;
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView({ block: "nearest" });
-  }, [selected, detail]);
+  const listed: { label: string; headed?: boolean; items: Listed[] }[] =
+    scope === "study" ? [{ label: "Study papers", items: papers }] : scope === "found" ? [{ label: "Found papers", items: found }] : byRelation(related);
+  const opened = chosen ?? listed.flatMap((group) => group.items)[0]?.paperRef;
+  const added = papers.find((paper) => paper.paperRef === opened);
+  const suggested = added ? undefined : [...found, ...related].find((paper) => paper.paperRef === opened);
+  const own = suggested ? undefined : (added ?? papers[0]);
+  const open = own ?? suggested;
+  const protocolState = protocolRequest.data ? "ready" : protocolRequest.error ? "error" : protocolRequest.loading ? "loading" : "none";
+  const linkGroups = protocolLinkGroups(protocolRequest.data);
 
+  /* Back on screen: refresh quietly, keeping what is shown. */
+  const wasActive = useRef(active);
   useEffect(() => {
-    if (
-      pendingPaper &&
-      graph?.edges.some(
-        (edge) => edge.src === pendingPaper || edge.dst === pendingPaper,
-      )
-    )
-      setPendingPaper(null);
+    if (active && !wasActive.current) {
+      paperRequest.reload();
+      graphRequest.reload();
+      protocolRequest.reload();
+    }
+    wasActive.current = active;
+  }, [active, paperRequest.reload, graphRequest.reload, protocolRequest.reload]);
+
+  /* Related work arrives a moment after a paper is added: look again a few
+   * times while the section is on screen. */
+  useEffect(() => {
+    if (pendingPaper && graph?.edges.some((edge) => edge.src === pendingPaper || edge.dst === pendingPaper)) setPendingPaper(null);
   }, [pendingPaper, graph]);
-
   useEffect(() => {
-    if (!pendingPaper) return;
+    if (!pendingPaper || !active) return;
     let timer: number;
     let attempts = 0;
     const poll = () => {
@@ -132,572 +147,365 @@ export function LibraryTab({
     };
     timer = window.setTimeout(poll, 1000);
     return () => window.clearTimeout(timer);
-  }, [pendingPaper, graphRequest.reload]);
+  }, [pendingPaper, active, graphRequest.reload]);
 
-  function select(ref: string) {
-    inspectRequested.current = true;
-    setSelected(ref);
-    setConfirmRemove(false);
-    setActionError(null);
-    if (ref === selected) heading.current?.focus();
+  /** The other list starts at its first paper. */
+  function show(next: typeof scope) {
+    setScope(next);
+    setChosen(null);
+    setJoinError(null);
   }
 
-  async function mutate<T>(
-    label: string,
-    work: () => Promise<T>,
-    success: (result: T) => string,
-  ): Promise<T | null> {
-    if (pending || !canEdit) return null;
-    setPending(label);
-    setActionError(null);
-    setMessage(null);
+  function choose(ref: string) {
+    setJoinError(null);
+    setChosen(ref);
+  }
+
+  /** The papers changed on the server: list them as they are now, then open one. */
+  async function refresh(ref?: string) {
+    const [now, around] = await Promise.all([studyApi.papers(studyId), studyApi.papersGraph(studyId)].map((load) => load.catch(() => null)));
+    if (now) paperRequest.setData(now as Paper[]);
+    else paperRequest.reload();
+    if (around) graphRequest.setData(around as typeof graph);
+    else graphRequest.reload();
+    setChosen(ref ?? null);
+  }
+
+  async function add(what: Adding, send: () => Promise<{ paperRef: string; title?: string; edgesPending?: boolean }>, name?: string) {
+    if (addState.kind === "busy") return;
+    setAddState({ kind: "busy", what });
     try {
-      const result = await work();
-      setMessage(success(result));
-      paperRequest.reload();
-      graphRequest.reload();
-      return result;
+      const result = await send();
+      const title = name ?? titleOf(result);
+      const text = papers.some((paper) => paper.paperRef === result.paperRef)
+        ? `“${title}” is already in this study.`
+        : `Added ${what === "cited" && cited.length > 1 ? count(cited.length, "paper") : `“${title}”`}.`;
+      await refresh(result.paperRef);
+      setScope("study");
+      setReading(true);
+      if (what === "lookup") setLookup("");
+      if (result.edgesPending) setPendingPaper(result.paperRef);
+      setAddState({ kind: "done", text });
     } catch (error) {
-      setActionError(
-        plainErrorMessage(
-          error,
-          "The change could not be saved. Check your connection and try again.",
-        ),
-      );
-      return null;
+      setAddState({ kind: "problem", what, text: plainErrorMessage(error, NOT_ADDED[what]) });
+      if (what === "cited") paperRequest.reload(); // Those before the failure are here.
+    }
+  }
+
+  function addPaper() {
+    if (!lookup.trim()) return;
+    const typed = paperLookupInput(lookup);
+    if ("problem" in typed) return setAddState({ kind: "problem", what: "lookup", text: typed.problem });
+    if ("words" in typed) return void search(typed.words);
+    const existing = papers.find((paper) => matchesLookup(paper, typed));
+    void add("lookup", async () => existing ?? studyApi.ingestPaper(studyId, typed));
+  }
+
+  async function search(words: string) {
+    if (addState.kind === "busy") return;
+    setAddState({ kind: "busy", what: "search" });
+    try {
+      const { library, papers: now } = await studyApi.findPapers(studyId, words);
+      setAddState(now.length ? { kind: "idle" } : { kind: "done", text: library ? "No published study found. Try other words, or paste a link." : "StudyLoop’s library is still empty. Settings says why. A link or a PDF works already." });
+      if (!now.length) return;
+      setFound(now);
+      show("found");
+      setReading(false);
+      announce(`${count(now.length, "paper")} found`);
+    } catch (error) {
+      setAddState({ kind: "problem", what: "search", text: plainErrorMessage(error, NOT_ADDED.search) });
+    }
+  }
+
+  async function join(paper: { paperRef: string; title?: string }) {
+    if (joining) return;
+    setJoining(true);
+    setJoinError(null);
+    try {
+      const result = await studyApi.addPaperFromGraph(studyId, paper.paperRef);
+      await refresh(result.paperRef);
+      if (result.edgesPending) setPendingPaper(result.paperRef);
+      announce(`Added “${titleOf(paper)}” to this study.`);
+    } catch (error) {
+      setJoinError(plainErrorMessage(error, "The paper couldn’t be added. Try again."));
     } finally {
-      setPending(null);
+      setJoining(false);
     }
   }
 
-  async function ingest() {
-    const lookup = paperLookupInput(idInput);
-    if (!lookup) {
-      setInputError(
-        "Paste an arXiv or DOI link, or enter an identifier such as 2507.09089 or 10.1145/1234567.",
-      );
-      return;
-    }
-    setInputError(null);
-    const result = await mutate(
-      "Adding paper…",
-      () => studyApi.ingestPaper(studyId, lookup),
-      (paper) => `Added ${paper.title || "paper"} to this study.`,
-    );
-    if (!result) return;
-    setIdInput("");
-    select(result.paperRef);
-    if (result.edgesPending) setPendingPaper(result.paperRef);
-  }
-
-  async function uploadPdf(file: File) {
-    const result = await mutate(
-      "Uploading PDF…",
-      () => studyApi.uploadPaperPdf(studyId, file),
-      () => "PDF added to this study.",
-    );
-    if (result) select(result.paperRef);
-    if (pdfInput.current) pdfInput.current.value = "";
-  }
-
-  async function removePaper() {
-    if (!selectedPaper) return;
-    const result = await mutate(
-      "Removing paper…",
-      () => studyApi.deletePaper(studyId, selectedPaper.paperRef),
-      () => "Paper and its protocol links removed from this study.",
-    );
-    if (result) {
-      setSelected(null);
-      setConfirmRemove(false);
-      paperList.current?.focus();
+  async function removePaper(paper: Paper) {
+    if (removing) return;
+    const index = papers.indexOf(paper);
+    setRemoving(true);
+    setRemoveError(null);
+    try {
+      await studyApi.deletePaper(studyId, paper.paperRef);
+      await refresh((papers[index + 1] ?? papers[index - 1])?.paperRef);
+      setScope("study");
+      setReading(false);
+      setRemoveOpen(false);
+      announce(`“${titleOf(paper)}” removed from this study.`);
+    } catch (error) {
+      setRemoveError(plainErrorMessage(error, "The paper couldn’t be removed. Try again."));
+    } finally {
+      setRemoving(false);
     }
   }
+
+  /* The papers a template or a chat put in the protocol, once they are here too. */
+  const listedRefs = new Set(papers.map((paper) => paper.paperRef.toLowerCase()));
+  const cited = paperRequest.data ? citedPapers(protocolRequest.data).filter((ref) => !listedRefs.has(ref.toLowerCase())) : [];
+  const one = cited.length === 1;
+  const addCited = () =>
+    void add("cited", async () => {
+      const [first, ...rest] = cited;
+      for (const ref of rest) await studyApi.addPaperFromGraph(studyId, ref);
+      return studyApi.addPaperFromGraph(studyId, first);
+    });
+
+  const adding = addState.kind === "busy" ? addState.what : null;
+  const words = !lookup.trim() || "words" in paperLookupInput(lookup);
+  const stale = scope === "related" ? graphRequest : paperRequest;
 
   return (
-    <Surface measure="work" label="Literature">
-      <header className="flex flex-col gap-2">
-        <h1 className="type-section text-text">Literature</h1>
-        <p className="max-w-reading type-body text-text-muted">
-          Collect the papers behind your study. Read their abstracts, connect
-          them to your protocol and explore related work.
-        </p>
-        {freshness.error ? (
-          <p className="type-note text-text-muted">
-            Library freshness is unavailable.{" "}
-            <button
-              className="text-accent underline"
-              onClick={freshness.reload}
-            >
-              Check again
-            </button>
-          </p>
-        ) : (
-          <p className="type-note text-text-muted" role="status">
-            {libraryFreshness(freshness.data)}
-          </p>
-        )}
-      </header>
-
-      {canEdit && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void ingest();
-          }}
-          className="flex flex-wrap items-start gap-3"
-        >
-          <Field
-            id="evidence-paper-id"
-            label="Paper link or identifier"
-            hint="arXiv and DOI links, or their identifiers."
-            error={inputError}
-            className="min-w-0 flex-1 basis-64"
-          >
-            <Input
-              value={idInput}
-              maxLength={2048}
-              disabled={Boolean(pending)}
-              onChange={(event) => {
-                setIdInput(event.target.value);
-                setInputError(null);
-              }}
-              placeholder="Paste a paper link or identifier"
-            />
-          </Field>
-          <div className="flex flex-wrap items-center gap-2 self-center">
-            <Button
-              type="submit"
-              size="field"
-              disabled={Boolean(pending) || !idInput.trim()}
-            >
-              <Plus aria-hidden /> Add paper
-            </Button>
-            <input
-              ref={pdfInput}
-              type="file"
-              accept="application/pdf"
-              className="sr-only"
-              tabIndex={-1}
-              aria-label="Upload a PDF"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) void uploadPdf(file);
-              }}
-            />
-            <Button
-              type="button"
-              size="field"
-              variant="outline"
-              disabled={Boolean(pending)}
-              onClick={() => pdfInput.current?.click()}
-            >
-              <Upload aria-hidden /> Upload PDF
-            </Button>
-          </div>
-        </form>
-      )}
-      {roleState.status === "known" && !canEdit && (
-        <p className="type-note text-text-muted">
-          Your access is read-only. Study editors can add papers and edit
-          protocol links.
-        </p>
-      )}
-      {pending && (
-        <p
-          role="status"
-          className="flex items-center gap-2 type-note text-text-muted"
-        >
-          <Loader2 className="size-4 animate-spin" aria-hidden />
-          {pending}
-        </p>
-      )}
-      {message && (
-        <Notice kind="note" role="status">
-          {message}
-        </Notice>
-      )}
-      {actionError && <Notice kind="problem">{actionError}</Notice>}
-
-      <div className="grid min-w-0 items-stretch gap-4 lg:grid-cols-[minmax(16rem,2fr)_minmax(0,3fr)]">
-        <section
-          className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-plate border border-border bg-surface lg:h-[var(--library-pane-h)]"
-          aria-labelledby="evidence-papers-heading"
-        >
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border p-4">
-            <h2 id="evidence-papers-heading" className="type-subhead text-text">
-              Study papers
-            </h2>
-            <span className="type-caption text-text-muted">
-              {papers.length} {papers.length === 1 ? "paper" : "papers"}
-            </span>
-          </div>
-          {/* Filtering a handful of papers costs more space than it saves, so
-            * the controls appear once the list needs them, on one row. */}
-          {papers.length >= LIST_TOOLS_FROM && (
-            <div className="flex shrink-0 items-center gap-2 border-b border-border p-3">
-              <Input
-                type="search"
-                aria-label="Filter papers"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Filter papers"
-                className="min-w-0 flex-1"
-              />
-              <Select
-                aria-label="Sort papers"
-                value={sort}
-                onValueChange={setSort}
-                options={SORT_OPTIONS}
-                className="w-auto shrink-0"
-              />
-            </div>
-          )}
-          {paperRequest.error && (
-            <Notice kind="problem" className="m-3">
-              Could not refresh study papers.{" "}
-              <Button variant="subtle" size="sm" onClick={paperRequest.reload}>
-                Try again
-              </Button>
-            </Notice>
-          )}
-          <div
-            ref={paperList}
-            tabIndex={0}
-            role="region"
-            aria-label="Study paper list"
-            className="min-h-0 max-h-80 flex-1 overflow-y-auto overscroll-contain lg:max-h-none"
-          >
-            {initialLoading ? (
-              <p role="status" className="p-4 type-body text-text-muted">
-                Loading study papers…
-              </p>
-            ) : visible.length > 0 ? (
-              <ul aria-label="Study papers" className="divide-y divide-border">
-                {visible.map((paper) => (
-                  <li key={paper.paperRef}>
-                    <button
-                      type="button"
-                      onClick={() => select(paper.paperRef)}
-                      aria-current={
-                        selected === paper.paperRef ? "true" : undefined
-                      }
-                      className={cn(
-                        "flex w-full flex-col gap-1 p-4 text-left transition-colors duration-fast hover:bg-zone-9",
-                        selected === paper.paperRef && "bg-zone-9",
-                      )}
-                    >
-                      <span className="line-clamp-2 min-h-[2lh] type-body font-medium text-text">
-                        {paper.title || "Untitled paper"}
-                      </span>
-                      <span className="w-full truncate type-caption text-text-muted">
-                        {[paperAuthorSummary(paper.authors ?? []), paper.year]
-                          .filter(Boolean)
-                          .join(" · ") || "Bibliographic details unavailable"}
-                      </span>
-                      {paper.links.length > 0 && (
-                        <span className="type-caption text-text-muted">
-                          {paper.links.length} protocol{" "}
-                          {paper.links.length === 1 ? "link" : "links"}
-                        </span>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="flex flex-col gap-2 p-4 type-body text-text-muted">
-                <p>
-                  {paperRequest.error && !paperRequest.data
-                    ? "Study papers are unavailable."
-                    : needle
-                      ? "No study papers match this filter."
-                      : "No papers in this study yet."}
-                </p>
-                {needle ? (
-                  <Button
-                    size="sm"
-                    variant="subtle"
-                    onClick={() => setQuery("")}
-                  >
-                    Clear filter
-                  </Button>
-                ) : (
-                  !paperRequest.error && (
-                    <p className="type-note">
-                      {canEdit
-                        ? "Add a paper above, or accept a recommendation in Setup."
-                        : "Papers added to this study will appear here."}
-                    </p>
-                  )
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-
-        <aside
-          aria-label="Paper details"
-          className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-plate border border-border bg-surface lg:h-[var(--library-pane-h)]"
-        >
-          {detail ? (
+    <Surface label="Literature">
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          addPaper();
+        }}
+        className={cn("flex flex-col gap-1", reading && "max-md:hidden")}
+      >
+        <PageHeader
+          title="Literature"
+          actions={
             <>
-              <div
-                tabIndex={0}
-                role="region"
-                aria-label="Paper reader content"
-                className="min-h-0 max-h-[var(--library-pane-h)] flex-1 overflow-y-auto overscroll-contain p-4 lg:max-h-none"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <h2
-                    ref={heading}
-                    tabIndex={-1}
-                    className="type-subhead break-words text-text"
-                  >
-                    {detail.title || "Untitled paper"}
-                  </h2>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Close paper details"
-                    onClick={() => {
-                      setSelected(null);
-                      paperList.current?.focus();
-                    }}
-                  >
-                    <X aria-hidden />
-                  </Button>
-                </div>
-                <p className="mt-2 type-note text-text-muted">
-                  {[
-                    paperAuthorSummary(detail.authors ?? []),
-                    detail.year,
-                    selectedPaper?.venue,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "Bibliographic details unavailable"}
-                </p>
-                {(detail.authors?.length ?? 0) > 1 && (
-                  <details className="mt-1 type-note text-text-muted">
-                    <summary className="w-fit cursor-pointer text-accent underline underline-offset-4">
-                      View all {detail.authors!.length} authors
-                    </summary>
-                    <p className="mt-2 break-words">
-                      {detail.authors!.join(", ")}
-                    </p>
-                  </details>
-                )}
-                <p className="mt-1 type-caption text-text-muted">
-                  {paperIdentifier(
-                    selectedPaper ?? { paperRef: detail.paperRef },
-                  ) ??
-                    (selectedPaper?.hasFullText
-                      ? "Uploaded PDF"
-                      : "Library paper")}
-                  {detail.citationCount != null
-                    ? ` · ${detail.citationCount} citations`
-                    : ""}
-                </p>
-                {sourceHref && (
-                  <a
-                    href={sourceHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-3 inline-flex items-center gap-1 type-control text-accent underline underline-offset-4"
-                  >
-                    <ExternalLink className="size-4" aria-hidden /> Open source
-                  </a>
-                )}
-                <div className="mt-4 border-t border-border pt-4">
-                  <h3
-                    id="evidence-abstract-heading"
-                    className="type-label text-text"
-                  >
-                    Abstract
-                  </h3>
-                  <div className="mt-2">
-                    <p className="max-w-reading whitespace-pre-line break-words type-body text-text-muted">
-                      {detail.abstract
-                        ? readableAbstract(detail.abstract)
-                        : "The source has not supplied an abstract for this paper."}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              {!inStudy && (
-                <div className="flex shrink-0 flex-col items-start gap-2 border-t border-border p-4">
-                  <p className="type-note text-text-muted">
-                    Related paper. It is not yet part of this study.
-                  </p>
-                  {canEdit && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={Boolean(pending)}
-                      onClick={() =>
-                        void mutate(
-                          "Adding related paper…",
-                          () =>
-                            studyApi.addPaperFromGraph(
-                              studyId,
-                              detail.paperRef,
-                            ),
-                          () => "Related paper added to this study.",
-                        )
-                      }
-                    >
-                      <Plus aria-hidden /> Add to study
-                    </Button>
-                  )}
-                </div>
-              )}
-              {selectedPaper && (
-                <div className="flex shrink-0 flex-col gap-3 border-t border-border p-4">
-                  {canEdit ? (
-                    <>
-                      <Field
-                        id="protocol-links"
-                        label="Protocol links"
-                        hint="Separate protocol identifiers with commas. For example: RQ-1, RQ-2."
-                      >
-                        <Input
-                          value={linkDraft}
-                          disabled={Boolean(pending)}
-                          onChange={(event) =>
-                            setLinkDrafts((drafts) => ({
-                              ...drafts,
-                              [selectedPaper.paperRef]: event.target.value,
-                            }))
-                          }
-                          placeholder="e.g. RQ-1"
-                        />
-                      </Field>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={Boolean(pending) || !linksChanged}
-                          onClick={() =>
-                            void mutate(
-                              "Saving protocol links…",
-                              () =>
-                                studyApi.setPaperLinks(
-                                  studyId,
-                                  selectedPaper.paperRef,
-                                  targetsOf(linkDraft),
-                                ),
-                              (result) => {
-                                setLinkDrafts((drafts) => ({
-                                  ...drafts,
-                                  [selectedPaper.paperRef]:
-                                    result.links.join(", "),
-                                }));
-                                return "Protocol links saved.";
-                              },
-                            )
-                          }
-                        >
-                          Save links
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="subtle"
-                          disabled={Boolean(pending)}
-                          onClick={() => setConfirmRemove(true)}
-                        >
-                          <Trash2 aria-hidden /> Remove paper
-                        </Button>
-                      </div>
-                      {confirmRemove && (
-                        <div className="flex flex-col gap-2 rounded-control border border-border p-3">
-                          <p className="type-note text-text">
-                            Remove this paper and its protocol links from the
-                            study?
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              disabled={Boolean(pending)}
-                              onClick={() => void removePaper()}
-                            >
-                              Remove from study
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={Boolean(pending)}
-                              onClick={() => setConfirmRemove(false)}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <h3 className="type-label text-text">Protocol links</h3>
-                      <p className="type-note text-text-muted">
-                        {selectedPaper.links.join(", ") ||
-                          "No protocol links yet."}
-                      </p>
-                    </>
-                  )}
-                </div>
-              )}
+              <input
+                ref={pdfInput}
+                type="file"
+                accept="application/pdf"
+                className="sr-only"
+                tabIndex={-1}
+                aria-label="Upload a PDF"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void add("upload", () => studyApi.uploadPaperPdf(studyId, file), file.name);
+                  event.target.value = "";
+                }}
+              />
+              <Input
+                aria-label="Search words, link, DOI or arXiv ID"
+                value={lookup}
+                maxLength={2048}
+                readOnly={Boolean(adding)}
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={(addState.kind === "problem" && addState.what === "lookup") || undefined}
+                aria-describedby={lookupId}
+                onChange={(event) => {
+                  setLookup(event.target.value);
+                  setAddState({ kind: "idle" });
+                }}
+                placeholder="Search words, link, DOI or arXiv ID"
+                className="w-full sm:w-80"
+              />
+              <Button type="button" variant="secondary" busy={adding === "upload"} onClick={() => !adding && pdfInput.current?.click()}>
+                Upload PDF
+              </Button>
+              {/* Beside a paper that can join the study, that is the next step. */}
+              <Button type="submit" variant={suggested ? "secondary" : "default"} busy={adding === "lookup" || adding === "search"} aria-disabled={(!lookup.trim() && !adding) || undefined}>
+                <StableLabel widest="Add paper">{words ? "Search" : "Add paper"}</StableLabel>
+              </Button>
             </>
-          ) : (
-            <div className="flex flex-1 flex-col justify-center gap-2 p-4">
-              <h2 className="type-subhead text-text">
-                Read and connect a paper
-              </h2>
-              <p className="type-body text-text-muted">
-                Select a study paper to read its abstract and protocol links.
-                Select a related paper in the map to inspect it before adding
-                it.
-              </p>
-            </div>
+          }
+        />
+        {/* One line kept free, so a message never moves the papers below. */}
+        <p
+          id={lookupId}
+          role={addState.kind === "problem" ? "alert" : "status"}
+          className={cn("min-h-[1lh] type-body sm:text-right", addState.kind === "problem" ? "text-critical" : "text-text-muted")}
+        >
+          {addState.kind === "busy" ? BUSY[addState.what] : addState.kind !== "idle" && addState.text}
+          {cited.length > 0 && (addState.kind === "idle" || (addState.kind === "problem" && addState.what === "cited")) && (
+            <>
+              {addState.kind === "idle" && `The protocol cites ${count(cited.length, "paper")} that ${one ? "isn’t" : "aren’t"} here.`}{" "}
+              <button type="button" className="link" onClick={addCited}>
+                {addState.kind === "idle" ? `Add ${one ? "it" : "them"}` : "Try again"}
+              </button>
+            </>
           )}
-        </aside>
+        </p>
+      </form>
+
+      <div ref={page} className="contents">
+        {!paperRequest.data ? (
+          paperRequest.error ? (
+            <Notice kind="problem" onRetry={paperRequest.reload}>
+              This study’s papers couldn’t be loaded. {paperRequest.error}
+            </Notice>
+          ) : (
+            /* The list's own frame, so the page doesn't jump when the papers arrive. */
+            <div className={SPLIT}>
+              <Loading className="px-5 py-4">Loading papers…</Loading>
+            </div>
+          )
+        ) : !open ? (
+          <div className="sheet grid md:h-[var(--split-h)]">
+            <EmptyState
+              className="justify-center"
+              title="No papers yet"
+              headingLevel={3}
+              line="Search published studies by words, paste a paper’s link, or upload its PDF. Related work appears once a paper is here."
+            />
+          </div>
+        ) : (
+          <SplitView
+            listName="Papers"
+            reading={reading}
+            onBack={() => setReading(false)}
+            list={
+              <>
+                <div className="flex shrink-0 flex-col gap-3 px-4 pt-4">
+                  {scope === "found" ? (
+                    /* As high as the control it stands for, so the list stays where it is. */
+                    <div className="flex h-9 items-center justify-between gap-3">
+                      {/* Its licence asks to be named where its data is shown. */}
+                      <p className="min-w-0 type-note text-text-muted">
+                        {count(found.length, "paper")} from{" "}
+                        <a className="link" href="https://www.semanticscholar.org" target="_blank" rel="noreferrer">Semantic Scholar</a>
+                      </p>
+                      <Button type="button" variant="plain" size="sm" className="-mr-3" aria-label="Close the search" onClick={() => show("study")}>
+                        Close
+                      </Button>
+                    </div>
+                  ) : (
+                    <SegmentedControl
+                      aria-label="Papers"
+                      value={scope}
+                      onChange={show}
+                      options={[
+                        { value: "study", label: `In study (${papers.length})` },
+                        { value: "related", label: `Related (${related.length})` },
+                      ]}
+                      className="grid grid-cols-2"
+                    />
+                  )}
+                  {stale.error && (
+                    <Notice kind="offline" onRetry={stale.reload}>
+                      The papers couldn’t be refreshed.{stale.updatedAt ? ` Last updated ${timeLabel(stale.updatedAt)}.` : ""}
+                    </Notice>
+                  )}
+                </div>
+                <ItemList<Listed>
+                  key={scope}
+                  groups={listed}
+                  noun="paper"
+                  keyOf={(paper) => paper.paperRef}
+                  matches={matches}
+                  searchable={scope !== "found" && papers.length + related.length >= SEARCH_FROM}
+                  selected={open.paperRef}
+                  onSelect={(paper) => {
+                    choose(paper.paperRef);
+                    setReading(true);
+                  }}
+                  onFound={(paper) => choose(paper.paperRef)}
+                  none={pendingPaper || graphRequest.loading ? "Finding related papers…" : "No related papers found."}
+                >
+                  {(paper) => <PaperRow paper={paper} here={scope === "found" && listedRefs.has(paper.paperRef.toLowerCase())} />}
+                </ItemList>
+              </>
+            }
+          >
+            <PaperPane
+              key={open.paperRef}
+              paper={open}
+              relations={suggested && ("relations" in suggested ? relationLines(suggested) : [howStudied(suggested)].filter(Boolean))}
+              footer={suggested ? (
+                <>
+                  <ActionError>{joinError}</ActionError>
+                  <Button size="sm" busy={joining} onClick={() => void join(suggested)}>Add to study</Button>
+                </>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setRemoveError(null);
+                    setRemoveOpen(true);
+                  }}
+                >
+                  Remove paper
+                </Button>
+              )}
+            >
+              {own && (
+                <div className="mt-6 empty:hidden">
+                  <ProtocolLinks
+                    studyId={studyId}
+                    paper={own}
+                    groups={linkGroups}
+                    protocol={protocolState}
+                    onSaved={(links) =>
+                      paperRequest.setData((current) => current?.map((paper) => (paper.paperRef === own.paperRef ? { ...paper, links } : paper)) ?? null)
+                    }
+                    onRetryProtocol={protocolRequest.reload}
+                  />
+                </div>
+              )}
+            </PaperPane>
+          </SplitView>
+        )}
       </div>
 
-      <section
-        className="min-w-0 rounded-plate border border-border bg-surface p-4"
-        aria-labelledby="evidence-map-heading"
-      >
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h2 id="evidence-map-heading" className="type-subhead text-text">
-              Literature map
-            </h2>
-            <p className="mt-1 type-note text-text-muted">
-              Explore references, later citations and similar work. Selecting a
-              paper opens its details above.
-            </p>
-          </div>
-          {pendingPaper && (
-            <p role="status" className="type-note text-text-muted">
-              Finding related literature…
-            </p>
-          )}
-        </div>
-        {graphRequest.error && (
-          <Notice kind="problem">
-            Could not refresh the literature map.{" "}
-            <Button variant="subtle" size="sm" onClick={graphRequest.reload}>
-              Try again
+      <Dialog open={removeOpen} onOpenChange={(next) => !removing && setRemoveOpen(next)}>
+        <DialogContent
+          initialFocus={keepRef}
+          /* The paper and its button are gone: carry on from the next paper. */
+          fallbackFocus={() => page.current?.querySelector<HTMLElement>("[aria-current]") ?? null}
+        >
+          <DialogHeader>
+            <DialogTitle>Remove this paper?</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <DialogDescription>
+              “<bdi>{titleOf(open)}</bdi>” and its protocol links will be removed from this study. You can add it again
+              later.
+            </DialogDescription>
+          </DialogBody>
+          <DialogFooter error={removeError}>
+            <Button ref={keepRef} variant="secondary" onClick={() => !removing && setRemoveOpen(false)}>
+              Cancel
             </Button>
-          </Notice>
-        )}
-        {graphRequest.loading && !graph ? (
-          <p role="status" className="py-4 type-body text-text-muted">
-            Loading the literature map…
-          </p>
-        ) : graph ? (
-          <Constellation graph={graph} selected={selected} onSelect={select} />
-        ) : null}
-      </section>
+            <Button variant="danger" busy={removing} onClick={() => own && void removePaper(own)}>
+              Remove from study
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Surface>
+  );
+}
+
+type Listed = Paper | RelatedPaper | FoundPaper;
+
+function PaperRow({ paper, here }: { paper: Listed; /** A search found what the study has already. */ here: boolean }) {
+  const own = "addedAt" in paper ? paper : undefined;
+  const tie = here ? "In this study"
+    : "addedAt" in paper ? paper.links.length > 0 && count(paper.links.length, "protocol link")
+    : "relations" in paper ? connections(paper) > 1 && `Connected to ${connections(paper)} of your papers`
+    : howStudied(paper);
+  return (
+    <>
+      <span dir="auto" className="line-clamp-3 type-body font-medium text-text">{titleOf(paper)}</span>
+      <span className="block truncate type-caption text-text-muted">
+        {line(
+          paperAuthorSummary(paper.authors),
+          paper.year ? String(paper.year) : undefined,
+          !own && paper.citationCount != null && count(paper.citationCount, "citation"),
+        ) || (own?.hasFullText ? "Uploaded PDF" : "No author or year recorded")}
+      </span>
+      {tie && <span className="block truncate type-caption text-text-muted">{tie}</span>}
+    </>
   );
 }

@@ -1,35 +1,18 @@
-/* The study workspace's tab ids, and the names people actually use for them.
- * The ids are stable (deep links, the tour); the aliases let `?tab=run` work
- * because the tab is labelled Run. */
-export type StudyTab = "conversation" | "library" | "data" | "planning" | "enrollment";
+/* A study's pages, in order. One word names each: on its tab, in the address and in the code. */
+export const STUDY_TABS = { protocol: "Protocol", literature: "Literature", plan: "Plan", run: "Run", data: "Data" } as const;
+export type StudyTab = keyof typeof STUDY_TABS;
 
-export const STUDY_TAB_IDS: StudyTab[] = [
-  "conversation",
-  "library",
-  "planning",
-  "enrollment",
-  "data",
-];
-
-const ALIASES: Record<string, StudyTab> = {
-  setup: "conversation",
-  evidence: "library",
-  literature: "library",
-  plan: "planning",
-  run: "enrollment",
-};
+/** What links made before 12-25 call them. */
+const FORMER = new Map<string | null, StudyTab>([
+  ["evidence", "literature"],
+  ["library", "literature"],
+  ["planning", "plan"],
+  ["enrollment", "run"],
+]);
 
 export function resolveStudyTab(param: string | null): StudyTab {
-  if (!param) return "conversation";
-  if ((STUDY_TAB_IDS as string[]).includes(param)) return param as StudyTab;
-  return ALIASES[param] ?? "conversation";
+  return param && Object.hasOwn(STUDY_TABS, param) ? (param as StudyTab) : (FORMER.get(param) ?? "protocol");
 }
 
-/** The labels people see on the tabs (StudyHome), reused in the page title. */
-export const STUDY_TAB_LABELS: Record<StudyTab, string> = {
-  conversation: "Setup",
-  library: "Literature",
-  planning: "Plan",
-  enrollment: "Run",
-  data: "Data",
-};
+/** A link that opens the protocol form on one of its fields. */
+export const editProtocol = (field: string) => ({ search: `?tab=protocol&edit=${field}` });

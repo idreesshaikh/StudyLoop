@@ -1,42 +1,60 @@
-import { captureTokenLabel, eventTypeLabel, producerStateLabel } from "@/lib/uiText";
-import type { EvidenceCandidate } from "@/lib/evidenceApi";
+import { Checkbox } from "@/components/ui/checkbox";
+import type { EvidenceCandidate, EvidenceSource } from "@/lib/evidenceApi";
+import { recipeLabel } from "@/lib/recipeLabels";
+import { captureTokenLabel } from "@/lib/uiText";
+import { Section } from "./Section";
 
-export function EvidenceDetails({ candidate }: { candidate: EvidenceCandidate }) {
+/** A source the researcher has to judge: someone reviewed it and it may apply. */
+const judged = (source: EvidenceSource) =>
+  source.review.status === "reviewed" && source.kind !== "reported-method-use" && ["compatible", "conditional"].includes(source.applicability.status);
+
+/** What a method rests on and what it needs. `onConfirm` offers the sources to check. */
+export function EvidenceDetails({ candidate, confirmed = [], onConfirm }: {
+  candidate: EvidenceCandidate;
+  confirmed?: string[];
+  onConfirm?: (sourceId: string, fits: boolean) => void;
+}) {
+  const { study, sources } = candidate;
+  const recorder = (measureId: string) => study.captureRequirements.find((need) => need.measureId === measureId)?.producer;
   return (
-    <div className="mt-3 space-y-4 break-words type-caption text-text-muted">
-      {[...candidate.reasons, ...candidate.constraints, ...candidate.missingFacts].length > 0 && (
-        <ul className="list-disc space-y-1 pl-4">
-          {[...candidate.reasons, ...candidate.constraints, ...candidate.missingFacts].map((text, i) => <li key={`${i}-${text}`}>{text}</li>)}
-        </ul>
-      )}
-      <p>Source population: {candidate.study.population ?? "Unknown"}. Tasks: {candidate.study.tasks?.join("; ") || "Unknown"}. Constructs: {candidate.study.constructs.join(", ") || "Unknown"}.</p>
-      {candidate.sources.map(source => (
-        <section key={source.id} className="space-y-1">
-          <p className="font-medium text-text">{source.publication.title}</p>
-          <p>{source.claimType === "reported-fact" ? "Reported finding" : source.claimType === "interpretation" ? "Reviewer interpretation" : source.claimType === "recommendation" ? "Recommendation" : "Claim type unknown"} · {source.kind.replaceAll("-", " ")}</p>
-          <p>Evidence quality: {source.evidenceQuality ?? "unknown"} · {source.review.status}{source.review.reviewers.length > 0 ? ` by ${source.review.reviewers.join(", ")}` : ""}</p>
-          {source.review.notes && <p>{source.review.notes}</p>}
-          <p>{source.claim}</p>
-          <blockquote className="whitespace-pre-wrap pl-3">“{source.passage.text}”</blockquote>
-          <p>{source.passage.location} · version {source.publication.version ?? "unspecified"}</p>
-          {/^(https?:\/\/)/i.test(source.publication.source) ? (
-            <a href={source.publication.source} target="_blank" rel="noopener noreferrer" className="text-accent underline">Open source</a>
-          ) : <p className="break-all">{source.publication.source}</p>}
-          <p>Applies to: {source.applicability.context}</p>
-        </section>
-      ))}
-      <section className="space-y-1">
-        <h4 className="font-medium text-text">Measurement requirements</h4>
-        {candidate.study.measures.map(measure => (
-          <p key={measure.id}>{captureTokenLabel(measure.id)}: {measure.instrument ?? "instrument unknown"} → {measure.datasetFields?.join(", ") || "dataset fields unknown"} → {measure.analysisRecipe ?? "analysis not specified"}</p>
-        ))}
-        {candidate.study.captureRequirements.map((capture, i) => (
-          <p key={i}>{capture.producer ? captureTokenLabel(capture.producer) : "Unknown capture source"}: {producerStateLabel(capture.availability)} · {capture.eventTypes?.map(eventTypeLabel).join(", ") || "events unspecified"}</p>
-        ))}
-        <p>These are requirements, not a claim that capture is configured or data exists.</p>
-      </section>
-      <p>Analysis assumptions: {candidate.study.analysisAssumptions?.join("; ") || "Unknown"}.</p>
-      <p>Limitations: {candidate.study.limitations?.join("; ") || "Unknown"}.</p>
-    </div>
+    <>
+      <Section id={`${candidate.id}-sources`} heading="Sources">
+        {sources.map((source) => {
+          const { title, source: address } = source.publication;
+          return (
+            <div key={source.id} className="flex flex-col gap-1.5 [overflow-wrap:anywhere]">
+              <p className="type-body text-text">{source.claim}</p>
+              <blockquote className="type-body text-text-muted">“{source.passage.text}”</blockquote>
+              <p className="type-note text-text-muted">
+                {/^https?:/i.test(address) ? <a href={address} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">{title}</a> : title}, {source.passage.location}
+              </p>
+              {source.review.status !== "reviewed" && <p className="type-note text-text-muted">Nobody has reviewed this yet.</p>}
+              {onConfirm && judged(source) && (
+                <Checkbox
+                  label="This fits my study"
+                  description={source.applicability.context}
+                  checked={confirmed.includes(source.id)}
+                  onChange={(event) => onConfirm(source.id, event.target.checked)}
+                />
+              )}
+            </div>
+          );
+        })}
+      </Section>
+      <Section
+        id={`${candidate.id}-needs`}
+        heading="What it measures"
+        items={study.measures.map((measure) => ({
+          label: measure.definition ?? captureTokenLabel(measure.id),
+          text: captureTokenLabel(recorder(measure.id) ?? measure.instrument ?? "Not stated"),
+          detail: measure.analysisRecipe ? recipeLabel(measure.analysisRecipe) : undefined,
+        }))}
+      />
+      <Section
+        id={`${candidate.id}-limits`}
+        heading="Limits"
+        items={[...(study.limitations ?? []), ...(study.analysisAssumptions ?? [])].map((text) => ({ text }))}
+      />
+    </>
   );
 }

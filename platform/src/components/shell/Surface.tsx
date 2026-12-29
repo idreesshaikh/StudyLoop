@@ -1,32 +1,16 @@
 import type { ReactNode } from "react";
-import { surfaceClasses, type Measure } from "@/lib/layout";
-import { cn } from "@/lib/cn";
 
-/* Separate clipping, keyboard-accessible scrolling, and the measured content column. */
-export function Surface({
-  measure,
-  label,
-  className,
-  bodyClassName,
-  children,
-}: {
-  measure: Measure;
-  label: string;
-  className?: string;
-  bodyClassName?: string;
-  children: ReactNode;
-}) {
-  const c = surfaceClasses(measure);
+/* A page: one scroller the keyboard can reach, with the content centred in it. In a short window
+ * the page scrolls as one instead. `relative` keeps visually hidden nodes inside the scroller. */
+export function Surface({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className={cn(c.root, className)}>
-      <div
-        className={cn(c.body, bodyClassName)}
-        tabIndex={0}
-        role="region"
-        aria-label={label}
-      >
-        <div className={c.column}>{children}</div>
-      </div>
+    <div
+      className="relative h-full min-h-0 overflow-auto overscroll-contain short:h-auto short:overflow-visible"
+      tabIndex={0}
+      role="region"
+      aria-label={label}
+    >
+      <div className="mx-auto flex w-full max-w-work flex-col gap-section p-gutter">{children}</div>
     </div>
   );
 }

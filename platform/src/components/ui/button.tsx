@@ -1,70 +1,70 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
+import { announceWait } from "@/lib/announce";
 import { cn } from "@/lib/cn";
 
-/* Shared button variants and disabled states, using the design tokens. */
+/* Shared buttons. One filled blue action per view (`default`); the choices
+ * beside it are `secondary` (grey fill), `plain` (blue text) or `ghost`
+ * (neutral text, for icons and toolbars). Colour and disabled states live in
+ * index.css under "Button emphasis". */
 const buttonVariants = cva(
-  "type-control inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control px-4 text-center transition-[background-color,border-color,color,box-shadow,transform] duration-fast disabled:pointer-events-none disabled:border-border disabled:bg-well disabled:text-text-muted disabled:shadow-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "type-control inline-flex shrink-0 items-center justify-center gap-1.5 rounded-control text-center transition-[background-color,color] duration-fast disabled:cursor-not-allowed [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "plate-lift control-primary border shadow-mark",
-        outline:
-          "plate-lift border border-control-edge bg-surface text-text shadow-mark hover:bg-zone-9",
+        default: "control-primary",
+        secondary: "control-secondary",
+        plain: "control-quiet",
         ghost:
-          "border border-transparent text-text-muted hover:bg-zone-9 hover:text-text",
-        subtle:
-          "plate-lift border border-border bg-zone-9 text-text shadow-mark hover:border-control-edge",
-        ink: "plate-lift control-ink border shadow-mark",
-        /* A destructive commit. It stays UNFILLED at rest, because the one
-         * fill on a screen means "the helpful next step" and deleting never
-         * is; it fills critical only under the pointer, once the researcher
-         * has already typed the confirmation. Reached for wherever an action
-         * removes something a colleague could be relying on. */
-        danger:
-          "plate-lift border border-critical bg-surface text-critical shadow-mark hover:bg-critical hover:text-paper",
+          "text-text-muted hover:bg-fill hover:text-text active:bg-fill-hover aria-expanded:bg-fill aria-expanded:text-text disabled:bg-transparent disabled:text-text-muted",
+        /* A destructive commit: tinted at rest, filled only under the pointer,
+         * because a solid red button would read as the suggested next step. */
+        danger: "control-danger",
       },
       size: {
-        /* 44px is the comfortable touch target (WCAG 2.5.5, AAA); a control
-         * someone reaches for by pointer earns the full size. `sm` is the one
-         * compact escape hatch for dense inline rows (table actions, the
-         * compose bar) and still clears the 24px AA floor with room. */
-        default: "h-11",
-        sm: "h-9 px-3",
-        /* Beside a field in one row: the same 40px as the field. */
-        field: "h-[var(--control-height)] px-4",
-        icon: "size-11 px-0",
-        /* A quiet icon button inside a dense row: 28px (44px on coarse
-         * pointers via the global target rule). */
-        "icon-sm": "size-7 px-0",
+        /* 36px, the same as a field, so a button lines up beside one. Coarse
+         * pointers get 44px from the global target rule in index.css. */
+        default: "min-h-[var(--control-height)] px-4",
+        /* Dense rows: table actions, card footers, the compose bar. */
+        sm: "min-h-9 px-3",
+        icon: "size-[var(--control-height)] px-0",
       },
     },
     defaultVariants: { variant: "default", size: "default" },
   },
 );
 
-export interface ButtonProps
+interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   /** Render as the child element (e.g. a router <Link>) instead of a
    * <button>, keeping the button styling. */
   asChild?: boolean;
+  /** This button's own action is running. It ignores presses but keeps the
+   * keyboard focus, which the native `disabled` attribute would drop to the
+   * page. Its words stay as they are; a turning ring shows that it works. Use
+   * `disabled` only for an action that isn't available yet. */
+  busy?: boolean;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild, ...props }, ref) => {
+  ({ className, variant, size, asChild, busy, onClick, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
+    /* The ring is only visible, so a longer wait is also said. */
+    React.useEffect(() => (busy ? announceWait() : undefined), [busy]);
+    const inactive = busy || props["aria-disabled"] === true || props["aria-disabled"] === "true";
     return (
       <Comp
         ref={ref}
-        /* `disabled` alone is announced inconsistently across screen readers
-         * on a styled button, and a refused control that only LOOKS refused
-         * teaches nothing. Mirroring it to `aria-disabled` costs nothing and
-         * makes the state audible as well as visible. */
-        aria-disabled={props.disabled || undefined}
         className={cn(buttonVariants({ variant, size }), className)}
         {...props}
+        aria-busy={busy || props["aria-busy"] || undefined}
+        /* `disabled` alone is announced inconsistently on a styled button, so
+         * the state is always mirrored where assistive technology looks. */
+        aria-disabled={props.disabled || inactive || undefined}
+        /* Also stops a form submit: Enter in a field presses this button. */
+        onClick={inactive ? (event) => event.preventDefault() : onClick}
       />
     );
   },

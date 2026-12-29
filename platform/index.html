@@ -3,7 +3,6 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preload" href="/node_modules/@fontsource-variable/archivo/files/archivo-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta
       name="description"
@@ -11,18 +10,19 @@
     />
     <!-- The browser's own chrome is part of the record too: each rendition
          hands the OS the ground it is actually painting. -->
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eff3f9" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a1120" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f5f5f7" />
+    <meta name="color-scheme" content="light" />
     <title>StudyLoop</title>
     <script>
-      // Apply the theme before first paint so there's no flash. Always the
-      // atlas in daylight unless the researcher has explicitly chosen the
-      // light table (see theme.ts).
-      document.documentElement.setAttribute(
-        "data-theme",
-        localStorage.getItem("platform-theme") === "dark" ? "dark" : "light",
-      );
+      // Apply the theme before first paint so there's no flash. Light unless
+      // Dark was chosen, or Automatic and the computer is dark (src/lib/theme.ts).
+      (function () {
+        var choice = null;
+        try { choice = localStorage.getItem("platform-theme"); } catch (e) { /* storage denied */ }
+        var dark = choice === "dark" ||
+          (choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      })();
     </script>
   </head>
   <body>

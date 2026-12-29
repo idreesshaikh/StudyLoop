@@ -1,6 +1,6 @@
-import { useMemo } from "react";
-import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { CircleAlert } from "lucide-react";
 import {
   Dialog,
   DialogBody,
@@ -11,294 +11,220 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Notice } from "@/components/ui/notice";
-import { SLOT_LABELS, type DesignMove } from "@/lib/types";
-import { rowLabel } from "@/lib/slotRowLabels";
 import type { CompileResult } from "@/lib/conversationApi";
-import { BlinkComparator } from "./BlinkComparator";
-import { hasEarlierVersion } from "@/lib/comparator";
-import { cleanProposalText } from "@/lib/uiText";
-import { summarizeProtocol } from "@/lib/protocolFormat";
+import { studyApi } from "@/lib/studyApi";
+import { Section } from "./Section";
+import { SectionIndex } from "./SectionIndex";
+import { StableLabel } from "@/components/ui/stable-label";
+import { inWords, isMissingProtocolError, upperFirst } from "@/lib/uiText";
+import {
+  missingTranslations,
+  otherSettings,
+  protocolChanges,
+  protocolPlaceholders,
+  reviewSections,
+  type Placeholder,
+  type ReviewSection,
+} from "@/lib/protocolFormat";
 
-/* A YAML line whose whole value is an empty collection ("gates: []"): an unresolved slot
-* the "Still unresolved" line already names, so it is dropped. */
-const EMPTY_COLLECTION = /^\s*[\w.]+:\s*(\{\}|\[\])\s*$/;
-
-/* Splits the server's unified diff into per-line pieces so each can be coloured. File headers,
-* empty-collection placeholders and raw `@@` hunk headers become a plain divider or are dropped. */
-function parseDiffLines(diff: string) {
-  return diff
-    .split("\n")
-    .filter((line) => line && !line.startsWith("---") && !line.startsWith("+++"))
-    .filter((line) => {
-      const marker = line[0];
-      if (marker !== "+" && marker !== "-") return true;
-      return !EMPTY_COLLECTION.test(line.slice(1));
-    })
-    .map((line) => {
-      if (line.startsWith("@@")) return { line: "", kind: "hunk" as const };
-      if (line.startsWith("+")) return { line, kind: "add" as const };
-      if (line.startsWith("-")) return { line, kind: "remove" as const };
-      return { line, kind: "context" as const };
-    });
+/** What is still open in the draft, each with the field that settles it. */
+function Open({ items, onEdit }: { items: Placeholder[]; onEdit?: (field?: string) => void }) {
+  return (
+    <ul className="mt-2 flex flex-col gap-1">
+      {items.map(({ field, message }) => (
+        <li key={message} className="flex flex-wrap items-center justify-between gap-x-3 type-body text-text">
+          <span className="min-w-0 flex-1 basis-56">{message}</span>
+          {onEdit && (
+            <Button type="button" variant="plain" size="sm" className="-mr-3 ml-auto" aria-label={`Fix: ${message}`} onClick={() => onEdit(field)}>
+              Fix
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
-/* Gathers what the conversation produced (accepted moves, grounding, compiled protocol) into one review. */
+/* What applying this draft would do: the protocol in plain words, in the order
+ * of the form, with what changed first when a protocol is already applied. */
 export function FinishReview({
   open,
   onOpenChange,
-  moves,
-  earlierMoves = [],
   compile,
   compiling,
   applying,
   applyError,
   applied,
   onApply,
+  studyId,
+  onEdit,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  moves: DesignMove[];
-  earlierMoves?: DesignMove[];
   compile: CompileResult | null;
   compiling: boolean;
   applying: boolean;
   applyError: string | null;
   applied: boolean;
   onApply: () => void;
+  /** Lets the review compare the draft with the protocol already applied. */
+  studyId?: string;
+  /** Opens the protocol form, at a field when one is named. */
+  onEdit?: (field?: string) => void;
 }) {
-  const accepted = useMemo(
-    () => moves.filter((m) => m.status === "accepted"),
-    [moves],
-  );
-  const grounded = accepted.filter((m) => m.grounding.length > 0).length;
-  const judgment = accepted.length - grounded;
-  const earlierSourced = earlierMoves.filter(
-    (move) => move.status === "accepted" && move.grounding.length > 0,
-  );
-  const sections = compile?.protocol ? summarizeProtocol(compile.protocol) : [];
-  const tasks = Array.isArray(compile?.protocol?.tasks) ? compile.protocol.tasks : [];
-  const conditions = Array.isArray(compile?.protocol?.conditions) ? compile.protocol.conditions : [];
-  const participants = compile?.protocol?.participants;
-  const withinSubjects = Boolean(participants && typeof participants === "object" && "design" in participants && participants.design === "within-subjects");
-  const study = compile?.protocol?.study;
-  const studyTitle = study && typeof study === "object" && "title" in study && typeof study.title === "string" ? study.title : "";
+  /* The applied protocol: undefined while unknown, null when none is applied. */
+  const [appliedDoc, setAppliedDoc] = useState<Record<string, unknown> | null | undefined>(undefined);
+  const { id: routeStudy } = useParams();
+  const study = studyId ?? routeStudy;
+  const planLink = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    if (!open || !study) return;
+    let current = true;
+    setAppliedDoc(undefined);
+    studyApi
+      .protocol(study)
+      .then((doc) => current && setAppliedDoc(doc ?? null))
+      .catch((e) => current && setAppliedDoc(isMissingProtocolError(e) ? null : undefined));
+    return () => {
+      current = false;
+    };
+  }, [open, study]);
+
+  /* After applying, the next step takes the focus the Apply button had. */
+  useEffect(() => {
+    if (applied) planLink.current?.focus();
+  }, [applied]);
+
+  const draft = compile?.protocol;
+  const placeholders = draft ? protocolPlaceholders(draft, compile?.unwritten) : [];
+  const untranslated = draft ? missingTranslations(draft) : [];
+  const changes = draft && appliedDoc ? protocolChanges(appliedDoc, draft) : null;
   const valid = compile?.valid ?? false;
   const warnings = compile?.warnings ?? [];
-  const diffLines = useMemo(
-    () => (compile?.diff ? parseDiffLines(compile.diff) : []),
-    [compile?.diff],
-  );
-  const hasDiff = diffLines.some((d) => d.kind === "add" || d.kind === "remove");
-  /* Something existed before this compile, so the two plates genuinely differ. Shared with the
-  * comparator (lib/comparator.ts) so the dialog and the component agree on the first-version case. */
-  const earlier = hasEarlierVersion(diffLines);
+  /* Where this draft stands. "Up to date" only when the applied protocol says
+   * the same thing; a new edit always reads as changed. */
+  const upToDate = !applied && changes !== null && changes.length === 0;
+  const status = applied
+    ? "Participants you add from now on use this version."
+    : appliedDoc === undefined || (appliedDoc !== null && !draft)
+      ? null
+      : appliedDoc === null
+        ? "Not applied yet."
+        : upToDate
+          ? "Applied. Nothing has changed since."
+          : "Changed since it was applied. Apply again to use the changes.";
+  const blocked = placeholders.length > 0 || !valid || compiling;
+
+  const sections: (ReviewSection & { note?: string })[] = draft
+    ? [
+        {
+          id: "changes",
+          heading: "What changes",
+          note: "Participants you already added keep the version they were added with.",
+          items: (changes ?? []).map((text) => ({ text })),
+        },
+        { id: "threats", heading: "Threats to validity", items: (compile?.threats ?? []).map((text) => ({ text })) },
+        ...reviewSections(draft),
+        {
+          id: "other",
+          heading: "Other settings",
+          note: "Set by StudyLoop or the template. The analysis follows your design and measures.",
+          items: [...(warnings.length ? [{ label: "Notes", text: warnings.map(upperFirst).join("\n") }] : []), ...otherSettings(draft)],
+        },
+      ].filter((section) => section.items.length > 0)
+    : [];
+  const index = sections.map(({ id, heading }) => ({ id: `review-h-${id}`, label: heading }));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent wide>
+      <DialogContent className="dialog--form">
         <DialogHeader>
-          <DialogTitle>Review draft</DialogTitle>
+          <DialogTitle>{applied ? "Protocol applied" : "Review protocol"}</DialogTitle>
           <DialogDescription>
-            Validation checks the protocol format. Review the study design before applying it.
+            {status ?? "What will be applied, in plain words."}
           </DialogDescription>
         </DialogHeader>
-        {applyError && <Notice kind="problem" className="mx-gutter mt-2">{applyError}</Notice>}
-        <DialogBody>
+        <DialogBody className="form-body">
+          <SectionIndex sections={draft ? index : []} />
+          <div className="flex min-w-0 flex-col gap-section">
+            {placeholders.length > 0 && (
+              <div className="rounded-plate bg-critical-wash px-4 py-3" role="group" aria-labelledby="review-placeholders">
+                <p id="review-placeholders" className="flex items-center gap-2 type-label text-critical">
+                  <CircleAlert className="size-4 shrink-0" aria-hidden />
+                  {placeholders.length === 1 ? "1 thing" : `${placeholders.length} things`} to fill in{upToDate ? "" : " before applying"}
+                </p>
+                <Open items={placeholders} onEdit={onEdit} />
+                {!onEdit && <p className="mt-2 type-note text-text-muted">Fill them in with Edit details, beside the draft.</p>}
+              </div>
+            )}
 
-        <section aria-labelledby="current-protocol-heading">
-          <h3 id="current-protocol-heading" className="type-subhead text-text">Current protocol</h3>
-          {studyTitle && <p className="mt-3 type-body font-medium text-text">{studyTitle}</p>}
-          {sections.length > 0 ? (
-            <div className="mt-4 flex flex-col gap-4">
-              {sections.filter((section) => section.heading !== "Instruments" && section.heading !== "Literature").map((section) => (
-                <section key={section.heading}>
-                  <h4 className="type-label text-text">{section.heading}</h4>
-                  {section.heading === "Tasks" && (
-                    <div className="mt-1 flex flex-col gap-1">
-                      {tasks.some((task) => !task || typeof task !== "object" || !("minutes" in task)) && (
-                        <p className="type-note text-text-muted">Some tasks have no time estimate.</p>
-                      )}
-                      {(!withinSubjects || tasks.length >= conditions.length) && (
-                        <p className="type-note text-text-muted">
-                          {withinSubjects
-                            ? "Each participant gets one task per condition. Assignments rotate across participants."
-                            : "Each participant completes the tasks assigned to their condition."}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  <ul className="mt-1 flex flex-col gap-1">
-                    {section.lines.map((line, index) => <li key={index} className="type-body whitespace-pre-wrap break-words text-text">{line}</li>)}
-                  </ul>
-                  {section.heading === "Session" && tasks.length === 0 && <p className="mt-1 type-note text-text-muted">No separate tasks are recorded. The session description is used as one task.</p>}
-                  {section.heading === "Session" && withinSubjects && conditions.length > 1 && tasks.length < conditions.length && (
-                    <Notice kind="note" className="mt-2">
-                      {tasks.length || 1} {tasks.length > 1 ? "tasks" : "task"} for {conditions.length} conditions. Participants will repeat a task. If you planned distinct tasks, add each one in Edit details.
-                    </Notice>
-                  )}
-                </section>
-              ))}
-              {sections.some((section) => section.heading === "Instruments" || section.heading === "Literature") && (
-                <details>
-                  <summary className="type-control cursor-pointer text-text">Capture and literature</summary>
-                  {sections.filter((section) => section.heading === "Instruments" || section.heading === "Literature").map((section) => (
-                    <section key={section.heading} className="mt-3">
-                      <h4 className="type-label text-text">{section.heading}</h4>
-                      <ul className="mt-1 flex flex-col gap-1">
-                        {section.lines.map((line, index) => <li key={index} className="type-body whitespace-pre-wrap break-words text-text">{line}</li>)}
-                      </ul>
-                    </section>
+            {untranslated.length > 0 && (
+              <div className="rounded-plate bg-surface px-4 py-3" role="group" aria-labelledby="review-untranslated">
+                <p id="review-untranslated" className="type-label text-text">
+                  Not translated yet
+                </p>
+                <p className="mt-1 type-note text-text-muted">What is missing is shown in the language it was written in.</p>
+                <Open items={untranslated} onEdit={onEdit} />
+              </div>
+            )}
+
+            {compile && !valid && (compile.errors.length > 0 || compile.unresolved.length > 0) && (
+              <div className="rounded-plate bg-critical-wash px-4 py-3" role="group" aria-labelledby="review-invalid">
+                <p id="review-invalid" className="flex items-center gap-2 type-label text-critical">
+                  <CircleAlert className="size-4 shrink-0" aria-hidden />
+                  This draft can’t be applied yet
+                </p>
+                <ul className="mt-2 flex list-disc flex-col gap-1 pl-6 type-body text-text">
+                  {compile.errors.map((e, i) => (
+                    <li key={i} className="[overflow-wrap:anywhere]">
+                      {upperFirst(e)}
+                    </li>
                   ))}
-                </details>
-              )}
-            </div>
-          ) : (
-            <p className="mt-2 type-body text-text-muted">{compiling ? "Checking the draft…" : "The current protocol is not available. Reopen this review to try again."}</p>
-          )}
-        </section>
+                  {compile.unresolved.length > 0 && (
+                    <li>
+                      Still to decide: {inWords(compile.unresolved)}.
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
 
-        <details className="mt-6 border-t border-border pt-4">
-          <summary className="type-control cursor-pointer text-text">Decision history</summary>
-        {/* One summary line, not three hero-metric cells. A draft with no
-          * decisions is the starting protocol (a template) as it stands. */}
-        {accepted.length === 0 ? (
-          <p className="type-body text-text-muted">
-            No decisions from the chat yet: this is the starting protocol as it stands.
-          </p>
-        ) : (
-          <p className="type-body text-text-muted">
-            <span className="type-quantity text-text">{accepted.length}</span>{" "}
-            {accepted.length === 1 ? "decision" : "decisions"} accepted:{" "}
-            <span className="type-quantity text-text">{grounded}</span> with linked
-            sources, <span className="type-quantity text-text">{judgment}</span> without
-            linked sources.
-          </p>
-        )}
-        {accepted.length > 0 && (
-          <p className="mt-1 type-note text-text-muted">
-            Only sources linked to a decision are counted. Papers in Literature
-            are listed separately.
-          </p>
-        )}
-        {earlierSourced.length > 0 && (
-          <details className="mt-3 type-note text-text-muted">
-            <summary className="cursor-pointer rounded-control text-text">
-              Earlier sourced decisions ({earlierSourced.length})
-            </summary>
-            <p className="mt-2">
-              These decisions preceded the current plan replacement. Their
-              sources are not counted as support for the current decisions.
-            </p>
-            <ul className="mt-2 flex flex-col gap-2">
-              {earlierSourced.map((move) => (
-                <li key={move.moveId} className="break-words">
-                  <span className="text-text">{cleanProposalText(move.proposal)}</span>
-                  <span className="block">{move.grounding.map((source) => source.title || source.ref).join("; ")}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-
-        {accepted.length > 0 && (
-          <ul className="mt-3 rounded-input border border-border bg-surface">
-            {accepted.map((m) => (
-              <li
-                key={m.moveId}
-                className="flex items-start gap-2 border-b border-border px-3 py-2 type-body last:border-0"
-              >
-                <span className="mt-0.5 w-32 shrink-0 type-caption text-text-muted">
-                  {/* Plain-words label, never the raw dotted path; a fixed width keeps every row's proposal text aligned. */}
-                  {rowLabel(m.target)}
-                </span>
-                <span className="min-w-0 flex-1 break-words text-text">{cleanProposalText(m.proposal)}</span>
-                {m.grounding.length > 0 ? (
-                  <span className="shrink-0 type-caption text-grounded" title="source linked to this decision">
-                    source linked
-                  </span>
-                ) : (
-                  <span className="shrink-0 type-caption text-unsourced" title="no source linked to this decision">
-                    no linked source
-                  </span>
-                )}
-              </li>
+            {sections.map((section) => (
+              <Section key={section.id} {...section} id={`review-h-${section.id}`} />
             ))}
-          </ul>
-        )}
-
-        </details>
-
-        <div className="mt-4">
-          <details>
-          <summary className="type-control cursor-pointer text-text">Protocol data</summary>
-          <pre className="tabular whitespace-pre-wrap break-words rounded-input border border-border-strong bg-bg p-3 type-quantity text-text">
-            {compile?.yaml?.trim() ||
-              (accepted.length > 0
-                ? "The server couldn't compile this draft. Check your connection, then reopen this review."
-                : "The draft is still empty. Accept a few design moves first.")}
-          </pre>
-          </details>
-          {/* The comparator earns its place only once there is an earlier version to alternate against. */}
-          {hasDiff && earlier && (
-            <BlinkComparator lines={diffLines} className="mt-3" />
-          )}
-          {compile && !valid && compile.errors.length > 0 && (
-            <ul className="mt-1.5 flex flex-col gap-1 rounded-control border border-critical/40 bg-well p-2">
-              {compile.errors.map((e, i) => (
-                <li key={i} className="flex items-start gap-1.5 type-caption text-critical">
-                  <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
-                  <span>{e}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {compile && warnings.length > 0 && (
-            <Notice kind="note" className="mt-1.5">
-              <p className="font-medium">
-                What the compiler added or changed in your draft:
+            {!draft && (
+              <p className="type-body text-text-muted">
+                {compiling ? "Checking the draft…" : "The draft couldn’t be checked. Close this review and open it again."}
               </p>
-              <ul className="mt-1 flex list-disc flex-col gap-1.5 pl-4">
-                {warnings.map((w, i) => (
-                  <li key={i} className="max-w-reading break-words leading-snug [overflow-wrap:anywhere]">{w.charAt(0).toUpperCase() + w.slice(1)}</li>
-                ))}
-              </ul>
-            </Notice>
-          )}
-          {compile && !valid && compile.unresolved.length > 0 && (
-            <p className="mt-1.5 rounded-input border border-border bg-surface p-2 type-note text-text-muted">
-              <span className="font-medium text-text">Still unresolved:</span>{" "}
-              {compile.unresolved
-                .map((s) => SLOT_LABELS[s as keyof typeof SLOT_LABELS] ?? s)
-                .join(", ")}
-              . You can keep talking to fill these.
-            </p>
-          )}
-        </div>
-
-        {/* Pinned to the foot of the dialog's scroller so the action row stays visible when the dialog is taller than the viewport. */}
+            )}
+          </div>
         </DialogBody>
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-            disabled={applying}
-          >
-            Keep editing
-          </Button>
-          {/* Once applied, the pinned primary action becomes the next step: sample-size planning. */}
-          {applied ? (
-            <Button size="sm" asChild>
-              <Link to="?tab=planning" onClick={() => onOpenChange(false)}>
-                <Check aria-hidden /> Applied. Plan recruitment
-                <ArrowRight aria-hidden />
+        <DialogFooter error={applyError}>
+          {onEdit ? (
+            <Button type="button" variant="secondary" aria-disabled={applying || undefined} onClick={() => onEdit()}>
+              Edit details
+            </Button>
+          ) : (
+            <Button type="button" variant="secondary" aria-disabled={applying || undefined} onClick={() => onOpenChange(false)}>
+              Keep editing
+            </Button>
+          )}
+          {applied || upToDate ? (
+            <Button asChild>
+              <Link ref={planLink} to="?tab=plan" onClick={() => onOpenChange(false)}>
+                Plan recruitment
               </Link>
             </Button>
           ) : (
-            <Button size="sm" onClick={onApply} disabled={!valid || compiling || applying}>
-              {applying ? "Applying…" : "Apply protocol"}
+            <Button
+              type="button"
+              onClick={onApply}
+              busy={applying}
+              aria-disabled={!applying && blocked ? true : undefined}
+              aria-describedby={placeholders.length ? "review-placeholders" : undefined}
+            >
+              <StableLabel widest="Plan recruitment">Apply protocol</StableLabel>
             </Button>
           )}
         </DialogFooter>

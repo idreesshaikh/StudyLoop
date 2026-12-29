@@ -10,7 +10,7 @@ import {
 } from "@ui-sdk/react/select";
 import { cn } from "@/lib/cn";
 
-export interface SelectOption {
+interface SelectOption {
   value: string;
   label: string;
   hint?: string;

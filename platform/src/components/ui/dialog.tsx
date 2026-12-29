@@ -2,7 +2,7 @@ import * as React from "react";
 import {
   Dialog as DialogRoot,
   DialogBackdrop,
-  DialogClose as DialogCloseBase,
+  DialogClose,
   DialogContent as DialogContentBase,
   DialogDescription as DialogDescriptionBase,
   DialogTitle as DialogTitleBase,
@@ -12,6 +12,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { scrollEdges } from "@/lib/scrollEdges";
 import { asChildRender } from "@/components/ui/as-child";
+import { ActionError } from "@/components/ui/notice";
 
 /* ui-sdk supplies the top layer, focus trap, Escape, outside press and inert
  * page; content scrolls within the viewport. */
@@ -47,6 +48,15 @@ if (typeof document !== "undefined") {
 const returnFocus = () =>
   lastFocusOutsideDialog?.isConnected ? lastFocusOutsideDialog : null;
 
+/* While a dialog closes it still shows what it showed when it was open. A
+ * dialog about "this link" is closed by clearing the link, which would empty
+ * its title and text as it fades. */
+const DialogOpen = React.createContext<boolean | undefined>(undefined);
+const Settled = React.memo(
+  ({ children }: { open: boolean | undefined; children?: React.ReactNode }) => <>{children}</>,
+  (_, next) => next.open === false,
+);
+
 export function Dialog({
   open,
   defaultOpen,
@@ -69,9 +79,29 @@ export function Dialog({
       defaultOpen={defaultOpen}
       onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}
     >
-      {children}
+      <DialogOpen value={open}>{children}</DialogOpen>
     </DialogRoot>
   );
+}
+
+/* One dialog that opens as another closes takes its place at once. Fading one out and the next in
+ * would show the page between them, as a flash. */
+let closedAt = -Infinity;
+function useTakeOver(open: boolean | undefined) {
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    const { dataset } = document.documentElement;
+    let done = 0;
+    if (performance.now() - closedAt < 100) {
+      dataset.dialogTakeover = "";
+      done = window.setTimeout(() => delete dataset.dialogTakeover, 300);
+    }
+    return () => {
+      closedAt = performance.now();
+      if (done) window.clearTimeout(done);
+      delete dataset.dialogTakeover;
+    };
+  }, [open]);
 }
 
 type TriggerProps = Omit<React.ComponentProps<"button">, "children" | "value"> & {
@@ -83,42 +113,42 @@ export function DialogTrigger({ asChild, children, ...props }: TriggerProps) {
   return <DialogTriggerBase {...props} {...asChildRender(asChild, children)} />;
 }
 
-export function DialogClose({ asChild, children, ...props }: TriggerProps) {
-  return <DialogCloseBase {...props} {...asChildRender(asChild, children)} />;
-}
-
 const CloseIcon = ({ className }: { className?: string }) => (
-  <DialogCloseBase
+  <DialogClose
     aria-label="Close"
-    className={cn(
-      "flex size-8 shrink-0 items-center justify-center rounded-control text-text-muted transition-colors duration-fast hover:bg-zone-9 hover:text-text",
-      className,
-    )}
+    className={cn("dialog-close", className)}
   >
-    <X className="size-4" aria-hidden />
-  </DialogCloseBase>
+    <X className="size-4.5" aria-hidden />
+  </DialogClose>
 );
 
 /* Structured dialog: DialogHeader (title, one-line description, close), ONE
  * scrolling DialogBody, and a sticky DialogFooter (secondary left of primary).
  * The whole is capped to the viewport (dvh) so the footer is always visible,
- * and becomes a full-height sheet on phones (`.dialog` in index.css). A dialog
- * with no DialogBody keeps the single scrolling plate (palette, confirmations);
- * `variant="drawer"` docks that plate to the left edge (mobile navigation). */
+ * and becomes a bottom sheet on phones (`.dialog` in index.css). A dialog
+ * with no DialogBody keeps the single scrolling plate (palette, confirmations). */
 export function DialogContent({
   className,
   children,
   scrollable = true,
   wide,
-  variant,
+  initialFocus,
+  fallbackFocus,
   ...props
 }: Omit<React.ComponentProps<"div">, "children"> & {
   children?: React.ReactNode;
   scrollable?: boolean;
-  /** Structured dialogs only: the wide (40rem) plate. */
+  /** Structured dialogs only: the wide (44rem) plate. */
   wide?: boolean;
-  variant?: "drawer";
+  /** Where focus lands on open. A form names its first field; without one,
+   * focus goes to the first control in the dialog. */
+  initialFocus?: React.RefObject<HTMLElement | null>;
+  /** Where focus goes on close when what opened the dialog no longer exists,
+   * such as the row it just deleted. */
+  fallbackFocus?: () => HTMLElement | null;
 }) {
+  const open = React.useContext(DialogOpen);
+  useTakeOver(open);
   const structured = React.Children.toArray(children).some(
     (child) => React.isValidElement(child) && child.type === DialogBody,
   );
@@ -126,17 +156,18 @@ export function DialogContent({
     <>
       <DialogBackdrop className="dialog-scrim" />
       <DialogContentBase
-        finalFocus={returnFocus}
+        initialFocus={initialFocus && (() => initialFocus.current)}
+        finalFocus={() => returnFocus() ?? fallbackFocus?.() ?? null}
         className={cn(
           structured
             ? cn("dialog", wide && "dialog--wide")
-            : cn("dialog-plate", variant === "drawer" && "dialog-plate--drawer"),
+            : "dialog-plate",
           className,
         )}
         {...props}
       >
         {structured ? (
-          children
+          <Settled open={open}>{children}</Settled>
         ) : (
           <>
             {/* When it scrolls, `-mr-1 pr-1` keeps the scrollbar off the text
@@ -148,9 +179,9 @@ export function DialogContent({
                 scrollable ? "-mr-1 overflow-y-auto pr-1" : "flex flex-col overflow-hidden",
               )}
             >
-              {children}
+              <Settled open={open}>{children}</Settled>
             </div>
-            <CloseIcon className="absolute right-3 top-3 bg-surface-raised" />
+            <CloseIcon className="absolute right-4 top-4" />
           </>
         )}
       </DialogContentBase>
@@ -161,7 +192,7 @@ export function DialogContent({
 export const DialogHeader = ({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div className={cn("dialog-header", className)} {...props}>
     <div className="flex min-w-0 flex-col gap-1">{children}</div>
-    <CloseIcon className="-mr-2 -mt-1" />
+    <CloseIcon className="-mr-2" />
   </div>
 );
 
@@ -189,9 +220,10 @@ export const DialogBody = ({ className, children, ...props }: React.HTMLAttribut
       onScroll={measure}
       data-more-above={edges.above ? "" : undefined}
       data-more-below={edges.below ? "" : undefined}
-      tabIndex={0}
-      role="region"
-      aria-label="Dialog content"
+      /* A stop in the tab order only while there is something to scroll to. */
+      {...(edges.above || edges.below
+        ? { tabIndex: 0, role: "region", "aria-label": "Dialog content" }
+        : undefined)}
       className={cn("dialog-body", className)}
       {...props}
     >
@@ -200,8 +232,12 @@ export const DialogBody = ({ className, children, ...props }: React.HTMLAttribut
   );
 };
 
-export const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("dialog-footer", className)} {...props} />
+/** `error` says why the button beside it failed; the dialog keeps its size. */
+export const DialogFooter = ({ error, children }: { error?: React.ReactNode; children: React.ReactNode }) => (
+  <div className="dialog-footer">
+    <ActionError>{error}</ActionError>
+    {children}
+  </div>
 );
 
 export function DialogTitle({ className, ...props }: Omit<React.ComponentProps<"h2">, "children"> & { children?: React.ReactNode }) {

@@ -4,8 +4,8 @@ import { cn } from "@/lib/cn";
 import { Label } from "@/components/ui/label";
 
 /* The single field layout: label (control size), 6px to the control, then a
- * slot for hint (muted caption) and error (critical caption with an icon, so
- * colour is never the only signal). Wires id, aria-describedby and
+ * line for the hint (muted caption). An error (critical caption with an icon, so
+ * colour is never the only signal) takes the hint's place, so nothing below moves. Wires id, aria-describedby and
  * aria-invalid onto its one child control. */
 export function Field({
   label,
@@ -13,6 +13,7 @@ export function Field({
   hint,
   error,
   required,
+  announceError,
   action,
   className,
   children,
@@ -22,6 +23,8 @@ export function Field({
   hint?: React.ReactNode;
   error?: React.ReactNode;
   required?: boolean;
+  /** For a form with no error summary, such as one with a single field. */
+  announceError?: boolean;
   /** Quiet control on the label row, e.g. Remove. */
   action?: React.ReactNode;
   className?: string;
@@ -29,12 +32,11 @@ export function Field({
 }) {
   const auto = React.useId();
   const fieldId = id ?? auto;
-  const hintId = hint ? `${fieldId}-hint` : undefined;
-  const errorId = error ? `${fieldId}-error` : undefined;
-  const describedBy = [children.props["aria-describedby"], hintId, errorId].filter(Boolean).join(" ") || undefined;
+  const noteId = error || hint ? `${fieldId}-${error ? "error" : "hint"}` : undefined;
+  const describedBy = [children.props["aria-describedby"], noteId].filter(Boolean).join(" ") || undefined;
   return (
     <div className={cn("field", className)}>
-      <div className="flex min-h-6 items-end justify-between gap-2">
+      <div className="flex min-h-6 items-baseline justify-between gap-2">
         {/* Required is a state of the control, not part of its name: the
           * accessible name stays the visible label (WCAG 2.5.3), so voice
           * control "click Study name" still matches. */}
@@ -48,14 +50,16 @@ export function Field({
         "aria-invalid": error ? true : undefined,
         ...(children.props.stepper && typeof label === "string" ? { stepperLabel: label } : {}),
       })}
-      <div className="field-slot" aria-live="polite">
-        {hint && (
-          <p id={hintId} className="type-note text-text-muted">
+      {/* No live region here: aria-describedby reads the slot with the field, and a
+        * form that fails says so once, in its own summary or `announceError`. */}
+      <div className="field-slot">
+        {hint && !error && (
+          <p id={noteId} className="type-note text-text-muted">
             {hint}
           </p>
         )}
         {error && (
-          <p id={errorId} className="flex items-start gap-1 type-note text-critical">
+          <p id={noteId} role={announceError ? "alert" : undefined} className="flex items-start gap-1 type-note text-critical">
             <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>{error}</span>
           </p>
