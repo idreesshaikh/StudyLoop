@@ -1,6 +1,6 @@
 {
   "name": "studygaze",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "description": "Eye-tracking study sessions on StudyTrace, standalone or with StudyLoop",
   "homepage": "https://github.com/idreesshaikh/StudyLoop",
   "desktopName": "studygaze.desktop",

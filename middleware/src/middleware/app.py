@@ -164,7 +164,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 stop.set()
 
     app = FastAPI(
-        title="Study ingestion middleware", version="0.1.0", lifespan=lifespan
+        title="Study ingestion middleware", version="1.0.0", lifespan=lifespan
     )
     app.router.route_class = _SavingRoute
     # Tells this server from one that had the same address before.

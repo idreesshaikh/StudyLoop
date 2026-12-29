@@ -211,7 +211,7 @@ BROWSER_KINDS = {
     "visible",
     "hidden",
     "closed",
-    "left",  # the tab's page was replaced by another, which may be one StudyBrowser does not watch (from 0.5.0)
+    "left",  # the tab's page was replaced by another, which may be one StudyBrowser does not watch
     *TAB_STATES,
 }
 

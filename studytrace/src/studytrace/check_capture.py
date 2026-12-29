@@ -305,8 +305,8 @@ def audit(folder):
             )
 
     def ide_layout():
-        """Where IntelliJ's editors and tool windows were, which the StudyTrace bridge reports from 0.4.0 (and what
-        covers them from 0.5.0): an empty log means the installed bridge is older, or IntelliJ never answered."""
+        """Where IntelliJ's editors and tool windows were, which the StudyTrace bridge reports with what
+        covers them: an empty log means the installed bridge is older, or IntelliJ never answered."""
         from studytrace.foreground import ide_layouts
 
         path = folder / "ide_layout.jsonl"
@@ -321,7 +321,7 @@ def audit(folder):
         )
 
     def suggestions():
-        """IntelliJ's inline suggestions, which the StudyTrace bridge reports from 0.5.0: a log with no answer from the
+        """IntelliJ's inline suggestions, which the StudyTrace bridge reports: a log with no answer from the
         bridge means it is older or IntelliJ never answered; events it lost leave suggestions with no end."""
         from studytrace.suggestions import episodes, read
 
@@ -459,7 +459,7 @@ def audit(folder):
                 issues.extend(problems)
 
             inspect("AI transcript", chat)
-            # StudyBrowser 0.5.0 sends where the chat was on the page, from which fixations get its parts
+            # StudyBrowser sends where the chat was on the page, from which fixations get its parts
             counts["chat layouts"] = layouts
             check(
                 layouts,

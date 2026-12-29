@@ -123,7 +123,7 @@ def suggestion_events(boot_ms: int = 0, stored: int = 0, since_ms: int = 0, *, t
     when the participant typed into it, ``InsertNextWord`` or ``InsertNextLine`` when they took part of it), ``switch``
     (they chose another variant), ``insert`` (accepted with Tab) and ``hide`` with IntelliJ's ``reason`` (``SELECTED``,
     ``TYPED``, ``ESCAPE_PRESSED`` and others). ``rejected`` counts events whose shape was wrong. None when the bridge
-    cannot say (IntelliJ closed, or a bridge older than 0.5.0)."""
+    cannot say (IntelliJ closed, or an older bridge)."""
     try:
         line = _exchange(f"suggestions {int(boot_ms)} {int(stored)} {int(since_ms)}", timeout_s, limit=16_384)
     except CodegritsControlError:
@@ -246,7 +246,7 @@ def _checked_layout(layout) -> dict | None:
         return None
     for area in areas:
         area["name"] = _name(area["name"])
-        if "class" in area:  # the Java class that drew a popup, dialog or window (0.5.0): evidence, never required
+        if "class" in area:  # the Java class that drew a popup, dialog or window: evidence, never required
             if isinstance(area["class"], str) and area["class"]:
                 area["class"] = _name(area["class"])
             else:

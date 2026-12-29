@@ -1,7 +1,7 @@
 {
   "name": "studyloop-desktop",
   "productName": "StudyLoop",
-  "version": "1.2.0",
+  "version": "1.0.0",
   "description": "Research how people work with AI, from plan to results",
   "homepage": "https://github.com/idreesshaikh/StudyLoop",
   "desktopName": "studyloop.desktop",

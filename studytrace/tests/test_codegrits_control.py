@@ -302,7 +302,7 @@ _DRAWN = {"unix_ms": 5, "event": "drawn", "boxes": [], "screen": [0, 0, 2560, 14
     ("reply", "expected"),
     [
         ("ok suggestions " + json.dumps(SUGGESTIONS) + "\n", "all kinds"),
-        ("error Unknown command\n", None),  # a bridge older than 0.5.0
+        ("error Unknown command\n", None),  # an older bridge
         ("ok suggestions {not json\n", None),
         ("ok suggestions []\n", None),
         (_with(evicted=-1), None),

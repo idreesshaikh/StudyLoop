@@ -1,3 +1,3 @@
 """Study datasets, analysis recipes, and reproducible handoffs."""
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"

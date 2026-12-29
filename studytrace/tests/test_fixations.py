@@ -594,7 +594,7 @@ def test_fixations_on_an_ai_chat_in_chrome_get_the_part_of_it_under_them(tmp_pat
     with open(folder / "derived" / "chat_answers.csv", newline="") as f:
         table = list(csv.DictReader(f))
     assert [(row["answer"], row["fixations"], row["chars"]) for row in table] == [("m1", "2", "")]
-    (folder / "browser" / "events.jsonl").unlink()  # no StudyBrowser 0.5.0: no columns and no summary
+    (folder / "browser" / "events.jsonl").unlink()  # no StudyBrowser: no columns and no summary
     report = classify(folder, max_drift_ms=10.0, workers=1, ide_bundle_id=IDE, foreground_stale_s=30.0)
     assert "chat_areas" not in report and "chat_area" not in rows(folder)[0]
 

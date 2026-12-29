@@ -4,13 +4,6 @@ All notable changes to StudyCode are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [1.1.0] - 2026-12-29
-
-### Changed
-
-- Settings and commands start with `studycode.`, and events come from the source
-  `studycode`. It needs StudyLoop 1.2 or later.
-
 ## [1.0.0] - 2026-12-29
 
 The first release of StudyCode, the study framework's VS Code extension.

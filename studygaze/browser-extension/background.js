@@ -170,7 +170,7 @@
         if (authError) {
           setStatus(
             "auth-failed",
-            `The program on port ${port} could not prove it knows the token, so nothing was sent to it (${authError}). Check that StudyGaze is open, that it works with StudyBrowser ${"0.8.1"}, and that no other program holds the port. Trying again in ${AUTH_FAILED_RETRY_MS / 1e3} s.`
+            `The program on port ${port} could not prove it knows the token, so nothing was sent to it (${authError}). Check that StudyGaze is open, that it works with StudyBrowser ${"1.0.0"}, and that no other program holds the port. Trying again in ${AUTH_FAILED_RETRY_MS / 1e3} s.`
           );
           reconnectLater(AUTH_FAILED_RETRY_MS);
         } else if (event.code === WS_AUTH_FAILED_CLOSE_CODE) {
@@ -211,7 +211,7 @@
       idOf(chrome.storage.session, BOOT_KEY).catch(() => void 0)
     ]);
     if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ type: "hello", version: "0.8.1", instance, boot, siteAccess, recording: !!(watch || replay) }));
+    socket.send(JSON.stringify({ type: "hello", version: "1.0.0", instance, boot, siteAccess, recording: !!(watch || replay) }));
     helloSocket = socket;
     pumpOutbox();
     clearInterval(pingTimer);
@@ -258,7 +258,7 @@
       case "session_record_stop":
         return { complete: await stopReplay() };
       default:
-        throw new Error(`StudyBrowser ${"0.8.1"} does not know \u201C${method}\u201D.`);
+        throw new Error(`StudyBrowser ${"1.0.0"} does not know \u201C${method}\u201D.`);
     }
   }
   var MESSAGE_MAX_BYTES = 24 * 1024 * 1024;

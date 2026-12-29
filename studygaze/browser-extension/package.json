@@ -1,6 +1,6 @@
 {
   "name": "studybrowser",
-  "version": "0.8.1",
+  "version": "1.0.0",
   "private": true,
   "description": "StudyBrowser: a Chrome extension that records consent-bounded browser evidence for studies. Works with StudyGaze.",
   "license": "MIT",

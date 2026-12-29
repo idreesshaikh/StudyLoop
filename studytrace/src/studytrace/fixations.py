@@ -578,8 +578,8 @@ def _chat_areas(session: Path, rows: list[dict], windows: list) -> tuple[dict, l
     ``unknown``) and the message (``chat_message``: the site's ID for it, else the conversation's path and its place,
     as in the chat rows), from StudyBrowser's layout rows (``chat_areas``), where the chat's window was on top under it
     by the window log, while that log was kept (``gaze_app``, which runs first); with the summary for
-    ``fixations.json`` and one row per answer for ``derived/chat_answers.csv``. None without layout rows (before
-    StudyBrowser 0.5.0) or a window log."""
+    ``fixations.json`` and one row per answer for ``derived/chat_answers.csv``. None without layout rows or a
+    window log."""
     from .chat_areas import answers, areas, spans, summary
 
     found = spans(session / "browser" / "events.jsonl")

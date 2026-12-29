@@ -1,6 +1,6 @@
 [project]
 name = "metrics"
-version = "0.1.0"
+version = "1.0.0"
 description = "Static code metrics of participants' code: structure, Halstead effort, comments and optional SonarQube cognitive complexity"
 requires-python = ">=3.12"
 dependencies = [

@@ -2,7 +2,7 @@
   "name": "studycode",
   "displayName": "StudyCode",
   "description": "Developer studies in VS Code: protocol-run sessions with consent, questions and content-free editor events for StudyLoop, or VS Code recorded beside a StudyGaze or StudyTrace session.",
-  "version": "1.1.0",
+  "version": "1.0.0",
   "publisher": "idreesrazak",
   "repository": {
     "type": "git",

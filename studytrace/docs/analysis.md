@@ -46,20 +46,20 @@ or **Fixations → Detect** finds a session's fixations with I2MC (Hessels et al
 
 | Column in `derived/fixations.csv` | What it says | Needs |
 | --- | --- | --- |
-| `gaze_app` | The app whose window was on top there. `(no window)` is the desktop, the menu bar or the Dock | StudyTrace 0.2.0 |
+| `gaze_app` | The app whose window was on top there. `(no window)` is the desktop, the menu bar or the Dock | nothing |
 | `code_file`, `code_line` | The code line most of its samples fell on, counted from 0 | CodeGRITS, aligned with the video |
 | `code_token`, `code_token_type` | The word there, and its kind, which tells code from comments (`IDENTIFIER`, `END_OF_LINE_COMMENT`) | the same |
 | `code_share` | The share of its samples on that line | the same |
 | `ide_area` | The [part of the JetBrains IDE](#parts-of-the-jetbrains-ide) | the StudyTrace bridge |
-| `suggestion` | The number of the [inline suggestion](#inline-suggestions) | the StudyTrace bridge 0.5.0 |
-| `chat_area`, `chat_message` | The [part of an AI chat](#ai-chats), and which message | StudyBrowser 0.5.0 |
-| `page_part` | The [part of a web page](#web-pages): the page, `#` and the part's number | StudyBrowser 0.6.0 |
+| `suggestion` | The number of the [inline suggestion](#inline-suggestions) | the same |
+| `chat_area`, `chat_message` | The [part of an AI chat](#ai-chats), and which message | StudyBrowser |
+| `page_part` | The [part of a web page](#web-pages): the page, `#` and the part's number | the same |
 
 An empty cell means that it doesn't apply or wasn't recorded; `unknown` means that it couldn't be told. Apps and areas go by the fixation's centre at the moment it began.
 
 `fixations.json` also counts the **switches** between apps and between parts of the IDE, the attention switching of Sharafi et al. (2015, [doi:10.1109/APSEC.2015.53](https://doi.org/10.1109/APSEC.2015.53)). Divide by the minutes of the task to compare with theirs. The count is a lower bound: the eyes may have been elsewhere while they weren't seen.
 
-The parts of web pages, of AI chats and those from bridge 0.5.0 have been checked with test programs, not yet in a session with a tracker. Compare them with the video in a pilot.
+The parts of web pages, of AI chats and those from the bridge have been checked with test programs, not yet in a session with a tracker. Compare them with the video in a pilot.
 
 ### Code lines
 
@@ -81,7 +81,7 @@ The StudyTrace bridge reports where the IDE's parts were, as Weber et al. (2023,
 | `popup`, `dialog`, `window` | Anything else the IDE opened |
 | `ide`, `outside` | The rest of its window, or beside it |
 
-Everything after the tool windows needs bridge 0.5.0. The bridge is asked once a second, so a label can be half a second late, and something shown for less than a second can be missed.
+The bridge is asked once a second, so a label can be half a second late, and something shown for less than a second can be missed.
 
 ### Inline suggestions
 
